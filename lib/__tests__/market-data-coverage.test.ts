@@ -99,6 +99,32 @@ test("AC-07 follow-up: a payload missing a boundary bar never anchors the window
   assert.equal(anchorsTradeWindow(full, Number.NaN, exit, "1m"), false);
 });
 
+test("coverage metadata keeps useful series partial when entry or exit anchors are missing", () => {
+  const full = bars(entry - 5 * minute, exit + 5 * minute, minute);
+  const noEntry = full.filter((bar) => bar.time !== Math.floor(entry / minute) * minute);
+  const noExit = full.filter((bar) => bar.time !== Math.floor(exit / minute) * minute);
+  const entryCoverage = tradeWindowCoverage(noEntry, entry, exit, "1m");
+  const exitCoverage = tradeWindowCoverage(noExit, entry, exit, "1m");
+
+  assert.equal(entryCoverage.status, "partial");
+  assert.equal(entryCoverage.entryBar, false);
+  assert.equal(entryCoverage.exitBar, true);
+  assert.equal(entryCoverage.observedCount, noEntry.length);
+  assert.deepEqual(entryCoverage.observedRange, { from: noEntry[0].time, to: noEntry.at(-1)!.time });
+  assert.equal(exitCoverage.status, "partial");
+  assert.equal(exitCoverage.entryBar, true);
+  assert.equal(exitCoverage.exitBar, false);
+});
+
+test("coverage metadata distinguishes complete and missing series", () => {
+  const full = bars(entry - 5 * minute, exit + 5 * minute, minute);
+  assert.equal(tradeWindowCoverage(full, entry, exit, "1m").status, "complete");
+  const missing = tradeWindowCoverage([], entry, exit, "1m");
+  assert.equal(missing.status, "missing");
+  assert.equal(missing.observedCount, 0);
+  assert.equal(missing.observedRange, null);
+});
+
 test("a MES hold that spans the daily halt does not require the 17:00 ET bar (composes with #65)", () => {
   // Monday 2026-11-09 16:30–18:30 America/New_York. The 17:00–18:00 ET halt is not expected.
   const haltEntry = Date.parse("2026-11-09T21:30:00.000Z");

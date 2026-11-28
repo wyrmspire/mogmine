@@ -1,7 +1,6 @@
 // DR-1a: daily review model, sanitizer, local store and backup (docs/design-2026-11-24/06 §2 rules 1–6, §2.1; Q-3, Q-4 in 92).
 import { describe, it, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import {
   DAILY_REVIEW_LIMITS,
   dailyReviewId,
@@ -25,7 +24,7 @@ import {
   upsertDailyReview,
 } from "../daily-review-store.ts";
 import { sanitizeDailyReview, sanitizeDailyReviews, sanitizeDailyReviewsBackup, sanitizeReviewPoint } from "../daily-review-sanitize.ts";
-import { buildBackup, parseBackupFile } from "../store.ts";
+import { addTrade, buildBackup, getTrade, parseBackupFile, resetJournalForTests, restoreJournalBackup } from "../store.ts";
 import { normalizeTrade } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
 import type { PlanningSession } from "../plans.ts";
@@ -247,7 +246,10 @@ describe("recorded_at integrity", () => {
 });
 
 describe("Backup round-trip and older backups", () => {
-  beforeEach(() => resetDailyReviewsForTests());
+  beforeEach(() => {
+    resetDailyReviewsForTests();
+    resetJournalForTests();
+  });
 
   const reviewA: DailyReview = makeDailyReview({
     session_date: "2026-11-23",
@@ -284,8 +286,19 @@ describe("Backup round-trip and older backups", () => {
   });
 
   it("a daily-review-only restore cannot clear the device trade journal", () => {
-    const tuneSource = readFileSync(new URL("../../components/TuneScreen.tsx", import.meta.url), "utf8");
-    assert.match(tuneSource, /if \(pending\.trades\.length\) replaceTrades\(pending\.trades\);/);
+    const deviceTrade = trade("device-trade", afternoon);
+    addTrade(deviceTrade);
+    const payload = buildBackup([], undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, [reviewA]);
+    const parsed = parseBackupFile(JSON.stringify(payload));
+    assert.equal(parsed.ok, true);
+    if (!parsed.ok) return;
+
+    assert.deepEqual(parsed.trades, []);
+    assert.equal(restoreJournalBackup(parsed.trades, parsed.quarantined), true);
+    restoreDailyReviews(parsed.daily_reviews);
+
+    assert.equal(getTrade(deviceTrade.id)?.id, deviceTrade.id);
+    assert.deepEqual(getDailyReviews(), [reviewA]);
   });
 
   it("a legacy backup without daily_reviews leaves existing device reviews untouched", () => {

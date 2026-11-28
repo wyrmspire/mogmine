@@ -251,6 +251,11 @@ export function extractSessionInputsFromCandles(options: {
   };
   return {
     symbol, provider, providerSymbol, calcVersion: "levels-v1", sessionDate, timeframe, asOf, inputs,
-    coverage: { previous: previous.coverage, rth: rth.coverage, overnight: overnight.coverage, week: weekWindows.map(({ coverage }) => coverage) },
+    coverage: {
+      previous: { ...previous.coverage, partial: !previous.coverage.complete },
+      rth: { ...rth.coverage, partial: !rth.coverage.complete },
+      overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
+      week: weekWindows.map(({ coverage }) => ({ ...coverage, partial: !coverage.complete })),
+    },
   };
 }

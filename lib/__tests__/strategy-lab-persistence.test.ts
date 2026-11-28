@@ -242,7 +242,7 @@ test("migration: every public.* identifier is a mogmine_ object", () => {
   const names = [...sql.matchAll(/\bpublic\.([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
   assert.ok(names.length > 0);
   for (const name of names) assert.ok(name.startsWith("mogmine_"), `non-mogmine object: ${name}`);
-  for (const expected of ["mogmine_strategy_recipes", "mogmine_strategy_runs", "mogmine_bars_1m", "mogmine_is_allowed", "mogmine_touch_row"]) {
+  for (const expected of ["mogmine_strategy_recipes", "mogmine_strategy_runs", "mogmine_is_allowed", "mogmine_touch_row"]) {
     assert.ok(names.includes(expected), `expected ${expected}`);
   }
 });
@@ -254,7 +254,7 @@ test("migration: no showmob_, drop, alter user, disable_signup or site_url anywh
 });
 
 test("migration: RLS on all three tables, no anon access, is_allowed and touch triggers", () => {
-  for (const table of ["mogmine_strategy_recipes", "mogmine_strategy_runs", "mogmine_bars_1m"]) {
+  for (const table of ["mogmine_strategy_recipes", "mogmine_strategy_runs"]) {
     assert.ok(sqlStatements.includes(`alter table public.${table} enable row level security`), `RLS on ${table}`);
     assert.ok(sqlStatements.includes(`revoke all on table public.${table} from anon`), `no anon on ${table}`);
   }
@@ -265,17 +265,18 @@ test("migration: RLS on all three tables, no anon access, is_allowed and touch t
     assert.match(policies[0], /with check \(user_id = \(select auth\.uid\(\)\) and \(select public\.mogmine_is_allowed\(\)\)\)/);
     assert.ok(statementsMatching(new RegExp(`^create trigger \\w+ before insert or update on public\\.${table} .*mogmine_touch_row\\(\\)`)).length === 1, `touch trigger on ${table}`);
   }
-  const bars = statementsMatching(/^create policy \w+ on public\.mogmine_bars_1m/);
-  assert.equal(bars.length, 1);
-  assert.match(bars[0], /for select to authenticated using \(\(select public\.mogmine_is_allowed\(\)\)\)/);
 });
 
 test("migration: bars are written only by service_role; authenticated reads only", () => {
-  const grants = statementsMatching(/^grant .* on table public\.mogmine_bars_1m /);
-  assert.ok(grants.includes("grant select on table public.mogmine_bars_1m to authenticated"));
-  assert.ok(grants.includes("grant select, insert, update, delete on table public.mogmine_bars_1m to service_role"));
-  assert.ok(!grants.some((grant) => /to authenticated/.test(grant) && /insert|update|delete/.test(grant)));
-  assert.equal(statementsMatching(/^create policy \w+ on public\.mogmine_bars_1m for (?!select)/).length, 0);
+  const migration = (name: string) => fs.readFileSync(path.resolve("supabase/migrations", name), "utf8");
+  const archive = migration("20261126073815_mogmine_market_archive.sql");
+  assert.match(archive, /force row level security/);
+  assert.match(archive, /grant select on table public\.mogmine_market_candles to authenticated/);
+  assert.match(archive, /grant select, insert, update, delete on table public\.mogmine_market_candles to service_role/);
+  const retirement = migration("20261128141048_retire_legacy_bars_table.sql");
+  assert.match(retirement, /to_regclass\('public\.mogmine_bars_1m'\)/);
+  assert.match(retirement, /if exists \(select 1 from public\.mogmine_bars_1m\) then\s+raise exception/);
+  assert.deepEqual(retirement.match(/drop table [^;]+/g), ["drop table public.mogmine_bars_1m"]);
 });
 
 test("migration: recipe key is (user_id, id, version) and runs grants match the journal pattern", () => {
@@ -449,18 +450,18 @@ test("remote default: adapter on without env vars fails safely, offline, without
 // ---------------------------------------------------------------------------------------------------------------
 
 const barRow = (time: number, extra: Row) => ({
-  symbol: "MES", time: new Date(time).toISOString(), open: "5000.25", high: 5001, low: "4999.5", close: 5000.75, source: "test", ...extra,
+  symbol: "MES=F", timeframe: "1m", ts: new Date(time).toISOString(), open: "5000.25", high: 5001, low: "4999.5", close: 5000.75, source: "test", ...extra,
 });
 
 test("bars read: ISO time to ms, numeric strings to numbers, volume 0 and null to missing", async () => {
   const fake = fakeSupabase({
     tables: {
-      mogmine_bars_1m: [
+      mogmine_market_candles: [
         barRow(T0 + 2 * MINUTE, { volume: 1200 }),
         barRow(T0, { volume: 0 }),
         barRow(T0 + MINUTE, { volume: null }),
         barRow(T0 + 3 * MINUTE, { volume: "980" }),
-        barRow(T0 + 4 * MINUTE, { symbol: "NQ", volume: 5 }),
+        barRow(T0 + 4 * MINUTE, { symbol: "MNQ=F", volume: 5 }),
       ],
     },
   });
@@ -470,8 +471,8 @@ test("bars read: ISO time to ms, numeric strings to numbers, volume 0 and null t
   assert.deepEqual(result.value?.map((bar) => bar.volume), [null, null, 1200]);
   assert.equal(result.value?.[0].open, 5000.25);
   const call = fake.calls[0];
-  assert.deepEqual(call.filters, ["symbol=MES", `time>=${new Date(T0).toISOString()}`, `time<${new Date(T0 + 3 * MINUTE).toISOString()}`]);
-  assert.equal(call.order, "time:asc");
+  assert.deepEqual(call.filters, ["symbol=MES=F", "timeframe=1m", `ts>=${new Date(T0).toISOString()}`, `ts<${new Date(T0 + 3 * MINUTE).toISOString()}`]);
+  assert.equal(call.order, "ts:asc");
   assert.ok(fake.calls.every((c) => c.op === "select"), "browser read never writes the bar cache");
 
   const series = buildBarSeries("MES", result.value ?? []);
@@ -479,9 +480,19 @@ test("bars read: ISO time to ms, numeric strings to numbers, volume 0 and null t
   assert.equal(series.volume[2], 1200);
 });
 
+test("bars read: archive pages across an entire Globex session", async () => {
+  const candles = Array.from({ length: 1380 }, (_, index) => barRow(T0 + index * MINUTE, { volume: 1 }));
+  const fake = fakeSupabase({ tables: { mogmine_market_candles: candles } });
+  const result = await readRemoteSessionBars1m("MES", { from: T0, to: T0 + 1380 * MINUTE }, fake.client);
+  assert.ok(result.ok);
+  assert.equal(result.value?.length, 1380);
+  assert.equal(new Set(result.value?.map((bar) => bar.time)).size, 1380);
+  assert.equal(fake.calls.length, 3);
+});
+
 test("bars read: unapplied table is unavailable; signed out is unavailable; adapter off is null", async () => {
   const window = { from: T0, to: T0 + MINUTE };
-  const missing = await readRemoteSessionBars1m("MES", window, fakeSupabase({ fail: { mogmine_bars_1m: { code: "42P01" } } }).client);
+  const missing = await readRemoteSessionBars1m("MES", window, fakeSupabase({ fail: { mogmine_market_candles: { code: "42P01" } } }).client);
   assert.equal(missing.ok, false);
   if (!missing.ok) assert.equal(missing.error.code, "unavailable");
 
@@ -495,7 +506,7 @@ test("bars read: unapplied table is unavailable; signed out is unavailable; adap
   });
 });
 
-test("bars archive: service_role upsert maps volume 0 and null to null, drops bad OHLC, last duplicate wins", async () => {
+test("bars archive: service_role upsert stores missing volume as canonical 0, drops bad OHLC, last duplicate wins", async () => {
   const service = fakeServiceClient();
   const bars: SourceBar[] = [
     { time: T0, open: 5000, high: 5001, low: 4999, close: 5000.5, volume: 0 },
@@ -508,12 +519,14 @@ test("bars archive: service_role upsert maps volume 0 and null to null, drops ba
   const result = await upsertBars1mForArchive(service.client, { symbol: "MES", source: "yahoo", bars });
   assert.deepEqual(result, { ok: true, value: { written: 3, dropped: 2 } });
   assert.equal(service.upserts.length, 1);
-  assert.equal(service.upserts[0].table, "mogmine_bars_1m");
-  assert.equal(service.upserts[0].onConflict, "symbol,time");
+  assert.equal(service.upserts[0].table, "mogmine_market_candles");
+  assert.equal(service.upserts[0].onConflict, "symbol,timeframe,ts");
   const rows = service.upserts[0].rows;
-  assert.deepEqual(rows.map((row) => row.volume), [null, null, 900]);
-  assert.equal(rows[0].time, new Date(T0).toISOString());
-  assert.equal(rows[0].source, "yahoo");
+  assert.deepEqual(rows.map((row) => row.volume), [0, 0, 900]);
+  assert.equal(rows[0].ts, new Date(T0).toISOString());
+  assert.equal(rows[0].timeframe, "1m");
+  assert.equal(rows[0].symbol, "MES=F");
+  assert.equal(rows[0].source, "yahoo_finance");
 });
 
 test("bars archive: a database error comes back typed, not thrown", async () => {

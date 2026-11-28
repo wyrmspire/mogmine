@@ -47,6 +47,7 @@ test("W4-01: readArchiveCandles parses numeric OHLCV, prefers databento on dupli
   const t1 = "2026-11-23T14:31:00.000Z";
   const rows: ArchiveCandleRow[] = [
     { symbol: "MES=F", timeframe: "1m", ts: t0, open: "7100", high: "7102", low: "7099", close: "7101", volume: "120", source: "yahoo_finance" },
+    { symbol: "MES", timeframe: "1m", ts: t0, open: "7100.25", high: "7102.25", low: "7099.25", close: "7101.5", volume: "130", source: "tradingview" },
     { symbol: "MES=F", timeframe: "1m", ts: t0, open: "7100.25", high: "7102.5", low: "7099.5", close: "7101.75", volume: "145", source: "databento" },
     { symbol: "MES=F", timeframe: "1m", ts: t1, open: "7101.75", high: "7103", low: "7101", close: "7102.25", volume: "98", source: "databento" },
   ];
@@ -68,6 +69,24 @@ test("W4-01: readArchiveCandles parses numeric OHLCV, prefers databento on dupli
   assert.equal(merged.length, 3);
   assert.equal(merged[0].close, 7101.75, "archive bar beats Yahoo bar on identical timestamp");
   assert.equal(merged[2].close, 7103.5, "newer Yahoo bar appends cleanly");
+});
+
+test("W6C: archive source labels and duplicate reads honor Databento > TradingView > Yahoo", async () => {
+  const ts = "2026-11-27T10:15:00.000Z";
+  const rows: ArchiveCandleRow[] = [
+    { symbol: "MES=F", timeframe: "1m", ts, open: "6800", high: "6802", low: "6799", close: "6801", volume: "10", source: "yahoo_finance" },
+    { symbol: "MES", timeframe: "1m", ts, open: "6800", high: "6803", low: "6799", close: "6802", volume: "12", source: "tradingview" },
+  ];
+  const result = await readArchiveCandles(
+    { symbol: "MES", timeframe: "1m", from: new Date(ts), to: new Date(ts) },
+    { client: fakeArchiveClient(rows) },
+  );
+  assert.ok(result);
+  assert.equal(result.candles[0].close, 6802, "TradingView beats Yahoo on an identical timestamp");
+  assert.deepEqual(result.sources, ["tradingview"]);
+  assert.equal(archiveSourceLabel(result.sources), "TradingView Archive");
+  assert.equal(archiveSourceLabel(["tradingview", "yahoo_finance"]), "TradingView + Market Archive");
+  assert.equal(archiveProviderName(result.sources), "supabase_archive");
 });
 
 test("W4-01: agent candle loader serves archive hits without burning upstream rate-limit slots", async () => {

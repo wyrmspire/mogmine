@@ -64,11 +64,32 @@ test("step function: the 7000 seed has decayed to (199/201)^500 ≈ 0.6738% at b
   assert.equal(result.points[0].time, bars[699].time);
 });
 
-test("699 bars: no points, with the reason and the count", () => {
-  const result = computeEma200(slots(START, 699), "1m");
-  assert.deepEqual(result.points, []);
-  assert.equal(result.unavailableReason, "Needs 700 1m bars for warm-up (699 available)");
+test("699 bars: emits a partial EMA within the warm-up tolerance", () => {
+  const bars = slots(START, 699);
+  const result = computeEma200(bars, "1m");
+  assert.equal(result.points.length, 1);
+  assert.equal(result.points[0].time, bars.at(-1)?.time);
+  assert.equal(result.partial, true);
   assert.equal(result.approximate, false);
+  assert.equal(result.unavailableReason, null);
+  assert.equal(ema200Status(result), " · partial warm-up");
+});
+
+test("fewer than 200 bars: EMA is unavailable", () => {
+  const result = computeEma200(slots(START, 199), "1m");
+  assert.deepEqual(result.points, []);
+  assert.equal(result.unavailableReason, "Needs 700 1m bars for warm-up (199 available)");
+  assert.equal(result.partial, false);
+  assert.equal(result.approximate, false);
+});
+
+test("partial history with a full seed emits its latest EMA point and marks it partial", () => {
+  const result = computeEma200(slots(START, 300, (index) => 7000 + index), "1m");
+  assert.equal(result.points.length, 1);
+  assert.equal(result.partial, true);
+  assert.equal(result.approximate, true);
+  assert.equal(result.unavailableReason, null);
+  assert.equal(ema200Status(result), " · partial warm-up");
 });
 
 test("warm-up gaps: above 3% of expected in-session bars is approximate, at or below 3% is not", () => {

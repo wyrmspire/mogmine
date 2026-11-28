@@ -5,7 +5,8 @@ import { canonicalSymbol, specFor, toTicks, normalizeTrade } from "../trades.ts"
 import type { Candle, TradeRecord } from "../trades.ts";
 import { matchFill } from "../fill-match.ts";
 import type { FillMatch } from "../fill-match.ts";
-import { observeTrade } from "../trade-bar-validation.ts";
+import { fillValidationWindow, observeTrade, sessionPricePlausibility, validationWindow, VALIDATION_MINUTE_MS as MINUTE_MS } from "../trade-bar-validation.ts";
+import type { BarCoverage, PricePlausibility, ValidationEvidence } from "../trade-bar-validation.ts";
 import { deriveTrade, fromLegacy } from "../trade-document.ts";
 import { resolveRSize, resultR, riskCents, riskR, isValidRSizeCents } from "../r-size.ts";
 import { PLAYBOOK_SEEDS, EXECUTION_TAGS, SETUP_TAGS } from "../playbooks.ts";
@@ -28,15 +29,21 @@ import { formatCt, loadAgentCandles, defaultCandleLoader, RANGE_CAP_MS } from ".
 import { equityIndexSessionBounds, sessionDate } from "../session.ts";
 import type { CandleLoader } from "./candles.ts";
 
-const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 /** The bars checked around the trade: ten minutes before the entry and after the exit (or the entry, when open). */
 const PAD_MS = 10 * MINUTE_MS;
 
-export type FillOut =
+type FillMatchOut =
   | { role: "entry" | "exit"; stated: string; price: number; match: "stated" }
   | { role: "entry" | "exit"; stated: string; price: number; match: "shifted"; matched: string; offset_min: number; message: string }
   | { role: "entry" | "exit"; stated: string; price: number; match: "outside" | "no-bars"; message: string };
+
+export type FillOut = FillMatchOut & { fill_window: { status: PricePlausibility; evidence: ValidationEvidence } };
+interface SessionCheck extends ReturnType<typeof sessionPricePlausibility> {
+  role: FillOut["role"];
+  session_date: string;
+  evidence: ValidationEvidence & { provider: string | null; reason?: string };
+}
 
 export interface StopMoveOut {
   time: string;
@@ -54,6 +61,8 @@ export interface FindingOut {
 
 export interface TradeCheckData {
   fills: FillOut[];
+  session_plausibility: SessionCheck[];
+  evidence: { timeframe: "1m"; provider: string; hold_coverage: BarCoverage };
   stop_moves: StopMoveOut[];
   findings: FindingOut[];
   warnings: AgentWriteWarning[];
@@ -123,7 +132,7 @@ function iso(ms: number): string {
   return new Date(ms).toISOString();
 }
 
-function fillOut(role: "entry" | "exit", stated: string, price: number, match: FillMatch): FillOut {
+function fillOut(role: FillOut["role"], stated: string, price: number, match: FillMatch, complete: boolean): FillMatchOut {
   if (match.kind === "stated") return { role, stated, price, match: "stated" };
   if (match.kind === "shifted") {
     return {
@@ -134,20 +143,30 @@ function fillOut(role: "entry" | "exit", stated: string, price: number, match: F
     };
   }
   if (match.kind === "outside") {
-    return { role, stated, price, match: "outside", message: `${price.toFixed(2)} did not trade in the ${formatCt(match.barTime)} CT bar or within 5 minutes of it. Ask the trader.` };
+    const message = complete
+      ? `${price.toFixed(2)} did not trade in the ${formatCt(match.barTime)} CT bar or within 5 minutes of it. Ask the trader.`
+      : "No matching price in the available candles. The fill window is incomplete.";
+    return { role, stated, price, match: "outside", message };
   }
   return { role, stated, price, match: "no-bars", message: "No candles for this time, so the fill cannot be checked." };
 }
 
 /** Each fill against the bars: the entry first, then the exit, searched from the matched entry bar onward. */
-export function checkFills(record: TradeRecord, bars: readonly Candle[]): FillOut[] {
-  const entryStated = iso(Date.parse(record.entry_time));
-  const entryMatch = matchFill(bars, record.entry_time, record.entry_price, record.symbol, { role: "entry" });
-  const fills: FillOut[] = [fillOut("entry", entryStated, record.entry_price, entryMatch)];
+export function checkFills(record: TradeRecord, bars: readonly Candle[], asOf = Infinity): FillOut[] {
+  let notBefore: number | undefined;
+  const check = (role: FillOut["role"], time: string, price: number): FillOut => {
+    const instant = Date.parse(time);
+    const window = fillValidationWindow(bars, record.symbol, instant, asOf);
+    const match = matchFill(window.bars, instant, price, record.symbol, { role, notBefore });
+    const complete = window.evidence.coverage === "complete";
+    if (complete && (match.kind === "stated" || match.kind === "shifted")) notBefore = match.barTime;
+    const status: PricePlausibility = !complete || match.kind === "no-bars" ? "unverified"
+      : match.kind === "outside" ? "implausible" : "plausible";
+    return { ...fillOut(role, iso(instant), price, match, complete), fill_window: { status, evidence: window.evidence } };
+  };
+  const fills = [check("entry", record.entry_time, record.entry_price)];
   if (record.exit_time != null && record.exit_price != null) {
-    const notBefore = entryMatch.kind === "stated" || entryMatch.kind === "shifted" ? entryMatch.barTime : undefined;
-    const exitMatch = matchFill(bars, record.exit_time, record.exit_price, record.symbol, { role: "exit", notBefore });
-    fills.push(fillOut("exit", iso(Date.parse(record.exit_time)), record.exit_price, exitMatch));
+    fills.push(check("exit", record.exit_time, record.exit_price));
   }
   return fills;
 }
@@ -186,8 +205,7 @@ export function checkStopMoves(record: TradeRecord, rawMoves: unknown): StopMove
 }
 
 /** Post-entry findings from observeTrade (the entry bar is never inside the hold, R-POST-1). Times are shown in CT. */
-export function checkFindings(record: TradeRecord, bars: readonly Candle[]): FindingOut[] {
-  const observed = observeTrade(deriveTrade(fromLegacy(record)), [...bars], 1);
+function checkFindings(observed: ReturnType<typeof observeTrade>): FindingOut[] {
   return observed.findings.map((finding) => ({ code: finding.code, bar_ct: formatCt(finding.barTime), price: finding.price }));
 }
 
@@ -240,38 +258,30 @@ export interface TradeCheckRun {
   now?: number;
 }
 
-/** The low and high of a set of bars. Null when the set is empty. */
-function barsPriceRange(bars: readonly Candle[]): { low: number; high: number } | null {
-  if (bars.length === 0) return null;
-  return { low: Math.min(...bars.map((bar) => bar.low)), high: Math.max(...bars.map((bar) => bar.high)) };
+async function loadSession(run: TradeCheckRun, symbol: string, date: string, asOf: number) {
+  const { open: from, close: to } = equityIndexSessionBounds(date);
+  const loaded = await loadAgentCandles(run.loader, { symbol, timeframe: "1m", from, to }, run.limitKey);
+  const window = validationWindow(loaded.ok ? loaded.value.bars : [], symbol, from, to, asOf);
+  const reason = loaded.ok ? loaded.value.reason : loaded.code;
+  return { ...window, evidence: { ...window.evidence, provider: loaded.ok ? loaded.value.provider : null, ...(reason ? { reason } : {}) } };
 }
 
-function mergeRanges(a: { low: number; high: number } | null, b: { low: number; high: number } | null): { low: number; high: number } | null {
-  if (!a) return b;
-  if (!b) return a;
-  return { low: Math.min(a.low, b.low), high: Math.max(a.high, b.high) };
-}
-
-/**
- * The traded range of the trade's whole session day, for the price_out_of_range warning: the Globex session the
- * entry belongs to (lib/session: the day rolls at 18:00 ET / 17:00 CT), plus the exit's session when a hold crosses
- * the roll. The fill window's bars must never stand in for this: that slice is only the entry -10m to the exit +10m,
- * which trades a far narrower range than the session, so genuine fills from earlier or later in the session were
- * warned as if they fell outside the day. Null when a session load fails or the session has no bars: the warning is
- * advisory, so it stays silent rather than guess from partial coverage.
- */
-async function sessionDayPriceRange(run: TradeCheckRun, record: TradeRecord): Promise<{ low: number; high: number } | null> {
-  const entry = Date.parse(record.entry_time);
-  const last = record.exit_time != null ? Date.parse(record.exit_time) : entry;
-  const dates = [...new Set([sessionDate(entry), sessionDate(last)])];
-  let range: { low: number; high: number } | null = null;
-  for (const date of dates) {
-    const bounds = equityIndexSessionBounds(date);
-    const loaded = await loadAgentCandles(run.loader, { symbol: record.symbol, timeframe: "1m", from: bounds.open, to: bounds.close }, run.limitKey);
-    if (!loaded.ok) return null;
-    range = mergeRanges(range, barsPriceRange(loaded.value.bars));
+async function checkSessions(run: TradeCheckRun, symbol: string, fills: FillOut[], asOf: number) {
+  const windows = new Map<string, Awaited<ReturnType<typeof loadSession>>>();
+  const checks: SessionCheck[] = [];
+  const warnings: AgentWriteWarning[] = [];
+  for (const { role, stated, price } of fills) {
+    const date = sessionDate(stated);
+    const window = windows.get(date) ?? await loadSession(run, symbol, date, asOf);
+    windows.set(date, window);
+    const check = sessionPricePlausibility(price, window);
+    checks.push({ role, session_date: date, evidence: window.evidence, ...check });
+    if (check.status === "implausible" && check.range) {
+      const { low, high } = check.range;
+      warnings.push({ code: "price_out_of_range", message: `${role}_price ${price} is more than 1% outside the day's traded range ${low}-${high}.` });
+    }
   }
-  return range;
+  return { checks, warnings };
 }
 
 /** Runs one check. Reads only: the commands here are read calls, and nothing is saved. */
@@ -311,14 +321,16 @@ export async function runTradeCheck(input: TradeCheckInput, run: TradeCheckRun):
 
   const loaded = await loadAgentCandles(run.loader, { symbol: record.symbol, timeframe: "1m", from: fetchFrom, to: fetchTo }, run.limitKey);
   if (!loaded.ok) return { ok: false, status: statusFor(loaded.code), code: loaded.code, message: loaded.message, retryAfterSec: loaded.retryAfterSec };
-  const bars = loaded.value.bars.filter((bar) => bar.time >= from && bar.time < to);
+  const bars = loaded.value.bars.filter((bar) => bar.time >= from && bar.time < to && bar.time + MINUTE_MS <= loaderNow);
 
   const vocabulary = await checkVocabulary(run.commands);
   if (!vocabulary.ok) return { ok: false, status: statusFor("unavailable"), code: "unavailable", message: "Could not read the vocabulary. Try again." };
   const resolved = resolveRSize(record, vocabulary.value.accounts, vocabulary.value.prefs);
+  const fills = checkFills(record, bars, loaderNow);
+  const sessions = await checkSessions(run, record.symbol, fills, loaderNow);
+  const observed = observeTrade(deriveTrade(fromLegacy(record)), bars, 1);
   const checked = checkTradeWrite(record, rawInput, {
     ...vocabulary.value.writeCtx,
-    dayPriceRange: await sessionDayPriceRange(run, record),
     isCreate: input.kind === "draft",
     writtenFields: new Set(Object.keys(rawInput)),
     nowMs,
@@ -327,10 +339,12 @@ export async function runTradeCheck(input: TradeCheckInput, run: TradeCheckRun):
   return {
     ok: true,
     data: {
-      fills: checkFills(record, bars),
+      fills,
+      session_plausibility: sessions.checks,
+      evidence: { timeframe: "1m", provider: loaded.value.provider, hold_coverage: observed.coverage },
       stop_moves: checkStopMoves(record, rawMoves),
-      findings: checkFindings(record, bars),
-      warnings: checked.ok ? checked.warnings : [],
+      findings: checkFindings(observed),
+      warnings: checked.ok ? [...checked.warnings, ...sessions.warnings] : [],
       refusal: checked.ok ? null : checked.message,
       derived: {
         risk_cents: riskCents(record),

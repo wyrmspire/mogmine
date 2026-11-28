@@ -2,7 +2,7 @@
 // - useLabPersistence: local recipes and runs first, then the server copies merged in the background. Saves push
 //   asynchronously; a failure (42P01, unavailable, signed out) is silent and the local copy stands.
 // - useBarStoreAutoTopUp: fills the 1m bar store for recent sessions and for each real MES trade on open and on
-//   every entry or time edit. Browser code never writes `mogmine_bars_1m`; the server does, through the archive job.
+//   every entry or time edit. Browser code only reads the canonical market archive; server jobs write it.
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { sessionDate } from "../session.ts";
 import type { TradeRecord } from "../trades.ts";
@@ -70,7 +70,7 @@ export function sessionsForChangedTrades(seen: ReadonlyMap<string, string>, trad
   return [...new Set(dates)];
 }
 
-// Bar top-up runner (browser-side, device cache plus `mogmine_bars_1m` reads and Yahoo for gaps only).
+// Bar top-up runner (browser-side, device cache plus canonical archive reads and Yahoo for gaps only).
 
 /**
  * Tops up one session: device entry, then the server store for a settled session, then Yahoo for missing minutes

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ChangeEvent, KeyboardEvent, useRef, useState } from "react";
 import { GOLD_PRESETS, getTuneRiskBudgetDisplay, setPrefs, usePrefs } from "@/lib/prefs";
 import type { GoldPreset } from "@/lib/prefs";
-import { buildBackup, parseBackupFile, replaceTrades, useJournal } from "@/lib/store";
+import { buildBackup, parseBackupFile, restoreJournalBackup, useJournal } from "@/lib/store";
 import type { ParseBackupResult } from "@/lib/store";
 import { getChallengesBackup, restoreChallenges } from "@/lib/challenge-store";
 import { getMoodBackup, restoreMood } from "@/lib/mood-store";
@@ -16,6 +16,8 @@ import { getDrillsBackup, restoreDrills } from "@/lib/drills-store";
 import { getCallsBackup, restoreCalls } from "@/lib/calls-store";
 import { getDailyReviewsBackup, restoreDailyReviews } from "@/lib/daily-review-store";
 import { AccountsSection } from "./AccountsSection";
+import { JournalRecoveryNotice } from "./JournalRecoveryNotice";
+import { JournalBackupActions } from "./JournalBackupActions";
 import { ArchiveStatusCard } from "./ArchiveStatusCard";
 import { PlaybookEditor } from "./PlaybookEditor";
 import { TagRegistryEditor } from "./TagRegistryEditor";
@@ -79,15 +81,18 @@ export function TuneScreen() {
   const realCount = journal.trades.filter((t) => !t.is_sample).length;
   const sampleCount = journal.trades.length - realCount;
 
-  const downloadBackup = () => {
-    const payload = buildBackup(journal.trades, prefs, getMoodBackup(), getAccountsBackup(), getChallengesBackup(), getPlaybooksBackup(), getPlansBackup(), getDrillsBackup(), getCallsBackup(), getDailyReviewsBackup(), getTagRegistryBackup());
+  const downloadJson = (payload: ReturnType<typeof buildBackup>, name: string) => {
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;
-    link.download = `mogmine-journal-backup-${payload.exportedAt.slice(0, 10)}.json`;
+    link.download = `mogmine-${name}-${payload.exportedAt.slice(0, 10)}.json`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+  const downloadBackup = () => {
+    const payload = buildBackup(journal.trades, prefs, getMoodBackup(), getAccountsBackup(), getChallengesBackup(), getPlaybooksBackup(), getPlansBackup(), getDrillsBackup(), getCallsBackup(), getDailyReviewsBackup(), getTagRegistryBackup(), journal.quarantined);
+    downloadJson(payload, "journal-backup");
     showToast("Backup downloaded to this device");
   };
 
@@ -108,12 +113,15 @@ export function TuneScreen() {
 
   const confirmRestore = () => {
     if (!pending) return;
-    if (pending.trades.length) replaceTrades(pending.trades);
+    if (!restoreJournalBackup(pending.trades, pending.quarantined)) {
+      setError("Could not save the restore to browser storage. Export a backup, free some storage, then reload and retry.");
+      return;
+    }
     if (pending.prefs) setPrefs(pending.prefs);
     // An older backup has no mood, playbook, tag, plan, drill, call, or review data: keep what this device has rather than wipe it.
     if (pending.mood) restoreMood(pending.mood);
     if (pending.accounts) restoreAccounts(pending.accounts);
-    restoreChallenges(pending.challenges);
+    if (pending.challenges || !pending.quarantined?.length) restoreChallenges(pending.challenges);
     if (pending.playbooks) restorePlaybooks(pending.playbooks);
     if (pending.tag_registry) restoreTagRegistry(pending.tag_registry);
     if (pending.plans) restorePlans(pending.plans);
@@ -123,7 +131,9 @@ export function TuneScreen() {
     const total = pending.trades.length;
     setPending(null);
     setError(null);
-    showToast(`Restored ${total} ${total === 1 ? "trade" : "trades"} from backup`);
+    showToast(total === 0 && pending.quarantined?.length
+      ? "Quarantined records restored for recovery"
+      : `Restored ${total} ${total === 1 ? "trade" : "trades"} from backup`);
   };
 
   return (
@@ -161,6 +171,8 @@ export function TuneScreen() {
           Settings
         </button>
       </div>
+
+      <JournalRecoveryNotice journal={journal} />
 
       {tab === "tools" ? (
         <div role="tabpanel" id="tune-panel-tools" aria-labelledby="tune-tab-tools">
@@ -381,28 +393,11 @@ export function TuneScreen() {
             </div>
           </section>
 
-          <div className="section-title">
-            <h2>Journal backup</h2>
-            <span>Local file only</span>
-          </div>
+          <div className="section-title"><h2>Journal backup</h2><span>Local file only</span></div>
           <section className="specular-card card-pad" aria-label="Journal backup">
-            <p className="muted" style={{ fontSize: 13 }}>
-              Your journal lives in this browser&apos;s storage ({realCount} {realCount === 1 ? "trade" : "trades"}
-              {sampleCount > 0 ? ` + ${sampleCount} ${sampleCount === 1 ? "sample" : "samples"}` : ""}); clearing site data deletes it.
-              Backups save your trades (notes, prices, tags, checklist, playbook) and device settings, including saved challenges and your playbooks, to a local JSON file with no network upload.
-              Candle caches stay in IndexedDB and are not inside the file—charts for real trades re-fetch candles from Yahoo Finance when opened (and samples keep their offline fixture bars).
-            </p>
-            {!journal.hydrated && <p className="muted" role="status" style={{ fontSize: 13 }}>Loading local journal… Backup actions will be available when storage is ready.</p>}
-            {journal.hydrated && journal.trades.length === 0 && <p className="muted" role="status" style={{ fontSize: 13 }}>Journal is empty. Import a backup or record your first trade to begin.</p>}
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
-              <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={downloadBackup} disabled={!journal.hydrated}>
-                Download backup
-              </button>
-              <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={() => fileInputRef.current?.click()} disabled={!journal.hydrated}>
-                Restore from file
-              </button>
-              <input ref={fileInputRef} type="file" accept=".json,application/json" className="visually-hidden" aria-label="Choose backup file to restore" onChange={onFileSelect} />
-            </div>
+            <p className="muted" style={{ fontSize: 13 }}>Journal lives in this browser&apos;s storage; clearing site data deletes it. Backups save trades and settings locally, without network upload. Candles stay in IndexedDB; raw recovery records export as stored.</p>
+            <JournalBackupActions disabled={!journal.hydrated} onDownload={downloadBackup} onImport={() => fileInputRef.current?.click()} />
+            <input ref={fileInputRef} type="file" accept=".json,application/json" className="visually-hidden" aria-label="Choose backup file to restore" onChange={onFileSelect} />
 
             {error && (
               <div className="banner warn" role="alert" style={{ margin: "12px 0 0" }}>
@@ -414,20 +409,25 @@ export function TuneScreen() {
             {pending && (
               <div className="card card-pad" role="region" aria-label="Confirm journal restore" style={{ marginTop: 12, background: "var(--bg-inset)" }}>
                 <div className="card-head" style={{ marginBottom: 6 }}>
-                  <h3>Replace current journal?</h3>
+                  <h3>{pending.trades.length ? "Replace current journal?" : "Restore backup data?"}</h3>
                   <span className="num">{pending.fileName}</span>
                 </div>
-                <p className="muted" style={{ fontSize: 12 }}>
+                {pending.trades.length > 0 && <p className="muted" style={{ fontSize: 12 }}>
                   This will replace the {journal.trades.length} {journal.trades.length === 1 ? "trade" : "trades"} currently on this device with{" "}
                   <b style={{ color: "var(--text-primary)" }}>
                     {pending.realCount} {pending.realCount === 1 ? "trade" : "trades"}
                     {pending.sampleCount > 0 ? ` and ${pending.sampleCount} labelled ${pending.sampleCount === 1 ? "sample" : "samples"}` : ""}
                   </b>
                   {pending.exportedAt ? ` exported ${formatDateTime(pending.exportedAt, prefs.timeZone)}` : ""}
-                  {pending.prefs ? ", plus saved preferences" : ""}. Saved challenges will also be replaced{pending.challenges?.length ? ` with ${pending.challenges.length} from this file` : " with an empty list"}.{pending.playbooks ? ` Playbooks will be replaced with the ${pending.playbooks.length} in this file.` : " This file has no playbooks, so the ones on this device stay."} Charts for real trades will re-fetch Yahoo Finance candles when opened (and samples keep their offline fixture bars).
-                </p>
+                  {pending.prefs ? ", plus saved preferences" : ""}.
+                  {(pending.challenges || !pending.quarantined?.length) && (pending.challenges?.length
+                    ? ` Saved challenges will be replaced with the ${pending.challenges.length} in this file.`
+                    : " Saved challenges will be cleared.")}
+                  {pending.playbooks ? ` Playbooks will be replaced with the ${pending.playbooks.length} in this file.` : " This file has no playbooks, so the ones on this device stay."} Charts for real trades will re-fetch Yahoo Finance candles when opened (and samples keep their offline fixture bars).
+                </p>}
+                {!!pending.quarantined?.length && <p className="muted">Restore {pending.quarantined.length} raw records into quarantine for recovery.</p>}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
-                  <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={confirmRestore}>Replace journal</button>
+                  <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={confirmRestore}>{pending.trades.length ? "Replace journal" : "Restore backup"}</button>
                   <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={() => setPending(null)}>Cancel</button>
                 </div>
               </div>

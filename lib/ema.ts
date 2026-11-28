@@ -27,6 +27,8 @@ export interface Ema200Result {
   points: EmaPoint[];
   /** True when the warm-up window misses more than EMA_MAX_MISSING_RATIO of the expected in-session bars. */
   approximate: boolean;
+  /** True when the available series is shorter than the nominal warm-up. */
+  partial: boolean;
   /** Missing in-session bars over expected in-session bars, across the warm-up window. 0 when nothing is missing. */
   missingRatio: number;
   /** Bars the calculation used (after dedupe and aggregation to the displayed timeframe). */
@@ -36,7 +38,7 @@ export interface Ema200Result {
 
 /** A result with no points and the reason why. Callers use it when they cannot even load the bars (for example, 1m older than 30 days). */
 export function emaUnavailable(timeframe: Timeframe, reason: string): Ema200Result {
-  return { calcVersion: EMA_CALC_VERSION, timeframe, points: [], approximate: false, missingRatio: 0, presentBars: 0, unavailableReason: reason };
+  return { calcVersion: EMA_CALC_VERSION, timeframe, points: [], approximate: false, partial: false, missingRatio: 0, presentBars: 0, unavailableReason: reason };
 }
 
 function dedupeSorted(bars: readonly Candle[]): Candle[] {
@@ -80,7 +82,7 @@ export function computeEma200(bars: readonly Candle[], timeframe: Timeframe): Em
     return emaUnavailable(timeframe, `Needs ${timeframe} bars, but only ${native / 60_000}-minute bars are loaded`);
   }
   const series = aggregateCandles(sorted, timeframe);
-  if (series.length < EMA_MIN_BARS) {
+  if (series.length < EMA_MIN_BARS && series.length < EMA_PERIOD) {
     return emaUnavailable(timeframe, `Needs ${EMA_MIN_BARS} ${timeframe} bars for warm-up (${series.length} available)`);
   }
 
@@ -92,16 +94,18 @@ export function computeEma200(bars: readonly Candle[], timeframe: Timeframe): Em
     ema = series[i].close * ALPHA + ema * (1 - ALPHA);
     if (i >= EMA_MIN_BARS - 1) points.push({ time: series[i].time, value: ema });
   }
+  if (series.length >= EMA_PERIOD && series.length < EMA_MIN_BARS) points.push({ time: series.at(-1)!.time, value: ema });
 
   // Warm-up coverage: the first 700 bars span [series[0], series[699]]. Missing in-session slots widen that span.
-  const warmupEnd = series[EMA_MIN_BARS - 1].time;
+  const warmupEnd = series[Math.min(EMA_MIN_BARS - 1, series.length - 1)].time;
   const expected = Math.max(EMA_MIN_BARS, expectedSlots(series[0].time, warmupEnd, barMs));
-  const missingRatio = (expected - EMA_MIN_BARS) / expected;
+  const missingRatio = (expected - Math.min(series.length, EMA_MIN_BARS)) / expected;
   return {
     calcVersion: EMA_CALC_VERSION,
     timeframe,
     points,
     approximate: missingRatio > EMA_MAX_MISSING_RATIO,
+    partial: series.length < EMA_MIN_BARS,
     missingRatio,
     presentBars: series.length,
     unavailableReason: null,
@@ -123,5 +127,5 @@ export function emaOnBars(points: readonly EmaPoint[], bars: readonly Pick<Candl
 export function ema200Status(result: Ema200Result | null): string {
   if (!result) return "";
   if (result.unavailableReason) return ` · ${result.unavailableReason}`;
-  return result.approximate ? " · ≈ gaps in warm-up" : "";
+  return result.partial ? " · partial warm-up" : result.approximate ? " · ≈ gaps in warm-up" : "";
 }

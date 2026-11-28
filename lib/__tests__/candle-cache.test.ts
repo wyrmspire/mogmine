@@ -61,11 +61,14 @@ test("a partial matching cache is refetched and replaced after its hindsight win
   const partial = stored(bars(exit + 3 * minute));
   const complete = bars(close - minute);
   const fake = fakeDependencies(partial, close + minute, complete);
+  const request = fake.dependencies.request;
+  fake.dependencies.request = async (record) => ({ ...await request(record), source: "TradingView Archive + Yahoo Finance" });
 
   const result = await loadCachedCandles(trade, partial.signature, fake.dependencies);
 
   assert.deepEqual(result?.candles, complete);
   assert.deepEqual(fake.cache.get(candleCacheKey(trade))?.candles, complete);
+  assert.equal(fake.cache.get(candleCacheKey(trade))?.source, "TradingView Archive + Yahoo Finance");
   assert.deepEqual(fake.counts(), { requests: 1, writes: 1 });
 });
 
@@ -130,11 +133,24 @@ test("a gapped matching cache still renders when the refetch fails", async () =>
   assert.equal(result, gapped);
 });
 
-test("a fresh payload missing the exit bar is still rejected as incomplete", async () => {
+test("a fresh payload missing the exit bar is retained as a useful partial series", async () => {
   const noExitBar = bars(close - minute).filter((bar) => bar.time !== exit);
   const fake = fakeDependencies(stored(bars(exit), "stale-signature"), close - minute, noExitBar);
 
-  await assert.rejects(() => loadCachedCandles(trade, candleSignature(trade), fake.dependencies), /unavailable/);
+  const result = await loadCachedCandles(trade, candleSignature(trade), fake.dependencies);
+  assert.deepEqual(result?.candles, noExitBar);
+  assert.deepEqual(fake.cache.get(candleCacheKey(trade))?.candles, noExitBar);
+  assert.deepEqual(fake.counts(), { requests: 1, writes: 1 });
+});
+
+test("a fresh payload missing the entry bar is retained as a useful partial series", async () => {
+  const entryBar = Math.floor(Date.parse(trade.entry_time) / minute) * minute;
+  const noEntryBar = bars(close - minute).filter((bar) => bar.time !== entryBar);
+  const fake = fakeDependencies(stored(bars(exit), "stale-signature"), close - minute, noEntryBar);
+
+  const result = await loadCachedCandles(trade, candleSignature(trade), fake.dependencies);
+  assert.deepEqual(result?.candles, noEntryBar);
+  assert.deepEqual(fake.cache.get(candleCacheKey(trade))?.candles, noEntryBar);
 });
 
 test("session close stays at 17:00 New York across DST and follows evening session assignment", () => {
@@ -240,7 +256,7 @@ test("R-03c: an open trade's matching cache is shown but never final: the networ
   assert.deepEqual(result?.candles, more);
 });
 
-test("R-03c: an open trade needs only its entry bar; a payload without it keeps the cache", async () => {
+test("R-03c: an open trade needs only its entry bar; a payload without it is retained when useful", async () => {
   const cached = stored(bars(exit), candleSignature(openTrade));
   const noEntry = bars(exit).filter((bar) => bar.time > Date.parse(trade.entry_time));
   const result = await loadCachedCandles(openTrade, cached.signature, {
@@ -250,10 +266,12 @@ test("R-03c: an open trade needs only its entry bar; a payload without it keeps 
     now: () => exit,
   });
   assert.equal(result, cached);
-  await assert.rejects(loadCachedCandles(openTrade, cached.signature, {
+  assert.ok((result?.candles.length ?? 0) > noEntry.length);
+  const returned = await loadCachedCandles(openTrade, cached.signature, {
     read: async () => undefined,
     write: async () => undefined,
     request: async () => ({ candles: noEntry, baseTimeframe: "1m" }),
     now: () => exit,
-  }));
+  });
+  assert.deepEqual(returned?.candles, noEntry);
 });

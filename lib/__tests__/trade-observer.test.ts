@@ -36,7 +36,7 @@ const golden: Array<{
     name: "ex-tp",
     candles: [["15:34", 7599, 7602], ["15:35", 7597, 7608], ["15:36", 7598, 7609], ["15:52", 7594, 7610]],
     findings: [],
-    excursions: [7597, 7610],
+    excursions: [7597, 7609],
   },
   {
     name: "ex-sl",
@@ -84,7 +84,7 @@ const golden: Array<{
     candles: [["15:34", 7598, 7602], ["15:42", 7603, 7605], ["15:44", 7602, 7611], ["16:05", 7600, 7612.5]],
     findings: [],
     // SM-1 (R-POST-1): the 15:34 entry bar (low 7598) is excluded; the entry fill at 7600 is the lowest price.
-    excursions: [7600, 7612.5],
+    excursions: [7600, 7611],
   },
 ];
 
@@ -153,8 +153,8 @@ test("a bar during a flat gap after a full exit cannot prove a later position cr
     ["15:44", 7594, 7611], ["15:45", 7510, 7700], ["15:46", 7598, 7601], ["15:47", 7597, 7601],
   ]));
   assert.deepEqual(result.findings, []);
-  // SM-1 (R-POST-1, R-POST-2): the 15:46 entry bar is excluded, leaving one inside bar (15:47), so no MAE/MFE.
-  assert.equal(result.excursions, null);
+  // The 15:46 entry bar is excluded, leaving one inside bar (15:47).
+  assert.deepEqual(result.excursions, { maePrice: 7597, mfePrice: 7601, coverage: "partial" });
 });
 
 test("an open trade uses completed bars and keeps its newest bar and excursions provisional", () => {
@@ -378,8 +378,8 @@ test("an exact bar-open entry is excluded from the hold (R-POST-1) and an exact 
   ]));
   assert.equal(result.coverage, "complete");
   assert.deepEqual(result.findings, []);
-  // SM-1: the 15:34 entry bar and the 15:36 exit bar are both outside the hold; one inside bar (15:35) gives null (R-POST-2).
-  assert.equal(result.excursions, null);
+  // The entry and exit bars are outside the hold. Only the 15:35 bar contributes.
+  assert.deepEqual(result.excursions, { maePrice: 7598, mfePrice: 7603, coverage: "partial" });
 });
 
 test("a short uses lows for its target and MFE and highs for its stop and MAE", () => {

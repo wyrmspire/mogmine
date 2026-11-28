@@ -1,6 +1,7 @@
 // Server only. The Supabase side of the archive top-up. Uses the service-role key, which never leaves the server.
 import { createClient } from "@supabase/supabase-js";
-import { TOP_UP_SYMBOL, type TopUpStore } from "./top-up.ts";
+import { calculateMissingRanges, TOP_UP_SYMBOL, type TopUpStore } from "./top-up.ts";
+import type { TradingViewWriter } from "./tradingview.ts";
 
 const BATCH = 1000;
 
@@ -10,7 +11,7 @@ function check<T>(response: { data: T; error: { message: string } | null }, what
 }
 
 /** `null` when the server has no Supabase URL or service-role key. */
-export function createTopUpStore(): TopUpStore | null {
+export function createTopUpStore(): (TopUpStore & TradingViewWriter) | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!url || !key) return null;
@@ -39,24 +40,30 @@ export function createTopUpStore(): TopUpStore | null {
       return (rows ?? []).map((row) => ({ ts: String(row.ts), close: Number(row.close) }));
     },
     async upsertCandles(rows) {
-      // The database trigger keeps any Databento row unchanged.
+      // The database trigger preserves higher-precedence rows, including concurrent writes.
       for (let i = 0; i < rows.length; i += BATCH) {
         check(await candles().upsert(rows.slice(i, i + BATCH), { onConflict: "symbol,timeframe,ts" }), "bar write");
       }
     },
-    async upsertCoverage(sessionDate, receivedBars) {
+    async upsertTradingViewBar(bar) {
+      check(await candles().upsert(bar, { onConflict: "symbol,timeframe,ts" }), "TradingView bar write");
+    },
+    async upsertCoverage(sessionDate, expectedTimestamps, receivedTimestamps) {
+      const timestamps = [...new Set(receivedTimestamps)].sort((a, b) => a - b);
+      const missingRanges = calculateMissingRanges(expectedTimestamps, timestamps);
       check(await db.from("mogmine_market_coverage").upsert({
-        symbol: TOP_UP_SYMBOL, timeframe: "1m", session_date: sessionDate, expected_bars: null,
-        received_bars: receivedBars, missing_ranges: [], status: "partial", source: "yahoo_finance",
+        symbol: TOP_UP_SYMBOL, timeframe: "1m", session_date: sessionDate, expected_bars: expectedTimestamps.length,
+        received_bars: timestamps.length, missing_ranges: missingRanges,
+        status: missingRanges.length ? (timestamps.length > 0 ? "partial" : "missing") : "complete", source: "yahoo_finance",
         updated_at: new Date().toISOString(),
       }, { onConflict: "symbol,timeframe,session_date" }), "coverage write");
     },
     async upsertRoll(row) {
       check(await db.from("mogmine_market_rolls").upsert(row, { onConflict: "symbol,session_date" }), "roll write");
     },
-    async startJob(rangeFrom, rangeTo) {
+    async startJob(rangeFrom, rangeTo, kind = "daily") {
       const row = check(await db.from("mogmine_market_archive_jobs").insert({
-        kind: "daily", source: "yahoo_finance", symbol: TOP_UP_SYMBOL, timeframe: "1m",
+        kind, source: "yahoo_finance", symbol: TOP_UP_SYMBOL, timeframe: "1m",
         range_from: rangeFrom, range_to: rangeTo, status: "started",
       }).select("id").single(), "job start");
       return String(row?.id);

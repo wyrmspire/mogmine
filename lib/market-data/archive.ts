@@ -152,6 +152,9 @@ export function archiveSourceLabel(sources: readonly string[]): string {
   if (sources.includes("databento")) {
     return sources.some((source) => source !== "databento") ? "Databento + Market Archive" : "Databento Archive";
   }
+  if (sources.includes("tradingview")) {
+    return sources.some((source) => source !== "tradingview") ? "TradingView + Market Archive" : "TradingView Archive";
+  }
   return sources.length > 0 ? "Market Archive" : "Supabase Archive";
 }
 
@@ -193,6 +196,7 @@ function parseArchiveRows(
   toMs: number,
   inclusiveTo: boolean,
 ): { candles: Candle[]; sources: string[] } {
+  const sourceRank = (source: string): number => source === "databento" ? 3 : source === "tradingview" ? 2 : source === "yahoo_finance" ? 1 : 0;
   const byTime = new Map<number, { candle: Candle; source: string }>();
   for (const row of rows) {
     const time = Date.parse(row.ts);
@@ -207,8 +211,8 @@ function parseArchiveRows(
     const volume = Number.isFinite(rawVolume) && rawVolume >= 0 ? rawVolume : 0;
     const source = typeof row.source === "string" && row.source.trim() ? row.source.trim() : "archive";
     const existing = byTime.get(time);
-    // Prefer authoritative Databento rows when multiple archive sources overlap on the same timestamp.
-    if (!existing || (existing.source !== "databento" && source === "databento")) {
+    // Keep the archive's shared precedence when aliases produce duplicate timestamps.
+    if (!existing || sourceRank(source) > sourceRank(existing.source)) {
       byTime.set(time, { candle: { time, open, high, low, close, volume }, source });
     }
   }

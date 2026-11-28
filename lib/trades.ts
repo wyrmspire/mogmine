@@ -792,9 +792,9 @@ export interface Excursions {
   /** Best price in favour of the position during the hold. */
   mfePrice: number;
   /**
-   * `complete` when every expected fully-inside bar is present and contiguous.
-   * `partial` when at least two inside bars exist but the hold has gaps.
-   * Unavailable (fewer than two inside bars) is represented by a null return.
+   * `complete` when at least two valid inside bars cover every expected slot.
+   * `partial` when only one valid inside bar is available or expected bars are missing.
+   * Unavailable (no inside bars) is represented by a null return.
    */
   coverage: ExcursionCoverage;
 }
@@ -804,14 +804,12 @@ export interface Excursions {
  *
  * A candle establishes its OHLC, not the order of its prices or the timing of a
  * fill inside that candle (issue #47). Fill timing comes from the execution
- * timestamps: a bar is counted only when `bar.time >= entry` and
+ * timestamps: a bar is counted only after the entry candle and when
  * `bar.time + barMs <= exit`. Matching the fill price to the bar's open or
  * close is never used as evidence that the fill happened at that instant.
  *
- * When fewer than two fully-inside bars exist, this returns null so callers
- * can show "—". When two or more exist but an expected bar is missing, the
- * result is still computed from what is present and marked `coverage: "partial"`
- * so the UI can show ≈ / partial rather than a complete measurement.
+ * The entry price establishes the zero-move reference. Only inside candles
+ * extend that range. With no usable inside candles the measurement is unavailable.
  */
 export function excursions(
   trade: Pick<TradeRecord, "direction" | "entry_time" | "exit_time" | "entry_price"> & Partial<Pick<TradeRecord, "exit_price" | "symbol">>,
@@ -822,43 +820,40 @@ export function excursions(
   if (trade.exit_time == null) return null;
   const entry = Date.parse(trade.entry_time);
   const exit = Date.parse(trade.exit_time);
-  if (!Number.isFinite(entry) || !Number.isFinite(exit) || exit <= entry || barMinutes <= 0) return null;
+  if (!Number.isFinite(entry) || !Number.isFinite(exit) || exit <= entry || !Number.isSafeInteger(barMinutes) || barMinutes <= 0) return null;
   const barMs = barMinutes * 60_000;
   const expected = insideBarTimes(entry, exit, barMs, trade.symbol);
-  const entryBarTime = Math.floor(entry / barMs) * barMs;
-
+  const expectedTimes = new Set(expected);
   const byTime = new Map<number, Candle>();
   for (const bar of candles) {
-    if (bar.time > entryBarTime && bar.time + barMs <= exit && !byTime.has(bar.time)) byTime.set(bar.time, bar);
+    if (expectedTimes.has(bar.time) && validExcursionBar(bar) && !byTime.has(bar.time)) byTime.set(bar.time, bar);
   }
-  const complete = expected.flatMap((time) => {
-    const bar = byTime.get(time);
-    return bar ? [bar] : [];
-  });
-  const coverage: ExcursionCoverage = complete.length === expected.length ? "complete" : "partial";
-  const fillPrices = trade.exit_price == null ? [trade.entry_price] : [trade.entry_price, trade.exit_price];
-  return excursionsFromBars(trade.direction, complete, fillPrices, coverage);
+  const inside = [...byTime.values()];
+  const coverage: ExcursionCoverage = inside.length === expected.length ? "complete" : "partial";
+  return excursionsFromBars(trade.direction, inside, [trade.entry_price], coverage);
 }
 
-/** Measure excursions from fully inside bars and known execution prices. */
+function validExcursionBar({ open, high, low, close }: Candle): boolean {
+  return [open, high, low, close].every(Number.isFinite)
+    && low <= Math.min(open, close) && high >= Math.max(open, close);
+}
+
+/** Measure across inside bars relative to the opening fill (the first ordered fill). */
 export function excursionsFromBars(
   direction: TradeDirection,
-  complete: Candle[],
-  fillPrices: number[],
+  inside: Candle[],
+  [entryPrice]: readonly number[],
   coverage: ExcursionCoverage,
 ): Excursions | null {
-  if (complete.length < 2 || !fillPrices.length) return null;
-  let high = fillPrices[0];
-  let low = fillPrices[0];
-  for (const price of fillPrices) {
-    high = Math.max(high, price);
-    low = Math.min(low, price);
-  }
-  for (const bar of complete) {
+  if (!inside.length || !Number.isFinite(entryPrice)) return null;
+  let high = entryPrice;
+  let low = entryPrice;
+  for (const bar of inside) {
     high = Math.max(high, bar.high);
     low = Math.min(low, bar.low);
   }
 
+  if (inside.length === 1) coverage = "partial";
   return direction === "LONG" ? { maePrice: low, mfePrice: high, coverage } : { maePrice: high, mfePrice: low, coverage };
 }
 

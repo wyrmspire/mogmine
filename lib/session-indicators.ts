@@ -13,10 +13,7 @@ interface SettlementCandle extends Pick<Candle, "close"> {
   availableAt: number;
 }
 
-/**
- * `complete` (default) draws VWAP only over a complete anchored window. `globex-tolerant` also draws Globex
- * VWAP over the bars that exist when the overnight gaps are small (VW-2, D-F). Levels stay strict either way.
- */
+/** Explicit coverage policies for callers that require complete bars or the VW-2 Globex tolerance. */
 export type GapPolicy = "complete" | "globex-tolerant";
 
 export interface SessionIndicatorOptions {
@@ -25,14 +22,14 @@ export interface SessionIndicatorOptions {
   asOf: number;
   anchor: Anchor;
   settlement?: SettlementCandle;
-  gapPolicy?: GapPolicy;
+  /** `available` (default) draws from available bars and flags incomplete coverage. */
+  gapPolicy?: GapPolicy | "available";
 }
 
 const MINUTE_MS = 60_000;
 const VALUE_AREA_FRACTION = 0.7;
-/** VW-2: Globex VWAP tolerance. Missing expected bars must stay within this share, in one run of at most this many minutes. */
-const GLOBEX_MAX_MISSING_SHARE = 0.03;
-const GLOBEX_MAX_GAP_MIN = 15;
+/** VW-2: limits on the total missing share and longest continuous gap. */
+export const VWAP_TOLERANCE = { maxMissingShare: 0.03, maxGapMinutes: 15 } as const;
 const LABELS = {
   pdh: "PDH", pdl: "PDL", pdc: "PDC", onh: "ONH", onl: "ONL",
   week_high: "Wk high", week_low: "Wk low", poc: "POC", vah: "VAH", val: "VAL",
@@ -48,6 +45,7 @@ interface Level {
   formedAt: number;
   /** Close of the last candle needed to confirm the level, or the settlement's availability. */
   availableAt: number;
+  partial?: boolean;
 }
 
 type Window = ReturnType<typeof readSessionWindow>;
@@ -56,6 +54,8 @@ export interface VwapPoint {
   /** The candle close time in UTC milliseconds, when its OHLCV becomes usable. */
   time: number;
   value: number;
+  /** True when the anchored window is incomplete. */
+  partial?: boolean;
 }
 
 export interface VwapBandPoint extends VwapPoint {
@@ -167,10 +167,10 @@ function volumeProfile(bars: readonly Candle[], tickSize: number) {
 
 /**
  * One point-in-time calculation over native candles from a single MES or MNQ series.
- * The regular weekday calendar withholds values when holiday or early-close bars are absent.
+ * Coverage uses the regular weekday calendar, including when holiday or early-close bars are absent.
  */
 export function computeSessionIndicators(candles: readonly Candle[], options: SessionIndicatorOptions) {
-  const { symbol, timeframe, asOf, anchor, settlement, gapPolicy = "complete" } = options;
+  const { symbol, timeframe, asOf, anchor, settlement, gapPolicy = "available" } = options;
   const spec = specFor(symbol);
   const barMs = TIMEFRAME_MINUTES[timeframe] * MINUTE_MS;
   if (!spec || !barMs || !Number.isFinite(new Date(asOf).getTime())) return null;
@@ -193,50 +193,55 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   const week = mergeWindows(weekWindows);
 
   const levels: Level[] = [];
-  const add = (key: LevelKey, value: number, formedAt: number, availableAt = formedAt) => {
+  const add = (key: LevelKey, value: number, formedAt: number, availableAt = formedAt, partial = false) => {
     const price = snapToTick(value, symbol);
-    if (price !== null) levels.push({ key, label: LABELS[key], price, priceTicks: Math.round(price / spec.tickSize), formedAt, availableAt });
+    if (price !== null) levels.push({ key, label: LABELS[key], price, priceTicks: Math.round(price / spec.tickSize), formedAt, availableAt, ...(partial ? { partial: true } : {}) });
   };
   const addExtremes = ({ bars, coverage }: Window, highKey: LevelKey, lowKey: LevelKey) => {
-    if (!coverage.complete || !bars.length) return;
+    if (!bars.length) return;
     const high = bars.reduce((max, bar) => bar.high > max.high ? bar : max);
     const low = bars.reduce((min, bar) => bar.low < min.low ? bar : min);
     const availableAt = bars[bars.length - 1].time + barMs;
-    add(highKey, high.high, high.time, availableAt);
-    add(lowKey, low.low, low.time, availableAt);
+    add(highKey, high.high, high.time, availableAt, !coverage.complete);
+    add(lowKey, low.low, low.time, availableAt, !coverage.complete);
   };
-  addExtremes(previousDay, "pdh", "pdl");
-  addExtremes(overnight, "onh", "onl");
-  addExtremes(week, "week_high", "week_low");
+  if (previousDay.coverage.complete && previousDay.coverage.to === prior.close) addExtremes(previousDay, "pdh", "pdl");
+  if (overnight.coverage.expectedBars > 0 && overnight.coverage.to === today.rthOpen
+    && (overnight.coverage.complete || overnight.bars.length > 0)) addExtremes(overnight, "onh", "onl");
+  if (week.coverage.complete && week.coverage.expectedBars > 0 && week.coverage.to === anchored.coverage.to) addExtremes(week, "week_high", "week_low");
   if (settlement?.sessionDate === priorDate && Number.isFinite(settlement.availableAt) && settlement.availableAt <= asOf) {
     add("pdc", settlement.close, settlement.availableAt);
   }
 
   const gaps = gapMetrics(anchored, barMs, today.rthOpen, Math.min(today.rthClose, asOf));
   const volumesUsable = anchored.bars.every(({ volume }) => Number.isFinite(volume) && volume >= 0);
-  // VW-2: Globex VWAP may use a window with small overnight gaps. Levels never do.
+  const partial = !anchored.coverage.complete;
   const tolerated = anchor === "globex" && gapPolicy === "globex-tolerant" && anchored.coverage.expectedBars > 0
-    && gaps.missingBars / anchored.coverage.expectedBars <= GLOBEX_MAX_MISSING_SHARE
-    && gaps.longestGapMin <= GLOBEX_MAX_GAP_MIN && gaps.rthMissingBars === 0;
-  const approximate = tolerated && gaps.missingBars > 0;
-  const vwapBands = (anchored.coverage.complete || tolerated) && volumesUsable ? sessionVwap(anchored.bars, barMs) : [];
-  const vwap: VwapPoint[] = vwapBands.map(({ time, value }) => ({ time, value }));
+    && gaps.missingBars / anchored.coverage.expectedBars <= VWAP_TOLERANCE.maxMissingShare
+    && gaps.longestGapMin <= VWAP_TOLERANCE.maxGapMinutes && gaps.rthMissingBars === 0;
+  const vwapBands = (!partial || tolerated || gapPolicy === "available") && volumesUsable
+    ? sessionVwap(anchored.bars, barMs) : [];
+  if (partial) for (const point of vwapBands) point.partial = true;
+  const vwap: VwapPoint[] = vwapBands.map(({ time, value, partial }) => ({ time, value, ...(partial ? { partial: true } : {}) }));
   const strictUsable = anchored.coverage.complete && volumesUsable;
-  const profile = strictUsable ? volumeProfile(anchored.bars, spec.tickSize) : null;
+  const profile = (strictUsable || (!anchored.coverage.complete && anchored.bars.length > 0)) && volumesUsable && anchored.bars.some(({ volume }) => volume > 0)
+    ? volumeProfile(anchored.bars, spec.tickSize) : null;
   const lastBar = anchored.bars.at(-1);
   if (profile && lastBar) {
     const formedAt = lastBar.time + barMs;
-    add("poc", profile.poc, formedAt);
-    add("vah", profile.vah, formedAt);
-    add("val", profile.val, formedAt);
+    add("poc", profile.poc, formedAt, formedAt, !anchored.coverage.complete);
+    add("vah", profile.vah, formedAt, formedAt, !anchored.coverage.complete);
+    add("val", profile.val, formedAt, formedAt, !anchored.coverage.complete);
   }
 
   return {
     calcVersion: "session-indicators-v1",
     symbol, sessionDate: date, previousSessionDate: priorDate, asOf, anchor, timeframe,
     coverage: {
-      anchored: { ...anchored.coverage, ...gaps, approximate },
-      previousDay: previousDay.coverage, overnight: overnight.coverage, week: week.coverage,
+      anchored: { ...anchored.coverage, ...gaps, approximate: partial && vwap.length > 0, partial },
+      previousDay: { ...previousDay.coverage, partial: !previousDay.coverage.complete },
+      overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
+      week: { ...week.coverage, partial: !week.coverage.complete },
     },
     vwap, vwapBands, levels,
   };

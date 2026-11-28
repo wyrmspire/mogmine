@@ -45,9 +45,10 @@ test("RTH VWAP weights HLC3 from the anchor through the last completed bar", () 
     { time: rth + 2 * minute, value: 101 }, { time: rth + 3 * minute, value: 102 }, { time: rth + 4 * minute, value: 102 },
   ]);
   assert.deepEqual(result.coverage.anchored, {
-    from: rth, to: asOf, expectedBars: 4, presentBars: 4, complete: true, missingBars: 0, longestGapMin: 0, rthMissingBars: 0, approximate: false,
+    from: rth, to: asOf, expectedBars: 4, presentBars: 4, complete: true, missingBars: 0, longestGapMin: 0, rthMissingBars: 0, approximate: false, partial: false,
   });
-  assert.deepEqual(prices(result), { poc: 101, val: 101, vah: 104 }); // 2 / 3 alone falls short of 70%.
+  assert.deepEqual(prices(result), { onh: 500, onl: 500, poc: 101, val: 101, vah: 104 });
+  assert.equal(result.levels.find(({ key }) => key === "onh")?.partial, true);
   assert.equal(candles[0].time, rth + 4 * minute, "input order is unchanged");
 });
 
@@ -82,7 +83,7 @@ test("Globex resets on Sunday, selects last Friday and uses the dated settlement
   assert.equal(result.sessionDate, "2026-11-09");
   assert.equal(result.previousSessionDate, "2026-11-06");
   assert.deepEqual(prices(result), {
-    pdh: 110, pdl: 90, onh: 106, onl: 102, week_high: 106, week_low: 102,
+    pdh: 110, pdl: 90, week_high: 106, week_low: 102,
     pdc: 98.25, poc: 102, val: 102, vah: 102,
   });
   assert.deepEqual(result.vwap, [{ time: globex + hour, value: 102 }, { time: globex + 2 * hour, value: 103 }]);
@@ -107,7 +108,7 @@ test("week-to-date combines trading days and excludes maintenance and unfinished
   assert.equal(missingDay.coverage.week.presentBars, 1);
   assert.equal(prices(missingDay).week_high, undefined);
   assert.equal(prices(missingDay).pdh, undefined);
-  assert.equal(prices(missingDay).onl, 95);
+  assert.equal(prices(missingDay).onl, undefined, "the overnight window has not reached the RTH open");
 });
 
 test("overnight stops at the RTH open, and coarse bars cannot straddle that boundary", () => {
@@ -119,12 +120,15 @@ test("overnight stops at the RTH open, and coarse bars cannot straddle that boun
   assert.equal(prices(fine).onl, 100);
   assert.deepEqual(fine.vwap, [{ time: rth + 15 * minute, value: 500 }]);
 
-  const coarse = calculate(barsFrom(globex, 17, hour), rth + 1.5 * hour, { timeframe: "1h" });
+  const hourly = barsFrom(globex, 17, hour);
+  hourly[15].high = 999; // The bar straddles the RTH open.
+  const coarse = calculate(hourly, rth + 1.5 * hour, { timeframe: "1h" });
   assert.equal(coarse.coverage.overnight.presentBars, 15);
   assert.equal(coarse.coverage.overnight.complete, false);
   assert.equal(coarse.coverage.anchored.complete, false);
-  assert.equal(prices(coarse).onh, undefined);
-  assert.deepEqual(coarse.vwap, []);
+  assert.equal(prices(coarse).onh, 100);
+  assert.equal(coarse.levels.find(({ key }) => key === "onh")?.partial, true);
+  assert.deepEqual(coarse.vwap, [{ time: rth + 1.5 * hour, value: 100, partial: true }]);
 });
 
 test("RTH VWAP stops at 16:00 ET even when the Globex session is still open", () => {
@@ -154,8 +158,12 @@ test("missing, duplicate and malformed candles cannot produce complete session v
   ]) {
     const result = calculate(candles, rth + 2 * minute);
     assert.equal(result.coverage.anchored.presentBars, 1);
-    assert.deepEqual(result.vwap, []);
-    assert.deepEqual(result.levels, []);
+    assert.equal(result.coverage.anchored.complete, false);
+    assert.equal(result.vwap.length, 1);
+    assert.equal(result.vwap[0].value, 100);
+    assert.equal(result.vwap[0].partial, true);
+    assert.deepEqual(prices(result), { poc: 100, val: 100, vah: 100 });
+    assert.ok(result.levels.every(({ partial }) => partial));
   }
   for (const volume of [0, -1, NaN]) {
     const result = calculate([bar(rth, 100, volume)], rth + minute);
@@ -164,6 +172,18 @@ test("missing, duplicate and malformed candles cannot produce complete session v
     assert.deepEqual(result.levels, []);
   }
   assert.equal(computeSessionIndicators([], { symbol: "MES", timeframe: "1m", asOf: NaN, anchor: "rth" }), null);
+});
+
+test("partial session history computes available VWAP and profile with explicit provenance", () => {
+  const result = calculate([bar(rth, 101), bar(rth + 2 * minute, 105)], rth + 3 * minute);
+  assert.equal(result.coverage.anchored.complete, false);
+  assert.equal(result.coverage.anchored.partial, true);
+  assert.equal(result.coverage.anchored.approximate, true);
+  assert.deepEqual(result.vwap, [
+    { time: rth + minute, value: 101, partial: true }, { time: rth + 3 * minute, value: 103, partial: true },
+  ]);
+  assert.equal(prices(result).poc, 101);
+  assert.equal(result.levels.find(({ key }) => key === "poc")?.partial, true);
 });
 
 test("VOL-1: VWAP weights by real bar volume, hand-checked on three bars", () => {
@@ -268,9 +288,9 @@ const elevenTwentyThree = (offset: number) => offset < 10 || (offset >= 77 && of
 const globexCalc = (candles: readonly Candle[], gapPolicy?: SessionIndicatorOptions["gapPolicy"]) =>
   calculate(candles, globexEnd, { anchor: "globex", ...(gapPolicy ? { gapPolicy } : {}) });
 
-test("11/23 Globex gaps (23 of 1,380, longest 12 min) draw only under globex-tolerant", () => {
+test("explicit complete and Globex-tolerant policies handle the 11/23 gaps differently", () => {
   const candles = globexBars(elevenTwentyThree);
-  const strict = globexCalc(candles);
+  const strict = globexCalc(candles, "complete");
   assert.deepEqual(strict.vwap, []);
   assert.equal(strict.coverage.anchored.approximate, false);
   assert.equal(strict.coverage.anchored.missingBars, 23);
@@ -282,9 +302,8 @@ test("11/23 Globex gaps (23 of 1,380, longest 12 min) draw only under globex-tol
   assert.equal(tolerant.coverage.anchored.longestGapMin, 12);
   assert.equal(tolerant.coverage.anchored.rthMissingBars, 0);
   assert.equal(tolerant.vwap.at(-1)!.value, 100, "VWAP uses only the bars that exist");
-  // Levels stay strict under either policy: no POC, VAH or VAL from an incomplete session.
-  assert.deepEqual(prices(tolerant), prices(strict));
-  assert.equal(prices(tolerant).poc, undefined);
+  assert.deepEqual(tolerant.levels, strict.levels);
+  assert.equal(tolerant.levels.find(({ key }) => key === "poc")?.partial, true);
 });
 
 test("a longest overnight gap of 16 min withholds Globex VWAP, and 15 min still draws", () => {
@@ -305,7 +324,7 @@ test("missing bars above 3% of the expected overnight bars withhold Globex VWAP"
 
 test("one missing RTH bar at 09:45 ET withholds VWAP for both anchors", () => {
   const rthBars = Array.from({ length: 390 }, (_, i) => bar(rth + i * minute, 100)).filter((_, i) => i !== 15);
-  assert.deepEqual(calculate(rthBars, equityIndexSessionBounds("2026-11-09").rthClose, { anchor: "rth" }).vwap, []);
+  assert.deepEqual(calculate(rthBars, equityIndexSessionBounds("2026-11-09").rthClose, { gapPolicy: "globex-tolerant" }).vwap, []);
 
   const globex = globexCalc(globexBars((offset) => offset === 945), "globex-tolerant");
   assert.deepEqual(globex.vwap, []);

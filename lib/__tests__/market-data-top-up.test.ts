@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isAuthorizedCron } from "../market-data/cron-auth.ts";
+import { parseMarketTopUpBody, runMarketTopUp } from "../agent/market-topup.ts";
 import {
   matchContract, nextContract, runArchiveTopUp, sessionDateOf, sessionWindow, yahooContractTicker,
   type ArchiveRow, type FetchBars, type JobResult, type RollRow, type TopUpStore,
@@ -18,18 +19,19 @@ function fakeStore(options: { last?: string; databento?: string[] } = {}) {
   const rows = new Map<string, ArchiveRow>();
   const jobs: JobResult[] = [];
   const rolls: RollRow[] = [];
+  const coverages: Array<{ date: string; expected: number[]; received: number[] }> = [];
   const store: TopUpStore = {
     lastCandleTs: async () => [...rows.keys()].sort().at(-1) ?? options.last ?? "2026-11-30T20:00:00.000Z",
     contractAsOf: async () => "MESZ6",
     databentoSessions: async () => new Set(options.databento ?? []),
     databentoCloses: async () => [],
     upsertCandles: async (batch) => { for (const row of batch) rows.set(row.ts, row); },
-    upsertCoverage: async () => {},
+    upsertCoverage: async (date, expected, received) => { coverages.push({ date, expected, received }); },
     upsertRoll: async (row) => { rolls.push(row); },
     startJob: async () => "job",
     finishJob: async (_id, result) => { jobs.push(result); },
   };
-  return { store, rows, jobs, rolls };
+  return { store, rows, jobs, rolls, coverages };
 }
 
 /** Serves the given bars per ticker, inside the requested window. */
@@ -56,13 +58,16 @@ test("contract codes roll over the year", () => {
   assert.equal(yahooContractTicker("MESH7", 2026), "MESH27.CME");
 });
 
-test("writes a completed session once, and a rerun adds no rows", async () => {
+test("writes a full session, and a rerun adds no rows", async () => {
   const { store, rows, jobs } = fakeStore();
-  const first = await runArchiveTopUp(store, feed(normal), NOW);
+  const full = bars("2026-11-30T23:00:00Z", 1380, 7000);
+  const fullFeed = feed({ "MES=F": full, "MESZ26.CME": full, "MESH27.CME": full.map((bar) => ({ ...bar, close: 7060 })) });
+  const first = await runArchiveTopUp(store, fullFeed, NOW);
   assert.equal(first.status, "success");
-  assert.equal(first.bars, 60);
-  await runArchiveTopUp(store, feed(normal), NOW);
-  assert.equal(rows.size, 60);
+  assert.equal(first.bars, 1380);
+  assert.equal(first.sessions[0].status, "complete");
+  await runArchiveTopUp(store, fullFeed, NOW);
+  assert.equal(rows.size, 1380);
   assert.equal(jobs.length, 2);
 });
 
@@ -80,17 +85,77 @@ test("leaves Databento sessions alone", async () => {
   assert.equal(rows.size, 0);
 });
 
-test("a thin session is skipped and the run is partial", async () => {
+test("persists a thin session when its bars corroborate the known contract", async () => {
   const thin = DEC1.slice(0, 10);
   const { store, rows } = fakeStore();
   const summary = await runArchiveTopUp(store, feed({ "MES=F": thin, "MESZ26.CME": thin }), NOW);
   assert.equal(summary.status, "partial");
-  assert.equal(summary.skipped[0].session_date, "2026-12-01");
-  assert.equal(rows.size, 0);
+  assert.equal(summary.sessions[0].session_date, "2026-12-01");
+  assert.equal(rows.size, 10);
+});
+
+test("persists a corroborated partial session and records exact missing minute ranges", async () => {
+  const partial = DEC1.slice(10, 15);
+  const { store, rows, coverages } = fakeStore();
+  const summary = await runArchiveTopUp(store, feed({ "MES=F": partial, "MESZ26.CME": partial }), NOW);
+  assert.equal(summary.bars, 5);
+  assert.equal(summary.status, "partial");
+  assert.equal(rows.size, 5);
+  assert.equal(summary.sessions[0].status, "partial");
+  assert.deepEqual(summary.sessions[0].missing_ranges, [
+    "2026-11-30T23:00:00.000Z/2026-12-01T15:10:00.000Z",
+    "2026-12-01T15:15:00.000Z/2026-12-01T22:00:00.000Z",
+  ]);
+  assert.equal(coverages[0].expected.length, 1380);
+  assert.deepEqual(coverages[0].received, partial.map((bar) => bar.time));
+});
+
+test("a 211-bar Yahoo slice can be written successfully and still has partial coverage", async () => {
+  const slice = bars("2026-11-27T14:30:00Z", 211, 7000);
+  const { store, jobs } = fakeStore();
+  const summary = await runArchiveTopUp(store, feed({
+    "MES=F": slice, "MESZ26.CME": slice, "MESH27.CME": slice.map((bar) => ({ ...bar, close: 7060 })),
+  }), NOW);
+  assert.equal(summary.status, "partial");
+  assert.equal(jobs[0].status, "partial");
+  assert.equal(summary.sessions[0].expected_bars, 1380);
+  assert.equal(summary.sessions[0].bars, 211);
+  assert.equal(summary.sessions[0].missing_ranges[0], "2026-11-26T23:00:00.000Z/2026-11-27T14:30:00.000Z");
+});
+
+test("agent repair clamps days and refuses unbounded or price-bearing input", () => {
+  const now = NOW.getTime();
+  const valid = parseMarketTopUpBody({ days: 20, symbol: "MES=F" }, now);
+  assert.ok(valid.ok);
+  assert.equal(Date.parse(valid.value.to) - Date.parse(valid.value.from), 10 * 86_400_000);
+  for (const input of [
+    { days: 1.5 }, { days: 2, bars: [] }, { symbol: "MNQ" }, { timeframe: "5m" },
+    { from: "2026-12-01T15:00:00Z" },
+    { from: "2026-12-01T15:00:01Z", to: "2026-12-01T16:00:00Z" },
+    { from: "2026-12-01T15:00:00Z", to: "2026-12-02T10:00:00Z" },
+    { from: "2026-11-01T15:00:00Z", to: "2026-11-02T10:00:00Z" },
+  ]) assert.equal(parseMarketTopUpBody(input, now).ok, false);
+});
+
+test("agent repair writes through the injected archive and preserves whole-session coverage", async () => {
+  const { store, rows, coverages } = fakeStore();
+  const from = "2026-12-01T15:05:00.000Z";
+  const to = "2026-12-01T15:10:00.000Z";
+  store.startJob = async (...args) => {
+    assert.deepEqual(args, [from, to, "repair"]);
+    return "repair-id";
+  };
+  const result = await runMarketTopUp(store, {
+    getTickerCandles: (ticker, query) => feed(normal)(ticker, query.from, query.to),
+  }, { symbol: "MES", timeframe: "1m", from, to }, NOW);
+  assert.equal(result.job_id, "repair-id");
+  assert.equal(rows.size, 5);
+  assert.equal([...rows.keys()].at(-1), "2026-12-01T15:09:00.000Z");
+  assert.equal(coverages.length, 0);
 });
 
 test("records a roll when the continuous series moves to the next contract", async () => {
-  const next = DEC1.map((b) => ({ ...b, close: 7060 }));
+  const next = bars("2026-12-01T15:00:00Z", 60, 7060);
   const { store, rolls } = fakeStore();
   const summary = await runArchiveTopUp(store, feed({ "MES=F": next, "MESZ26.CME": DEC1, "MESH27.CME": next }), NOW);
   assert.equal(summary.sessions[0].contract, "MESH7");

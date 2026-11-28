@@ -16,7 +16,7 @@ const REFRESH_DAYS = 5;
 const CHUNK_DAYS = 7;
 /** Yahoo futures data lags by about ten minutes. */
 const SETTLE_MS = 15 * 60_000;
-/** Fewer shared bars than this cannot identify the contract. */
+/** Minimum overlap used for statistical roll/seam estimates; sparse sessions can use context. */
 const MIN_COMMON_BARS = 30;
 
 export interface ArchiveRow {
@@ -38,16 +38,17 @@ export interface TopUpStore {
   databentoSessions(fromSession: string): Promise<Set<string>>;
   databentoCloses(fromIso: string): Promise<Array<{ ts: string; close: number }>>;
   upsertCandles(rows: ArchiveRow[]): Promise<void>;
-  upsertCoverage(sessionDate: string, receivedBars: number): Promise<void>;
+  upsertCoverage(sessionDate: string, expectedTimestamps: number[], receivedTimestamps: number[]): Promise<void>;
   upsertRoll(row: RollRow): Promise<void>;
-  startJob(rangeFrom: string, rangeTo: string): Promise<string>;
+  startJob(rangeFrom: string, rangeTo: string, kind?: "daily" | "repair"): Promise<string>;
   finishJob(id: string, result: JobResult): Promise<void>;
 }
 export type FetchBars = (ticker: string, from: Date, to: Date) => Promise<Candle[]>;
 
 export interface TopUpSummary {
   status: "success" | "partial"; bars: number;
-  sessions: Array<{ session_date: string; bars: number; contract: string }>;
+  job_id: string;
+  sessions: Array<{ session_date: string; bars: number; expected_bars: number; contract: string; missing_ranges: string[]; status: "complete" | "partial" }>;
   skipped: Array<{ session_date: string; reason: string }>;
   /** Set when the archive is older than Yahoo's lookback, so some sessions can no longer be fetched. */
   gap?: { last_archived: string; resumed_from_session: string };
@@ -110,15 +111,7 @@ export function matchContract(continuous: Candle[], current: Candle[], following
     const b = next.get(bar.time);
     return a == null || b == null ? [] : [{ close: bar.close, a, b }];
   });
-  if (all.length < MIN_COMMON_BARS) {
-    // The next contract trades thinly far from a roll. Accept the current one if it alone matches.
-    const errors = continuous.flatMap((bar) => {
-      const a = now.get(bar.time);
-      return a == null ? [] : [Math.abs(bar.close - a)];
-    });
-    if (errors.length < MIN_COMMON_BARS || median(errors) > TICK) return null;
-    return { selected: "current", common_bars: errors.length, median_abs_error: median(errors), spread: null };
-  }
+  if (all.length < MIN_COMMON_BARS) return null;
   const votes = all.filter((row) => Math.abs(row.close - row.b) < Math.abs(row.close - row.a)).length;
   const selected = votes / all.length > 0.5 ? "following" : "current";
   const minority = Math.min(votes, all.length - votes);
@@ -137,7 +130,7 @@ async function fetchChunked(fetchBars: FetchBars, ticker: string, from: number, 
   const byTime = new Map<number, Candle>();
   for (let cursor = from; cursor < to; cursor += CHUNK_DAYS * DAY_MS) {
     const end = Math.min(cursor + CHUNK_DAYS * DAY_MS, to);
-    for (const bar of await fetchBars(ticker, new Date(cursor), new Date(end - 1))) {
+    for (const bar of await fetchBars(ticker, new Date(cursor), new Date(end))) {
       if (bar.time % 60_000 === 0 && bar.time >= cursor && bar.time < end) byTime.set(bar.time, bar);
     }
   }
@@ -148,6 +141,8 @@ function bySession(bars: Candle[]): Map<string, Candle[]> {
   const sessions = new Map<string, Candle[]>();
   for (const bar of bars) {
     const date = sessionDateOf(bar.time);
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
     const window = sessionWindow(date);
     if (bar.time < window.start || bar.time >= window.end) continue; // the 16:00–17:00 break
     const list = sessions.get(date);
@@ -156,7 +151,12 @@ function bySession(bars: Candle[]): Map<string, Candle[]> {
   return sessions;
 }
 
-export async function runArchiveTopUp(store: TopUpStore, fetchBars: FetchBars, now = new Date()): Promise<TopUpSummary> {
+export async function runArchiveTopUp(
+  store: TopUpStore,
+  fetchBars: FetchBars,
+  now = new Date(),
+  bounds?: { from: number; to: number },
+): Promise<TopUpSummary> {
   const nowMs = Math.floor(now.getTime() / 60_000) * 60_000;
   const lastTs = await store.lastCandleTs();
   if (!lastTs) throw new Error("The archive is empty. Load it before topping it up.");
@@ -165,12 +165,13 @@ export async function runArchiveTopUp(store: TopUpStore, fetchBars: FetchBars, n
   // The first session that opens entirely inside Yahoo's lookback.
   const earliest = addDays(sessionDateOf(nowMs - LOOKBACK_DAYS * DAY_MS), 1);
   const wanted = lastSession < refreshFrom ? lastSession : refreshFrom;
-  const startSession = wanted < earliest ? earliest : wanted;
-  const fetchStart = sessionWindow(startSession).start;
+  const startSession = bounds ? sessionDateOf(bounds.from) : wanted < earliest ? earliest : wanted;
+  const fetchStart = bounds?.from ?? sessionWindow(startSession).start;
+  const fetchEnd = bounds?.to ?? nowMs;
 
-  const jobId = await store.startJob(new Date(fetchStart).toISOString(), new Date(nowMs).toISOString());
-  const summary: TopUpSummary = { status: "success", bars: 0, sessions: [], skipped: [] };
-  if (lastSession < earliest) summary.gap = { last_archived: lastTs, resumed_from_session: startSession };
+  const jobId = await store.startJob(new Date(fetchStart).toISOString(), new Date(fetchEnd).toISOString(), bounds ? "repair" : "daily");
+  const summary: TopUpSummary = { status: "success", bars: 0, job_id: jobId, sessions: [], skipped: [] };
+  if (!bounds && lastSession < earliest) summary.gap = { last_archived: lastTs, resumed_from_session: startSession };
   try {
     const current = await store.contractAsOf(startSession);
     if (!current) throw new Error(`No roll on record at or before ${startSession}`);
@@ -178,7 +179,7 @@ export async function runArchiveTopUp(store: TopUpStore, fetchBars: FetchBars, n
     const year = Number(startSession.slice(0, 4));
     const [continuous, currentBars, followingBars] = await Promise.all(
       [TOP_UP_SYMBOL, yahooContractTicker(current, year), yahooContractTicker(following, year)]
-        .map((ticker) => fetchChunked(fetchBars, ticker, fetchStart, nowMs)),
+        .map((ticker) => fetchChunked(fetchBars, ticker, fetchStart, fetchEnd)),
     );
 
     // Same contract check against the authoritative bars, where they overlap.
@@ -192,38 +193,75 @@ export async function runArchiveTopUp(store: TopUpStore, fetchBars: FetchBars, n
     }
 
     const covered = await store.databentoSessions(startSession);
-    const currentBySession = bySession(currentBars);
-    const followingBySession = bySession(followingBars);
     let active = current;
-    for (const [date, bars] of [...bySession(continuous)].sort(([a], [b]) => a.localeCompare(b))) {
+    const continuousBySession = bySession(continuous);
+    const currentSessions = bySession(currentBars);
+    const followingSessions = bySession(followingBars);
+    for (const [date, bars] of [...continuousBySession].sort(([a], [b]) => a.localeCompare(b))) {
       if (date < startSession || covered.has(date)) continue;
-      if (sessionWindow(date).end + SETTLE_MS > nowMs) continue; // still trading, or not settled
-      const match = matchContract(bars, currentBySession.get(date) ?? [], followingBySession.get(date) ?? []);
-      if (!match) {
-        summary.skipped.push({ session_date: date, reason: `too few bars to identify the contract (${bars.length})` });
+      const { start, end } = sessionWindow(date);
+      if (end + SETTLE_MS > nowMs) {
+        if (bounds) summary.skipped.push({ session_date: date, reason: "session has not settled" });
         continue;
       }
-      const contract: string = match.selected === "following" ? following : current;
+      const wholeSession = fetchStart <= start && fetchEnd >= end;
+      const match = matchContract(bars, currentSessions.get(date) ?? [], followingSessions.get(date) ?? []);
+      // Sparse windows can write the minutes independently corroborated by the active outright.
+      const knownContract = match ? active : await store.contractAsOf(date);
+      const identifiable = match ?? (() => {
+        const reference = knownContract === active ? (active === current ? currentSessions.get(date) : followingSessions.get(date)) : undefined;
+        const closes = new Map(reference?.map((bar) => [bar.time, bar.close]));
+        const exactBars = bars.filter((bar) => Math.abs((closes.get(bar.time) ?? NaN) - bar.close) <= TICK);
+        if (!exactBars.length) return null;
+        return { selected: active === following ? "following" as const : "current" as const,
+          common_bars: exactBars.length, median_abs_error: 0, spread: null, corroboratedTimes: new Set(exactBars.map((bar) => bar.time)) };
+      })();
+      if (!identifiable) {
+        summary.skipped.push({ session_date: date, reason: `contract could not be corroborated from session context (${bars.length} bars)` });
+        continue;
+      }
+      const contract: string = identifiable.selected === "following" ? following : current;
+      if (contract !== active && (!wholeSession || active !== current || contract !== following || identifiable.spread == null)) {
+        summary.skipped.push({ session_date: date, reason: "contract roll lacks sufficient overlap to record its spread" });
+        continue;
+      }
       if (contract !== active) {
-        if (active !== current || contract !== following || match.spread == null) {
-          throw new Error(`Yahoo contract moved backward or more than one quarter: ${active} to ${contract}`);
+        const spread = identifiable.spread;
+        if (spread == null) {
+          summary.skipped.push({ session_date: date, reason: "contract roll lacks sufficient overlap to record its spread" });
+          continue;
         }
         await store.upsertRoll({
           symbol: TOP_UP_SYMBOL, session_date: date, from_contract: active, to_contract: contract,
-          spread: match.spread, source: "yahoo_finance", evidence: { ...match },
+          spread, source: "yahoo_finance", evidence: { ...identifiable },
         });
         active = contract;
       }
-      await store.upsertCandles(bars.map((bar) => ({
+      const corroboratedTimes = (identifiable as ContractMatch & { corroboratedTimes?: Set<number> }).corroboratedTimes;
+      const safeBars = bars.filter(({ time, open, high, low, close }) =>
+        (!corroboratedTimes || corroboratedTimes.has(time)) &&
+        [open, high, low, close].every(Number.isFinite) &&
+        low <= Math.min(open, close) && high >= Math.max(open, close),
+      );
+      if (!safeBars.length) {
+        summary.skipped.push({ session_date: date, reason: "no valid corroborated candles" });
+        continue;
+      }
+      await store.upsertCandles(safeBars.map((bar) => ({
         symbol: TOP_UP_SYMBOL, timeframe: "1m", ts: new Date(bar.time).toISOString(),
-        open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: Math.trunc(bar.volume ?? 0),
+        open: bar.open, high: bar.high, low: bar.low, close: bar.close,
+        volume: Number.isFinite(bar.volume) && bar.volume >= 0 ? bar.volume : 0,
         source: "yahoo_finance",
       })));
-      await store.upsertCoverage(date, bars.length);
-      summary.bars += bars.length;
-      summary.sessions.push({ session_date: date, bars: bars.length, contract });
+      const expected = expectedSessionMinutes(Math.max(start, fetchStart), Math.min(end, fetchEnd));
+      const received = safeBars.map((bar) => bar.time);
+      const missingRanges = calculateMissingRanges(expected, received);
+      summary.bars += safeBars.length;
+      if (wholeSession) await store.upsertCoverage(date, expected, received);
+      const status = missingRanges.length ? "partial" : "complete";
+      summary.sessions.push({ session_date: date, bars: safeBars.length, expected_bars: expected.length, contract, missing_ranges: missingRanges, status });
     }
-    if (summary.skipped.length || summary.gap) summary.status = "partial";
+    if (summary.skipped.length || summary.gap || summary.sessions.some((session) => session.status === "partial")) summary.status = "partial";
     await store.finishJob(jobId, { status: summary.status, bars: summary.bars, result: { ...summary } });
     return summary;
   } catch (error) {
@@ -231,4 +269,23 @@ export async function runArchiveTopUp(store: TopUpStore, fetchBars: FetchBars, n
     await store.finishJob(jobId, { status: "failed", bars: summary.bars, result: { ...summary }, error: message.slice(0, 2000) });
     throw error;
   }
+}
+
+function expectedSessionMinutes(start: number, end: number): number[] {
+  const minutes: number[] = [];
+  for (let ts = start; ts < end; ts += 60_000) minutes.push(ts);
+  return minutes;
+}
+
+export function calculateMissingRanges(expected: number[], received: number[]): string[] {
+  const actual = new Set(received);
+  const missing = expected.filter((ts) => !actual.has(ts));
+  const ranges: string[] = [];
+  for (let i = 0; i < missing.length;) {
+    let j = i + 1;
+    while (j < missing.length && missing[j] === missing[j - 1] + 60_000) j += 1;
+    ranges.push(`${new Date(missing[i]).toISOString()}/${new Date(missing[j - 1] + 60_000).toISOString()}`);
+    i = j;
+  }
+  return ranges;
 }

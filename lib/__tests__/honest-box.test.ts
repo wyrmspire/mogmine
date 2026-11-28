@@ -67,11 +67,10 @@ test("entry at bar open excludes that bar's range under R-POST-1", () => {
   assert.equal(ex.coverage, "complete");
   assert.equal(ex.mfePrice, 104);
   // Exit bar (15:03) starts at the exit timestamp, so it is not fully inside the hold and 98 is not counted.
-  // Inside bars (15:01, 15:02) stay >= 100, so MAE is the 99 exit fill.
-  assert.equal(ex.maePrice, 99);
+  assert.equal(ex.maePrice, 100);
 });
 
-test("a one-bar trade and a hold with fewer than two complete bars show no excursions", () => {
+test("a same-bar trade has no excursion and one inside bar gives a partial excursion", () => {
   const start = Date.parse("2026-11-10T15:00:00Z");
   const candles = [
     bar(start, 100, 110, 90, 105),
@@ -93,7 +92,7 @@ test("a one-bar trade and a hold with fewer than two complete bars show no excur
     entry_price: 100,
     exit_price: 96,
   });
-  assert.equal(excursions(shortHold, candles), null);
+  assert.deepEqual(excursions(shortHold, candles), { maePrice: 94, mfePrice: 112, coverage: "partial" });
 });
 
 test("a fill whose price equals the bar open excludes the entry bar whether mid-bar or at :00 (R-POST-1)", () => {
@@ -147,7 +146,7 @@ test("a mid-bar fill omits unknown entry and exit extremes", () => {
   assert.ok(ex);
   assert.equal(ex.coverage, "complete");
   assert.equal(ex.mfePrice, 109);
-  assert.equal(ex.maePrice, 100); // exit fill; the exit-bar 70 low is not in the hold
+  assert.equal(ex.maePrice, 104);
 });
 
 test("a gapped hold returns a partial excursion, not a complete number", () => {
@@ -199,8 +198,7 @@ test("scalp from the review screenshot: never-in-profit long does not report the
   assert.ok(ex);
   assert.notEqual(ex.mfePrice, 27886.75);
   assert.ok(ex.mfePrice <= trade.entry_price, `MFE ${ex.mfePrice} must not count the entry-bar high 27886.75`);
-  // Exit-bar low 27818 is after an open fill, so it is not counted. MAE is the stop/exit at 27820.
-  assert.equal(ex.maePrice, 27820);
+  assert.equal(ex.maePrice, 27820); // The final complete bar traded this low before the exit.
 });
 
 test("scratch threshold is 0.1R or 2 ticks, whichever is larger", () => {

@@ -99,5 +99,30 @@ test("a same-bar hold remains complete when its one session bar is present", () 
 
   assert.equal(validation.coverage, "complete");
   assert.equal(validation.chronology, "unresolved");
-  assert.equal(excursions(held, [bar(start)]), null);
+  assert.deepEqual(excursions(held, [bar(start)]), null);
+});
+
+test("one valid fully in-hold candle yields partial extrema; no inside candles yields null", () => {
+  const start = Date.parse("2026-11-10T15:00:00Z");
+  const held = trade(start + 10_000, start + 2 * minute + 20_000);
+  const middle = bar(start + minute, 104, 96);
+  const measured = excursions(held, [middle]);
+  assert.deepEqual(measured, { maePrice: 96, mfePrice: 104, coverage: "partial" });
+  assert.equal(excursions(held, [{ ...middle, high: NaN }]), null);
+  assert.equal(validateTradeAgainstBars(held, [middle]).coverage, "partial");
+  assert.equal(excursions(held, []), null);
+});
+
+test("MES overnight short uses available fully in-hold bars without fabricating the missing entry hour", () => {
+  const entry = Date.parse("2026-11-27T10:15:00Z"); // 04:15 CT
+  const held = normalizeTrade({
+    id: "mes-overnight-partial", symbol: "MES", direction: "SHORT",
+    entry_time: new Date(entry).toISOString(), exit_time: new Date(entry + 4 * minute + 30_000).toISOString(),
+    entry_price: 100, exit_price: 97,
+  });
+  assert.ok(isClosed(held));
+  const candles = [bar(entry + minute, 100, 96), bar(entry + 2 * minute, 100, 97)];
+  const measured = excursions(held, candles);
+  assert.deepEqual(measured, { maePrice: 100, mfePrice: 96, coverage: "partial" });
+  assert.equal(validateTradeAgainstBars(held, candles).coverage, "partial");
 });

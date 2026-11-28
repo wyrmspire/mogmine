@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { joinSessionBars, tradeSessionVwap, tradeSessionVwapReport, vwapOnBars } from "../chart-indicators.ts";
+import { joinSessionBars, tradeSessionVwap, tradeSessionVwapReport, vwapBandsOnBars, vwapOnBars } from "../chart-indicators.ts";
 import { equityIndexSessionBounds } from "../session.ts";
 import type { Candle } from "../trades.ts";
 
@@ -33,11 +33,25 @@ test("IND-1: bars loaded past the session close never move the cutoff into the n
   assert.ok(points.every((point) => point.value < 104));
 });
 
-test("IND-1: a gap in the anchored window withholds VWAP instead of drawing a wrong line", () => {
+test("IND-1: a gap in the anchored window draws available VWAP with partial provenance", () => {
   const gapped = session().filter((candle) => candle.time !== rth + 200 * minute);
-  assert.equal(tradeSessionVwap(trade, gapped, "1m", "rth"), null);
-  // Globex anchor needs the 18:00 ET open onward, which this set does not hold.
-  assert.equal(tradeSessionVwap(trade, session(), "1m", "globex"), null);
+  const partial = tradeSessionVwapReport(trade, gapped, "1m", "rth");
+  assert.ok(partial);
+  assert.equal(partial.partial, true);
+  assert.equal(partial.approximate, true);
+  assert.equal(partial.missingBars, 1);
+  assert.equal(partial.points.length, 389);
+  assert.deepEqual(partial.points.map(({ time }) => time), gapped.map(({ time }) => time + minute));
+  assert.ok(partial.points.every((point) => point.partial));
+  assert.ok(partial.bands.every((point) => point.partial));
+  assert.equal(vwapOnBars(partial.points, gapped, "1m").at(-1)?.partial, true);
+  assert.equal(vwapBandsOnBars(partial.bands, gapped, "1m").at(-1)?.partial, true);
+
+  const globex = tradeSessionVwapReport(trade, session(), "1m", "globex");
+  assert.ok(globex);
+  assert.equal(globex.partial, true);
+  assert.equal(globex.missingBars, 930);
+  assert.equal(globex.points.length, 390);
   assert.equal(tradeSessionVwap({ ...trade, symbol: "ES" }, session(), "1m", "rth"), null);
 });
 
@@ -65,15 +79,17 @@ test("VW-2: a Globex session with 23 overnight gaps draws approximately, with th
   const report = tradeSessionVwapReport(gapTrade, candles, "1m", "globex");
   assert.ok(report);
   assert.equal(report.approximate, true);
+  assert.equal(report.partial, true);
   assert.equal(report.missingBars, 23);
-  assert.equal(report.reason, "≈ 23 min missing overnight");
+  assert.equal(report.reason, "Partial data · 23 min missing");
   assert.equal(report.points.at(-1)!.time, close);
-  // RTH is whole in this session, so RTH VWAP draws exactly: the tolerance is Globex-only.
+  // The RTH window is complete.
   assert.equal(tradeSessionVwapReport(gapTrade, candles, "1m", "rth")?.approximate, false);
 
   const full = Array.from({ length: 1380 }, (_, offset) => bar(open + offset * minute, 100, 100, 100, 1));
   const exact = tradeSessionVwapReport(gapTrade, full, "1m", "globex");
   assert.equal(exact?.approximate, false);
+  assert.equal(exact?.partial, false);
   assert.equal(exact?.reason, null);
 });
 

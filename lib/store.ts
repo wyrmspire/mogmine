@@ -11,6 +11,7 @@ import { resolveRSize } from "./r-size.ts";
 import { getAccountsState } from "./accounts-store.ts";
 import { getPrefs } from "./prefs.ts";
 import { byNewest } from "./journal-backup.ts";
+import { mergeQuarantine, preserveQuarantine, readQuarantine, writeQuarantine } from "./journal-quarantine.ts";
 import type { LegacyTrade } from "./journal-backup.ts";
 import { createCollectionSync } from "./persistence/store-sync.ts";
 import type { CollectionSync, CollectionSyncOptions } from "./persistence/store-sync.ts";
@@ -18,18 +19,13 @@ export { candleCacheKey, candleSignature };
 // The backup file lives in journal-backup.ts; re-exported so importers are unchanged (#190).
 export { buildBackup, parseBackupFile } from "./journal-backup.ts";
 export type { JournalBackup, ParseBackupResult } from "./journal-backup.ts";
+export { buildQuarantineExport, getJournalRecoveryNotice } from "./journal-quarantine.ts";
 
 const STORAGE_KEY = "mogmine-trades-v3";
 const demoById = new Map(demoTrades.map((trade) => [trade.id, trade]));
 // Older builds stored trades with their candles inline. They are read once and left untouched,
 // so going back to an older build still finds its data.
 const LEGACY_KEYS = ["mogmine-trades-v2", "mogmine-trades-v1"];
-// Records that fail validation on load are quarantined here verbatim (D-02): never dropped, never
-// rewritten in place, and reported through JournalState.quarantined so the trader can recover them.
-const QUARANTINE_KEY = "mogmine-trades-quarantine-v1";
-// The first raw payload that produced quarantined records, kept byte-for-byte as a recovery copy.
-const RAW_RECOVERY_KEY = "mogmine-trades-raw-recovery-v1";
-
 export type SaveState = "idle" | "saving" | "saved" | "error";
 
 export interface JournalState {
@@ -43,6 +39,7 @@ export interface JournalState {
    * are not in `trades`, but their data still exists on this device and can be exported.
    */
   quarantined: unknown[];
+  quarantineWriteBlocked: boolean;
 }
 
 /**
@@ -115,7 +112,7 @@ function pickAnnotations(trade: TradeRecord) {
 
 
 function emptyJournal(): JournalState {
-  return { trades: [...demoTrades].sort(byNewest), hydrated: false, saveState: "idle", quarantined: [] };
+  return { trades: [...demoTrades].sort(byNewest), hydrated: false, saveState: "idle", quarantined: [], quarantineWriteBlocked: false };
 }
 
 const serverState: JournalState = emptyJournal();
@@ -152,6 +149,7 @@ function set(next: Partial<JournalState>) {
 
 function persist() {
   clearTimeout(saveTimer);
+  if (state.quarantineWriteBlocked) return;
   set({ saveState: "saving" });
   saveTimer = setTimeout(flush, 180);
 }
@@ -159,6 +157,7 @@ function persist() {
 /** Write the current journal now. False means the in-memory session is still usable but not durable. */
 export function flushJournal(): boolean {
   clearTimeout(saveTimer);
+  if (state.quarantineWriteBlocked) return false;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.trades));
     pending.clear();
@@ -238,7 +237,6 @@ function readStored(): StoredJournal | null {
       quarantined.push(item); // status and exit fields disagree: quarantine this one record, keep the rest
       continue;
     }
-    const currentDemo = demoById.get(trade.id);
     // Yahoo candles from an older build are real market data: keep them only when their ticker
     // matches the current spec (OD-15). Skip samples so stale bars are not cached under the #29 signature.
     if (!current && candles?.length && rest.candle_source === "Yahoo Finance" && rest.yahoo_ticker === trade.yahoo_ticker && !trade.is_sample) {
@@ -247,37 +245,6 @@ function readStored(): StoredJournal | null {
     trades.push(trade);
   }
   return { trades, quarantined, raw };
-}
-
-/** Records preserved by earlier loads, exactly as stored. Corrupt quarantine contents read as empty. */
-function readQuarantine(): unknown[] {
-  try {
-    const raw = localStorage.getItem(QUARANTINE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-/**
- * Preserve malformed records before anything else can write (D-02). The raw payload is copied
- * byte-for-byte once and never replaced; the records themselves are appended to quarantine,
- * deduplicated by exact content so repeated loads neither lose nor multiply them.
- */
-function preserveQuarantined(raw: string, records: unknown[]) {
-  if (!localStorage.getItem(RAW_RECOVERY_KEY)) localStorage.setItem(RAW_RECOVERY_KEY, raw);
-  const merged = readQuarantine();
-  const seen = new Set(merged.map((record) => JSON.stringify(record)));
-  for (const record of records) {
-    const key = JSON.stringify(record);
-    if (!seen.has(key)) {
-      seen.add(key);
-      merged.push(record);
-    }
-  }
-  localStorage.setItem(QUARANTINE_KEY, JSON.stringify(merged));
 }
 
 /** Raw stored records that failed to load, preserved verbatim for recovery (D-02). */
@@ -291,6 +258,7 @@ export function hydrateJournal() {
   let trades = state.trades;
   let saveState: SaveState = "saved";
   let quarantined: unknown[] = [];
+  let quarantineWriteBlocked = false;
   try {
     quarantined = readQuarantine();
     const stored = readStored();
@@ -302,26 +270,32 @@ export function hydrateJournal() {
       // Preserve the malformed records first (D-02), then leave the stored key exactly as found:
       // a load that quarantined never writes the filtered list back over the original bytes.
       // If preserving throws, the catch below reports the failure and the original stays put too.
-      preserveQuarantined(stored.raw, stored.quarantined);
-      quarantined = readQuarantine();
+      quarantineWriteBlocked = true;
+      quarantined = mergeQuarantine(quarantined, stored.quarantined);
+      quarantined = preserveQuarantine(stored.raw, stored.quarantined, quarantined);
+      quarantineWriteBlocked = false;
     } else {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(trades));
     }
   } catch {
     saveState = "error"; // Storage is blocked: the session still works, and the header says it is not saved.
   }
-  set({ trades, hydrated: true, saveState, quarantined });
+  set({ trades, hydrated: true, saveState, quarantined, quarantineWriteBlocked });
   window.addEventListener("pagehide", flush);
   window.addEventListener("storage", (event) => {
     // Another tab changed the journal: accept it, overlaid with fields still pending in this tab.
-    if (event.key !== STORAGE_KEY || !event.newValue) return;
+    if (state.quarantineWriteBlocked || event.key !== STORAGE_KEY || !event.newValue) return;
     try {
       const incoming = (JSON.parse(event.newValue) as TradeRecord[]).map((trade) => normalizeTrade(trade));
       set({ trades: mergeIncoming(incoming) });
       tradeSync.changed();
     } catch { /* keep ours */ }
   });
-  tradeSync.start();
+  if (!quarantineWriteBlocked) tradeSync.start();
+}
+
+function signalTradeChange() {
+  if (!state.quarantineWriteBlocked) tradeSync.changed();
 }
 
 /** The R size a trade freezes now: its account's, else the default (D-B). */
@@ -334,7 +308,7 @@ export function addTrade(incoming: TradeRecord) {
   remember(trade.id, trade);
   set({ trades: [trade, ...state.trades.filter((item) => item.id !== trade.id)].sort(byNewest) });
   persist();
-  tradeSync.changed();
+  signalTradeChange();
 }
 
 /** Add a trade and confirm the device write before the caller reports success or clears its draft. */
@@ -375,7 +349,7 @@ export function updateTrade(id: string, patch: Partial<TradeRecord>) {
   if (!changed) return;
   set({ trades });
   persist();
-  tradeSync.changed();
+  signalTradeChange();
 }
 
 export function removeTrade(id: string) {
@@ -384,7 +358,7 @@ export function removeTrade(id: string) {
   remember(id, null);
   set({ trades: state.trades.filter((trade) => trade.id !== id) });
   persist();
-  tradeSync.changed();
+  signalTradeChange();
   return removed;
 }
 
@@ -396,19 +370,48 @@ export function getJournal() {
   return state;
 }
 
-/** Replace the whole journal from a backup file. */
-export function replaceTrades(trades: TradeRecord[]) {
+function prepareReplacements(trades: TradeRecord[]) {
   // A restore never overwrites an initial stop or R size this device already froze for the same trade (R-10, 04 §5.6).
   const current = new Map(state.trades.map((trade) => [trade.id, trade]));
-  const replacements = trades
+  return trades
     .map((trade) => keepFrozenRSize(keepInitialStop(trade, current.get(trade.id)), current.get(trade.id)))
     .sort(byNewest);
+}
+
+/** Replace the whole journal from a backup file. */
+export function replaceTrades(trades: TradeRecord[]) {
+  const replacements = prepareReplacements(trades);
   const replacementIds = new Set(replacements.map((trade) => trade.id));
-  for (const id of current.keys()) if (!replacementIds.has(id)) remember(id, null);
+  for (const trade of state.trades) if (!replacementIds.has(trade.id)) remember(trade.id, null);
   for (const trade of replacements) remember(trade.id, trade);
   set({ trades: replacements });
   persist();
-  tradeSync.changed();
+  signalTradeChange();
+}
+
+/** Preserve recovery records before replacing any trades or reporting a successful restore. */
+export function restoreJournalBackup(trades: TradeRecord[], records: unknown[] = []): boolean {
+  if (state.quarantineWriteBlocked) return false;
+  const replacements = trades.length ? prepareReplacements(trades) : null;
+  let quarantined = state.quarantined;
+  try {
+    if (records.length) {
+      const merged = mergeQuarantine(mergeQuarantine(readQuarantine(), quarantined), records);
+      writeQuarantine(merged);
+      quarantined = merged;
+    }
+    if (replacements) localStorage.setItem(STORAGE_KEY, JSON.stringify(replacements));
+  } catch {
+    set({ saveState: "error", quarantined });
+    return false;
+  }
+  if (replacements) {
+    clearTimeout(saveTimer);
+    pending.clear();
+    set({ trades: replacements, quarantined, saveState: "saved" });
+    signalTradeChange();
+  } else if (records.length) set({ quarantined });
+  return true;
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };

@@ -12,6 +12,7 @@ import type { Candle } from "../trades.ts";
 import type { MarketDataProvider, MarketDataQuery } from "../market-data/types.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 import { EXECUTION_TAGS, SETUP_TAGS } from "../playbooks.ts";
+import { equityIndexSessionBounds } from "../session.ts";
 
 const NOW = Date.parse("2026-11-25T12:00:00.000Z");
 const MINUTE = 60_000;
@@ -119,11 +120,11 @@ test("a manual exit away from the stop never raises exit_reason_mismatch", () =>
 
 // ---- price_out_of_range from the bars the check loads --------------------------------------------------------------
 
-/** Minute bars from 13:45Z for `count` minutes, every bar inside `low`-`high`. */
-function barsBetween(low: number, high: number, count: number): Candle[] {
-  const start = Date.parse("2026-11-23T13:45:00Z");
-  return Array.from({ length: count }, (_, index) => ({
-    time: start + index * MINUTE,
+/** Complete minute coverage of the fixture's session. */
+function barsBetween(low: number, high: number): Candle[] {
+  const { open, close } = equityIndexSessionBounds("2026-11-23");
+  return Array.from({ length: (close - open) / MINUTE }, (_, index) => ({
+    time: open + index * MINUTE,
     open: (low + high) / 2, high, low, close: (low + high) / 2, volume: 100,
   }));
 }
@@ -153,7 +154,7 @@ function draftBody(entry: number, entryIso: string): Record<string, unknown> {
 }
 
 test("checks: an entry of 4866.25 against bars that trade 7110-7145 warns price_out_of_range", async () => {
-  const bars = barsBetween(7110, 7145, 46);
+  const bars = barsBetween(7110, 7145);
   const result = await runTradeCheck(
     { kind: "draft", body: draftBody(4866.25, "2026-11-23T13:55:00Z") },
     { commands: EMPTY_COMMANDS, loader: createCandleLoader({ provider: fixedProvider(bars), now: () => NOW }), limitKey: "tok", now: NOW },
@@ -166,7 +167,7 @@ test("checks: an entry of 4866.25 against bars that trade 7110-7145 warns price_
 });
 
 test("checks: an entry inside the loaded range raises no price_out_of_range", async () => {
-  const bars = barsBetween(7110, 7145, 46);
+  const bars = barsBetween(7110, 7145);
   const result = await runTradeCheck(
     { kind: "draft", body: draftBody(7120, "2026-11-23T13:55:00Z") },
     { commands: EMPTY_COMMANDS, loader: createCandleLoader({ provider: fixedProvider(bars), now: () => NOW }), limitKey: "tok", now: NOW },
@@ -201,7 +202,9 @@ test("checks: an entry priced at the morning's levels does not warn when checked
     time: Date.parse("2026-11-23T15:00:00Z") + index * MINUTE,
     open: 7250, high: 7278.25, low: 7232.25, close: 7250, volume: 100,
   }));
-  const loader = createCandleLoader({ provider: windowProvider([morning, ...afternoon]), now: () => NOW });
+  const changed = new Map([morning, ...afternoon].map((bar) => [bar.time, bar]));
+  const fullSession = barsBetween(7200, 7230).map((bar) => changed.get(bar.time) ?? bar);
+  const loader = createCandleLoader({ provider: windowProvider(fullSession), now: () => NOW });
   const run = { commands: EMPTY_COMMANDS, loader, limitKey: "tok", now: NOW };
 
   const inside = await runTradeCheck({ kind: "draft", body: draftBody(7140, "2026-11-23T15:10:00Z") }, run);

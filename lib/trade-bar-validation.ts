@@ -6,6 +6,10 @@ import { stopAtExit } from "./trade-document.ts";
 import type { DerivedTrade, EventBasis, PositionPoint, WorkingOrderSegment } from "./trade-document.ts";
 import { excursionsFromBars, isWholeQuantity } from "./trades.ts";
 import type { Candle, Excursions, TradeDirection, TradeRecord } from "./trades.ts";
+export { fillValidationWindow, sessionPricePlausibility, validationWindow } from "./trade-evidence.ts";
+export { FILL_CHECK_WINDOW_MIN, VALIDATION_MINUTE_MS } from "./trade-evidence.ts";
+export type { BarCoverage, PricePlausibility, ValidationEvidence } from "./trade-evidence.ts";
+import type { BarCoverage } from "./trade-evidence.ts";
 
 export type TradeBarIssueCode =
   | "stop_crossed_before_exit"
@@ -20,8 +24,6 @@ export interface TradeBarIssue {
   price: number;
 }
 
-export type BarCoverage = "complete" | "partial" | "missing";
-
 /** Whether entry vs exit order inside the hold can be established from the bars. */
 export type ChronologyResolution = "resolved" | "unresolved";
 
@@ -35,10 +37,6 @@ export interface TradeBarValidation {
   chronology: ChronologyResolution;
 }
 
-type ValidatedTrade = Pick<TradeRecord,
-  "symbol" | "direction" | "entry_time" | "exit_time" | "exit_price" | "stop_loss_price" | "planned_target_price"
->;
-
 function stopTouched(direction: TradeDirection, stop: number, bar: Candle) {
   return direction === "LONG" ? bar.low <= stop : bar.high >= stop;
 }
@@ -47,12 +45,7 @@ function targetTouched(direction: TradeDirection, target: number, bar: Candle) {
   return direction === "LONG" ? bar.high >= target : bar.low <= target;
 }
 
-function coverageFor(
-  candles: Candle[],
-  expected: number[],
-  entryBarTime: number,
-  exitBarTime: number,
-): BarCoverage {
+function coverageFor(candles: Candle[], expected: number[], entryBarTime: number, exitBarTime: number): BarCoverage {
   if (!candles.length) return "missing";
   const present = new Set(candles.map((bar) => bar.time));
   const expectedPresent = expected.filter((time) => present.has(time)).length;
@@ -78,7 +71,7 @@ function coverageFor(
  * list with missing or partial coverage is not a pass: only `complete` coverage
  * and no issues is a clean check.
  */
-export function validateTradeAgainstBars(trade: ValidatedTrade, candles: Candle[], barMinutes = 1): TradeBarValidation {
+export function validateTradeAgainstBars(trade: Pick<TradeRecord, "symbol" | "direction" | "entry_time" | "exit_time" | "exit_price" | "stop_loss_price" | "planned_target_price">, candles: Candle[], barMinutes = 1): TradeBarValidation {
   const exitPrice = trade.exit_price;
   // An open trade has no exit to check against the bars yet (R-03).
   if (trade.exit_time == null || exitPrice == null) return { coverage: "missing", issues: [], chronology: "unresolved" };
@@ -355,7 +348,11 @@ export function observeTrade(derived: DerivedTrade, candles: Candle[], barMinute
   // R-POST-1: a window's entry bar (its fill's bar, or the matched bar under D-I) is never inside the hold.
   const expected = closed ? windows.flatMap(({ from, to }) => insideBarTimes(from, to, barMs, symbol)) : [];
   const inside = closed
-    ? expected.flatMap((time) => barsByTime.get(time) ?? [])
+    ? expected.flatMap((time) => {
+      const bar = barsByTime.get(time);
+      return bar && [bar.open, bar.high, bar.low, bar.close].every(Number.isFinite)
+        && bar.low <= Math.min(bar.open, bar.close) && bar.high >= Math.max(bar.open, bar.close) ? [bar] : [];
+    })
     : bars.filter((bar) => windows.some(({ from, to }) => bar.time >= barOpen(from) + barMs && bar.time + barMs <= to)
         && isRegularTradingBarInterval(symbol, bar.time, barMs));
 

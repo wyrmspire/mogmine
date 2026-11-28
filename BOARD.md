@@ -8,6 +8,8 @@
 
 ## 0. Handoff Context for GPT / Planner (2026-11-27)
 
+**2026-11-28 integration update (`b6343c8` baseline).** The integrated candle-truth and recovery wave passes the serialized authoritative gate and desktop/mobile browser smoke. Verified behavior includes partial Yahoo persistence, authenticated idempotent TradingView ingestion with source precedence, canonical Strategy Lab archive reads, quarantine recovery with fail-closed writes, separated evidence validation, inside-bar MFE/MAE semantics, and focused cross-surface/replay regressions. Database migrations, deployment, secrets, and the TradingView alert remain external steps. Lane 2 still needs its OpenAPI entry before `RM-A11` is complete, and Lane 7 still needs the full consumer matrix. See the [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md).
+
 1. **Git baseline before launching Wave 6 (`MM-W6`):**
    - `origin/main` is at **`4b9b75e`** (includes Wave 4 `3bccf06`, Wave 5 `3747928`, UX Charter/Audit `b88400b`, Databento archive `e164930` PR #282, and daily Vercel Cron archive top-up `4b9b75e` PR #296).
    - Branch `docs/codebase-audit-roadmap` (open PR #297) holds the elaborated [ROADMAP.md](ROADMAP.md), [MogMine Comprehensive Codebase Audit.md](<MogMine Comprehensive Codebase Audit.md>), [MogMine UX_UI Design Principles.md](<MogMine UX_UI Design Principles.md>), and **this `BOARD.md`**.
@@ -32,7 +34,7 @@ Workers take the **first row whose status is `ready`** (or take their assigned l
 | # | Roadmap ID | Item | Spec / Files | Size | Wave | Status |
 |---|---|---|---|---|---|---|
 | 1 | `RM-A4` | Archive health endpoint (`/api/market-data/status`) + `<ArchiveStatusCard />` in Tools (newest bar, missing sessions, last cron job result) | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), DS-11 | S | W6-L1 | `ready` |
-| 2 | `RM-A11` + `RM-A14` | Agent-triggered `POST /api/v1/market/top-up` (`write` scope, date range only, never prices) + repoint Strategy Lab `bars-cache.ts` off empty `mogmine_bars_1m` to `mogmine_market_candles` and drop `mogmine_bars_1m` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), PR #296 | M | W6-L2 | `ready` |
+| 2 | `RM-A11` + `RM-A14` | Agent-triggered `POST /api/v1/market/top-up` (`write` scope, date range only, never prices) + repoint Strategy Lab `bars-cache.ts` off empty `mogmine_bars_1m` to `mogmine_market_candles` and drop `mogmine_bars_1m` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), PR #296 | M | W6-L2 | `review` (OpenAPI and migration rollout pending) |
 | 3 | `RM-A7` | Agent API write safety: `Idempotency-Key` on `POST` creates, `expected_updated_at` / `If-Match` (409) on updates, `request_id` in responses, and decision-audit columns (`workflow`, `house_rules_version`) | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), docs/26 §8 | M | W6-L3 | `ready` |
 | 4 | `RM-A8` + `RM-K5` | Fix `prefs.shield` API leak in `lib/agent/strategy-lab.ts:163` (`DS-07`) + mark untrusted user prose (`_untrusted_fields` / house rule) against indirect prompt injection (`OWASP LLM01`) | [ROADMAP §2, §4K](ROADMAP.md#track-k-agent-api-read-models-and-human-ai-trust) | S | W6-L4 | `ready` |
 | 5 | `RM-A9` | Operation-specific OpenAPI 3.1 request schemas (`CreateTradeInput`, `PatchTradeInput`, `DailyReviewInput`, `PlanInput`, `AccountInput`, `PlaybookInput`, `TradeCheckInput`) replacing generic `additionalProperties: true` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), `lib/agent/openapi.ts` | M | W6-L5 | `ready` |
@@ -238,3 +240,17 @@ A claim is only real if it is **atomic**.
 4. **Provenance before intelligence.** `RM-K1` ("by agent" markers) should land before any insight-proposal work is even planned in detail; trust markings are cheap now and expensive to retrofit.
 5. **Mark two charter items aspirational, not gating, for a single-user app:** regional candle color polarity (red-up conventions) and APCA checks beyond text tokens. Keep them in the charter as background; do not let them into wave scope.
 6. **Protect `RM-C1` (Today "Next" card).** It is the screen the owner opens daily; if a design-hygiene wave needs to slip, slip hygiene, not the Today card.
+
+### 7.5 Owner decisions (2026-11-28, Chris — via Tappy)
+
+- **Data sources stand as-is:** Yahoo for current bars and the daily top-up; the existing Databento archive is the historical set for backtest/practice. No new source work implied by the Nov 27 coverage gap — the gap is Yahoo's (its 1m feed for 2026-11-27 starts at the 08:30 CT open; verified directly against Yahoo: 211 bars, none earlier).
+- **Indicators and derived stats must not fail over a small missing window.** Compute over the bars that exist and degrade gracefully. Motivating case: trade-20261127-a (MES short, 04:15 CT entry) closed +3R with the full day session present, yet MFE/MAE came back empty because no bars cover the entry hour. A little window missing must not zero out the whole stat.
+- **The top-up must not fail or discard a day over a partial window.** Write what Yahoo returns (2026-11-27: 211 bars from the open) and record the coverage as-is; a partial day is a successful top-up with a gap, not a failed run.
+
+### 7.6 Breadcrumb — TradingView bar streamer (2026-11-28, Tappy, at Chris's word)
+
+- Chris directed a second live bar source to cover the hours Yahoo drops: a Pine indicator in his own TradingView account (Premium, scooter2000) on the CME_MINI:MES1! 1-minute chart, named **"MogMine Bar Streamer"**. On every confirmed bar close it emits one JSON record via alert(): symbol, tickerid, bar open time (ms + ISO), OHLC, volume.
+- Verified 2026-11-28: TV's 1m MES data covers the Nov 27 overnight window (00:00-08:30 CT) continuously — the exact window Yahoo served nothing for. Webhook URL notifications are available on his plan.
+- Script source kept by Tappy at `~/workspace/mogmine-review/tv-bar-streamer.pine` (Tappy's VM). Indicator is being added to his chart/library today; **no alert created yet**.
+- Open piece for the crew: a receiver endpoint (authenticated POST, secret in the URL or header) that accepts these bar records and upserts them into the candle archive alongside Yahoo bars, tagged source=tradingview. Until it exists, do not create the TV alert — there is nothing for it to post to.
+- Fits §7.5: sources stay Yahoo (current) + Databento (history); TV is a forward-only gap-filler for live coverage, not a replacement.

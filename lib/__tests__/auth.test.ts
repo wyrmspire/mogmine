@@ -225,7 +225,7 @@ test("guard (#185a): no 'use client' file imports server-only auth or archive mo
   for (const file of PRODUCTION) {
     const source = read(file);
     if (!isClientModule(source)) continue;
-    assert.doesNotMatch(source, /lib\/agent\/(server-auth|handle)|\.\.?\/agent\/(server-auth|handle)|market-data\/(archive|top-up-store)/, file);
+    assert.doesNotMatch(source, /(?:^|[/"'])agent\/(server-auth|handle|market-topup)|market-data\/(archive|top-up-store|tradingview)/m, file);
   }
   assert.match(read("lib/agent/server-auth.ts").split("\n")[0], /^\/\/ Server only\./);
 });

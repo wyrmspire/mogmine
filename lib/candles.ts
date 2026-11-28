@@ -9,15 +9,15 @@ import { idbGet, idbSet } from "./idb.ts";
 import { sessionCloseUtc } from "./session.ts";
 import { candleCacheKey, candleSignature, getTrade, updateTrade } from "./store.ts";
 import { TIMEFRAMES, TIMEFRAME_MINUTES, buildSparkline } from "./trades.ts";
-import type { Candle, CandleSource, Timeframe, TradeRecord } from "./trades.ts";
-import { anchorsTradeWindow, coversTradeWindow } from "./market-data/coverage.ts";
+import type { Candle, Timeframe, TradeRecord } from "./trades.ts";
+import { coversTradeWindow } from "./market-data/coverage.ts";
 import { reasonFromResponse } from "./market-data/outcome.ts";
 import type { NoCandlesReason } from "./market-data/outcome.ts";
 
 export interface CandleEntry {
   status: "loading" | "ready" | "none";
   candles: Candle[];
-  source: CandleSource | null;
+  source: string | null;
   /** Finest timeframe these candles support. Coarser than 1m when Yahoo no longer serves 1m (B-11). */
   baseTimeframe: Timeframe;
   /** A request for real candles is in flight. */
@@ -32,15 +32,18 @@ export interface CandleEntry {
 export interface StoredCandles {
   signature: string;
   candles: Candle[];
-  source: CandleSource;
+  source: string;
   baseTimeframe: Timeframe;
   fetchedAt: number;
 }
 
 interface CandleResponse {
   candles?: Candle[];
+  source?: string;
   baseTimeframe?: Timeframe;
-  /** True when the payload anchors the trade but skips bars inside the hold (AC-07). */
+  /** Coverage summary returned by the market-data route. */
+  coverage?: { status: "complete" | "partial" | "missing"; entryBar: boolean; exitBar: boolean; observedRange: { from: number; to: number } | null; observedCount: number; missingInside: number[] };
+  /** Legacy flag retained for older route responses. */
   partial?: boolean;
 }
 
@@ -112,7 +115,9 @@ function put(id: string, entry: CandleEntry) {
 
 function adopt(trade: TradeRecord, stored: StoredCandles, servedFromCache = false) {
   const live = getTrade(trade.id) ?? trade;
-  const patch: Partial<TradeRecord> = { candle_source: stored.source };
+  const patch: Partial<TradeRecord> = {
+    candle_source: stored.source === "Yahoo Finance" || stored.source === "Demo fixture" ? stored.source : undefined,
+  };
   patch.sparkline = buildSparkline({ ...live, ...patch }, stored.candles);
   updateTrade(trade.id, patch);
   // A set served from the device cache dates from when it was fetched, so a same-day trade opened
@@ -225,28 +230,28 @@ export async function loadCachedCandles(
   const exitMs = trade.exit_time == null ? null : Date.parse(trade.exit_time);
   const covers = (candles: Candle[], timeframe: Timeframe | undefined): timeframe is Timeframe =>
     Boolean(exitMs != null && timeframe && TIMEFRAMES.includes(timeframe) && coversTradeWindow(candles, entryMs, exitMs, timeframe, trade.symbol));
-  // A payload anchors the trade when the entry and exit bars are present (AC-07): gaps inside
-  // the hold are drawn and counted on screen, never a reason to drop the whole chart (#90 follow-up).
-  const anchored = (candles: Candle[], timeframe: Timeframe | undefined): timeframe is Timeframe =>
-    Boolean(timeframe && TIMEFRAMES.includes(timeframe) && anchorsTradeWindow(candles, entryMs, exitMs, timeframe, trade.symbol));
+  // A nonempty partial payload can still draw the chart. Coverage is assessed independently.
+  const usable = (candles: Candle[], timeframe: Timeframe | undefined): timeframe is Timeframe =>
+    Boolean(Array.isArray(candles) && candles.length > 0 && timeframe && TIMEFRAMES.includes(timeframe));
   // Keep a signature-matching cache as a fallback, adopt it straight away when it fully covers
   // the trade window (#90), and only skip the network when it also needs no post-exit refetch (#86).
   const matching = cached?.signature === signature ? cached : undefined;
-  const usableCache = matching && anchored(matching.candles, matching.baseTimeframe) ? matching : undefined;
+  const usableCache = matching && usable(matching.candles, matching.baseTimeframe) ? matching : undefined;
   if (!dependencies.refresh && usableCache && covers(usableCache.candles, usableCache.baseTimeframe) && !cachedCandlesNeedRefetch(trade, usableCache, dependencies.now())) return usableCache;
   if (matching) dependencies.onCoverageRefetch?.();
 
   try {
     const body = await dependencies.request(trade);
     const baseTimeframe = body.baseTimeframe;
-    if (!Array.isArray(body.candles) || !anchored(body.candles, baseTimeframe)) throw new Error("incomplete");
+    const candles = body.candles;
+    if (!usable(candles ?? [], baseTimeframe)) throw new Error("incomplete");
     if (dependencies.isCurrent?.() === false) return null;
     // Never replace more data with less (R-02): a shorter answer keeps the cache.
-    if (usableCache && body.candles.length < usableCache.candles.length) return usableCache;
+    if (usableCache && candles!.length < usableCache.candles.length) return usableCache;
     const stored: StoredCandles = {
       signature,
-      candles: body.candles,
-      source: "Yahoo Finance",
+      candles: candles!,
+      source: typeof body.source === "string" && body.source !== "Demo fixture" && body.source ? body.source : "Yahoo Finance",
       baseTimeframe,
       fetchedAt: dependencies.now(),
     };
@@ -312,7 +317,7 @@ export function ensureCandles(trade: TradeRecord, force = false) {
     }
     return;
   }
-  const coverageRefresh = existing?.signature === signature && existing.status === "ready" && existing.source === "Yahoo Finance"
+  const coverageRefresh = existing?.signature === signature && existing.status === "ready" && existing.source != null
     && cachedCandlesNeedRefetch(trade, {
       signature,
       candles: existing.candles,

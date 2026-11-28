@@ -9,9 +9,19 @@
 - **Master Agent (Planner + Final Integrator):**
   - **At launch:** Audits repo/board, sets up the baseline commit, updates [`BOARD.md`](BOARD.md), creates `N - 1` isolated `git worktree` folders (joining `node_modules` via `mklink /J` on Windows), and outputs the `N - 1` copyable worker prompt boxes.
   - **At wrap-up (`Lane N` Final Pass):** Merges worker branches in dependency order, wires pure-selector outputs into shared UI shells, runs the **single authoritative** full verification gate (`npm test`, `npm run typecheck`, `npm run lint`, `npx next build --webpack`, and headless Chrome `390×844` UI/chart checks), folds `notes/handoffs/` into [`NOTES.md`](NOTES.md), updates `BOARD.md`, removes temporary worktrees, and feeds tactical lessons into [`AGENTS.md`](AGENTS.md) and `BOARD.md`.
+  - **During worker execution:** Remains a lightweight coordinator. It does not mirror worker implementation, repeatedly inspect intermediate diffs, or run broad checks. If a large landscape/diff must be understood, it dispatches one low-cost scout and reads only the scout's compact summary.
 - **Worker Lanes (`1` through `N - 1`):**
   - Each worker runs in its **own `git worktree`** on its **own branch** with strict writable files (~300–450 changed lines max).
   - **Lightweight worker checks:** Workers run targeted unit tests for their slice + `npm run typecheck` (skipping redundant full-repo `next build` and Chrome UI sweeps, which the Master Agent runs once after merging all lanes).
+  - **Compact reporting:** Verbose output goes to a local log. The chat handoff stays near 300 words and contains only behavior, files changed, pass/fail counts, and blockers.
+
+### Codex resource defaults
+
+- Treat `N` as a capacity ceiling, not a requirement. On the owner's workstation, dispatch **3 implementation workers concurrently by default** and never exceed 5.
+- Give workers short, self-contained prompts. Do not fork the full master conversation into a worker unless its task truly requires that history.
+- Prefer a low-cost/low-reasoning worker for bounded coding and one scout for unavoidable large investigations. Do not make every worker independently read the same dump.
+- Worker commands use `nice -n 15`; tests use `--test-concurrency=1`. No full suite, lint, or build runs while workers are active.
+- Wait for compact final handoffs. Do not stream progress, ingest full diffs, or perform rolling integration. Review once after the wave drains.
 
 ---
 
@@ -41,6 +51,7 @@ Each worker box must tell the agent:
 3. Its **exact writable files** and **must-avoid files** (never edit `BOARD.md`, `NOTES.md`, or unlisted production files).
 4. To run **targeted tests + `npm run typecheck`** (leaving full `next build` and Chrome UI checks to the Master Agent's Final Pass).
 5. To commit on its worktree branch and write a handoff at `notes/handoffs/<YYYY-MM-DD>-<lane>.md` with commit hash, changed files, real test/typecheck output, exported signatures, and any tactical issues encountered.
+6. To redirect verbose command output to a local log and keep its chat response near 300 words. The Master needs the result, not the transcript.
 
 ### Step 4 — Master Agent Final Pass (`Lane N`)
 When the owner signals that workers are done:

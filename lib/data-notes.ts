@@ -83,7 +83,7 @@ export function collectDataNotes(input: DataNoteInput): DataNote[] {
   }
   if (input.coverage === "missing") notes.push(COVERAGE_MISSING);
   if (input.coverage === "partial") {
-    notes.push({ id: "coverage_partial", text: "Bar coverage is partial — some candles in the hold are missing, so this is not a complete check.", tone: "untrusted" });
+    notes.push({ id: "coverage_partial", text: "Some candles in the hold are missing. The bar check is incomplete, and any measured excursion uses the available in-hold candles.", tone: "untrusted" });
   }
   if (input.coverage === "complete" && input.chronologyUnresolved) {
     notes.push({ id: "same_bar_unresolved", text: "Entry and exit sit in the same bar, so this check cannot establish order between them.", tone: "quiet" });

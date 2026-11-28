@@ -100,7 +100,7 @@ test("SHORT mirror: the entry bar's high past the stop is not a stop touch; MAE 
   assert.equal(observed.excursions?.mfePrice, 7396);
 });
 
-test("a hold with fewer than two inside bars after excluding the entry bar has null excursions and no stop touch", () => {
+test("zero inside bars give null and one gives a partial excursion after excluding the entry bar", () => {
   const candles = series("2026-11-23T15:30:00Z", 31, [7396, 7402], { 0: [7390, 7418], 10: [7396, 7404], 30: [7398, 7406] });
   // Exit at 15:31:30: no bar fully inside the hold.
   const none = observeTrade(deriveTrade(tradeDoc("short", 7410, { t: "2026-11-23T15:30:00Z", price: 7400 }, { t: "2026-11-23T15:31:30Z", price: 7401 })), candles);
@@ -108,11 +108,11 @@ test("a hold with fewer than two inside bars after excluding the entry bar has n
   assert.deepEqual(stopFindings(none.findings), []);
   assert.equal(none.entryBarPassedStop, true);
 
-  // Exit at 15:32:00: only the 15:31 bar is inside, so one bar is not enough (R-POST-2).
+  // Exit at 15:32:00: only the 15:31 bar is inside.
   const one = observeTrade(deriveTrade(tradeDoc("short", 7410, { t: "2026-11-23T15:30:00Z", price: 7400 }, { t: "2026-11-23T15:32:00Z", price: 7401 })), candles);
-  assert.equal(one.excursions, null);
+  assert.deepEqual(one.excursions, { maePrice: 7402, mfePrice: 7396, coverage: "partial" });
   assert.deepEqual(stopFindings(one.findings), []);
-  assert.equal(excursions({ direction: "SHORT", entry_time: "2026-11-23T15:30:00Z", exit_time: "2026-11-23T15:32:00Z", entry_price: 7400, exit_price: 7401, symbol: "MES" }, candles), null);
+  assert.deepEqual(excursions({ direction: "SHORT", entry_time: "2026-11-23T15:30:00Z", exit_time: "2026-11-23T15:32:00Z", entry_price: 7400, exit_price: 7401, symbol: "MES" }, candles), one.excursions);
 });
 
 test("FB-1 + SM-1: a shifted entry's matched bar is excluded, and the stated minute's bar is an inside bar and checked", () => {

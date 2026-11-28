@@ -45,13 +45,18 @@ for (const direction of ["LONG", "SHORT"] as const) {
     assert.ok(Math.abs((exitRow.deltaR ?? 0) - (-5 / 300)) < 1e-12);
   });
 
-  test(`${direction}: a winner's efficiency is the share of MFE kept, clamped to 100 %`, () => {
+  test(`${direction}: capture percentage is available when measured MFE covers the gain`, () => {
     const win = trade(direction, 7350 + 8 * s);
     const eff = calculateExitEfficiency(win, 14)!;
     assert.equal(eff.efficiencyPercent, 57);
     assert.equal(eff.summary, "captured +0.13R of +0.23R available (57%)");
-    // MFE estimated a tick under the fill: never over 100 %.
-    assert.equal(calculateExitEfficiency(win, 7.75)!.efficiencyPercent, 100);
+    assert.equal(calculateExitEfficiency(win, 8)?.efficiencyPercent, 100);
+    for (const measured of [7.75, 0]) {
+      const beyondMeasured = calculateExitEfficiency(win, measured);
+      assert.equal(beyondMeasured?.efficiencyPercent, null);
+      assert.equal(beyondMeasured?.mfePoints, measured);
+      assert.match(beyondMeasured?.summary ?? "", /candles showed/);
+    }
     assert.equal(derivePlanVsActual(win).fidelity, "Premature Exit");
   });
 

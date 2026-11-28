@@ -9,6 +9,10 @@ The volatile file. `AGENTS.md` says what never changes. This says where things s
 
 ---
 
+## Integration state (2026-11-28)
+
+- The integrated candle-truth and recovery wave passes typecheck, lint, 1,902/1,902 executed tests, file-length reporting, build, and desktop plus 390×844 browser smoke. Verified seams include partial Yahoo persistence, TradingView receiver authorization and retry keys, Strategy Lab archive reads, recovery export and quota safeguards, separate fill and session evidence, inside-bar excursions, and focused replay isolation. Migrations and external setup remain pending. See the [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md).
+
 ## Current state (2026-11-26)
 
 - **`main` holds UI Phases 1–5, Challenges (`R-09a`–`R-09d`), open trades (`R-03a`–`R-03c`), frozen initial stop (`R-10`), price-first entry & price-axis stretch (`docs/20`), accounts & running totals (`docs/21`), Mood Shape (`docs/18`), and `deriveTrade` (`lib/trade-document.ts`, PR #124).**

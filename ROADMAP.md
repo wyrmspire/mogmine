@@ -95,6 +95,8 @@ Every PR that changes a screen checks the standards that apply to what it touche
 
 This matches Blueprint §3 priorities 2–4. It goes first because lost market history can't be recovered and silent write races corrupt journal evidence.
 
+**2026-11-28 branch verification.** The serialized authoritative gate passes. Candle cache tests cover partial responses, and the archive top-up fixture records 211 Yahoo bars with partial coverage. TradingView authentication, canonical retry keys, and source precedence have regression coverage. Strategy Lab reads the canonical archive in the wave. Legacy table retirement is in review pending migration rollout. Agent repair has bounded input and canonical write regressions, with OpenAPI documentation still open. The [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md) records browser smoke and rollout dependencies.
+
 **Verified live state (2026-11-27 against `origin/main` at `4b9b75e` and `showmob-dev` ref `vsasmtsifuylhfrrsrso`):**
 - **PR #282 (`e164930`) and PR #296 (`4b9b75e`) are both merged on `main`.**
 - Live Supabase inspection confirmed all 25 `mogmine_*` tables have `rls_enabled: true`:
@@ -115,10 +117,10 @@ This matches Blueprint §3 priorities 2–4. It goes first because lost market h
 | **RM-A8** | Make Shield display-only in the API: pass `shield: false` instead of `prefs.shield` in `lib/agent/strategy-lab.ts:163`. If redacted agent responses are ever wanted, make that an explicit query parameter or scope. | `/api/v1/strategy-lab/context` returns identical payloads with UI Shield on or off. Regression test in `lib/__tests__/` proves it. | ready (pending DS-07 confirmation) |
 | **RM-A9** | Use operation-specific OpenAPI request schemas in `lib/agent/openapi.ts` (`CreateTradeInput`, `PatchTradeInput`, `DailyReviewInput`, `PlanInput`, `AccountInput`, `PlaybookInput`, `TradeCheckInput`) instead of generic `additionalProperties: true` (`lib/agent/openapi.ts:116`). | Each write operation references a named component schema with machine-readable `required` fields and `additionalProperties: false` where strictness applies. OpenAPI contract test validates every write route. | ready |
 | **RM-A10** | Before any second user: decide on a dedicated Supabase project and replace the in-process rate limiter with a durable one (Blueprint §7). | An owner decision is recorded. | parked |
-| **RM-A11** | Agent-triggered backfill (`POST /api/v1/market/top-up`): an agent with `write` scope invokes `lib/market-data/top-up.ts` for a bounded symbol/date window, **never** passing prices. | Same Databento precedence, `OD-15` symbol allowlist, and idempotence as `/api/cron/archive-topup`. Logged in `mogmine_agent_audit` and `mogmine_market_archive_jobs`, documented in OpenAPI. | ready |
+| **RM-A11** | Agent-triggered backfill (`POST /api/v1/market/top-up`): an agent with `write` scope invokes `lib/market-data/top-up.ts` for a bounded symbol/date window, **never** passing prices. | Same Databento precedence, `OD-15` symbol allowlist, and idempotence as `/api/cron/archive-topup`. Logged in `mogmine_agent_audit` and `mogmine_market_archive_jobs`, documented in OpenAPI. | review (bounded repair tests passed, OpenAPI pending) |
 | **RM-A12** | Protect local data from browser eviction (`lib/storage-persist.ts` + Tools status row): call `navigator.storage.persisted()` / `navigator.storage.persist()` on startup, and warn a device-only user (notably iOS Safari's 7-day ITP purge) to sign in to sync or install to the Home Screen. | Persisted grant status (`persisted` / `best-effort`) is shown in Tools. Unsynced device-only mode with `false` persistence shows a calm, dismissible warning once. | ready |
 | **RM-A13** | Delete versus edit conflicts. Today a record deleted on one device and edited on another is re-created, on purpose (docs/26 §8.2). Decide whether to keep that or add `deleted_at` tombstones. | Owner decision recorded in DECISIONS.md, with a test for the chosen behaviour. | blocked (owner) |
-| **RM-A14** | Retire empty duplicate bar table `public.mogmine_bars_1m` (created in `20261126120000_mogmine_strategy_lab.sql`, 0 rows on `showmob-dev`, superseded by `public.mogmine_market_candles` in PR #282). | Repoint `lib/strategy-lab/bars-cache.ts`, `bars.ts`, and `use-lab-persistence.ts` to read `mogmine_market_candles` (`MES=F`, `1m`), add a new migration dropping `public.mogmine_bars_1m`, and update `lib/__tests__/strategy-lab-persistence.test.ts`. | ready |
+| **RM-A14** | Retire empty duplicate bar table `public.mogmine_bars_1m` (created in `20261126120000_mogmine_strategy_lab.sql`, 0 rows on `showmob-dev`, superseded by `public.mogmine_market_candles` in PR #282). | Repoint `lib/strategy-lab/bars-cache.ts`, `bars.ts`, and `use-lab-persistence.ts` to read `mogmine_market_candles` (`MES=F`, `1m`), add a new migration dropping `public.mogmine_bars_1m`, and update `lib/__tests__/strategy-lab-persistence.test.ts`. | review (archive tests passed, defensive drop pending rollout) |
 
 ---
 
@@ -288,6 +290,9 @@ All `ready` items above group into **five conflict-free waves** ordered strictly
 
 ### Wave 6 — Data Truth, Archive Visibility & Agent Write Safety
 *Blueprint §3 priorities 2, 3, 4, 5 · Unblocks Scenarios 1, 3, 4–7, 11.*
+
+The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` and `RM-G4` remain open for the full consumer matrices specified above.
+
 1. **Lane 1 (`RM-A4`):** Archive health read endpoint (`/api/market-data/status`) + Tools status card (newest bar, coverage gaps, last cron job result).
 2. **Lane 2 (`RM-A11` + `RM-A14`):** Agent-triggered `POST /api/v1/market/top-up` reusing `lib/market-data/top-up.ts` + migration dropping empty `public.mogmine_bars_1m`.
 3. **Lane 3 (`RM-A7`):** Agent API `Idempotency-Key`, `expected_updated_at` (409 on conflict), `request_id`, and decision-audit columns (`workflow`, `house_rules_version`).

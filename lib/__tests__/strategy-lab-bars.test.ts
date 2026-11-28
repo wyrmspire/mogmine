@@ -517,7 +517,7 @@ test("archive top-up fetches only missing sub-ranges, upserts them on symbol,tim
   assert.equal(result.ok && result.value.ranges, 2);
   assert.deepEqual(asked, [[5 * MINUTE_MS, 10 * MINUTE_MS], [15 * MINUTE_MS, 20 * MINUTE_MS]]);
   assert.equal(upserts.length, 1);
-  assert.equal(upserts[0].onConflict, "symbol,time");
+  assert.equal(upserts[0].onConflict, "symbol,timeframe,ts");
   assert.equal(upserts[0].rows.length, 10);
 
   const complete = await topUpArchiveSessionBars1m({

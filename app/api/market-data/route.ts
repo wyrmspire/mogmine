@@ -4,7 +4,7 @@ import { sessionCloseUtc } from "@/lib/session";
 import type { Candle, Timeframe } from "@/lib/trades";
 import { YahooFinanceProvider } from "@/lib/market-data/yahoo";
 import { mergeArchiveAndYahoo, readArchiveCandles } from "@/lib/market-data/archive";
-import { anchorsTradeWindow, coversTradeWindow, tradeWindowCoverage } from "@/lib/market-data/coverage";
+import { coversTradeWindow, openTradeWindowCoverage, tradeWindowCoverage } from "@/lib/market-data/coverage";
 import { noCandlesResponse, windowInFuture } from "@/lib/market-data/outcome";
 
 export const runtime = "nodejs";
@@ -65,6 +65,13 @@ function combineSource(archiveLabel: string, archiveCount: number, yahooCount: n
 function noCandles(reason: Parameters<typeof noCandlesResponse>[0]) {
   const { status, body } = noCandlesResponse(reason);
   return NextResponse.json(body, { status });
+}
+
+function withCoverage(candles: Candle[], timeframe: Timeframe, entryMs: number, exitMs: number | null, symbol: string) {
+  const coverage = exitMs == null
+    ? openTradeWindowCoverage(candles, entryMs, timeframe)
+    : tradeWindowCoverage(candles, entryMs, exitMs, timeframe, symbol);
+  return { candles, coverage, partial: coverage.status !== "complete", missingBars: coverage.missingInside.length };
 }
 
 /** One attempt. A failure on one timeframe is remembered, not fatal: the next timeframe is still tried. */
@@ -132,30 +139,35 @@ export async function GET(request: NextRequest) {
   if (exitTime == null) {
     // Open trade: from 15 hours before the entry to now, and only the entry bar is required.
     const to = new Date(now);
+    let best: { candles: Candle[]; source: string; timeframe: Timeframe } | null = null;
     for (const { timeframe, padHours } of ATTEMPTS) {
       const from = new Date(entryTime - padHours * 3_600_000);
       const archive = await readArchiveCandles({ symbol, timeframe, from, to });
       const archiveCandles = archive?.candles ?? [];
-      if (anchorsTradeWindow(archiveCandles, entryTime, null, timeframe, symbol)) {
+      if (openTradeWindowCoverage(archiveCandles, entryTime, timeframe).entryBar) {
         const edge = missingEdgeBounds(archiveCandles, from.getTime(), now, timeframe, symbol, now);
         if (!edge.needsYahoo) {
-          return NextResponse.json({ candles: archiveCandles, source: archive!.sourceLabel, ticker, baseTimeframe: timeframe });
+          return NextResponse.json({ ...withCoverage(archiveCandles, timeframe, entryTime, null, symbol), source: archive!.sourceLabel, ticker, baseTimeframe: timeframe });
         }
         const yahooCandles = await fetchAttempt({ symbol, timeframe, from: new Date(edge.fetchFrom), to: new Date(edge.fetchTo) }, failed);
         const merged = mergeArchiveAndYahoo(archiveCandles, yahooCandles);
         const source = combineSource(archive!.sourceLabel, archiveCandles.length, yahooCandles.length);
-        return NextResponse.json({ candles: merged, source, ticker, baseTimeframe: timeframe });
+        return NextResponse.json({ ...withCoverage(merged, timeframe, entryTime, null, symbol), source, ticker, baseTimeframe: timeframe });
       }
       const yahooCandles = await fetchAttempt({ symbol, timeframe, from, to }, failed);
       const candles = mergeArchiveAndYahoo(archiveCandles, yahooCandles);
-      if (anchorsTradeWindow(candles, entryTime, null, timeframe, symbol)) {
+      if (candles.length > 0) {
         const source = combineSource(archive?.sourceLabel ?? "", archiveCandles.length, yahooCandles.length);
-        return NextResponse.json({ candles, source, ticker, baseTimeframe: timeframe });
+        const coverage = openTradeWindowCoverage(candles, entryTime, timeframe);
+        if (!best) best = { candles, source, timeframe };
+        if (coverage.entryBar) return NextResponse.json({ ...withCoverage(candles, timeframe, entryTime, null, symbol), source, ticker, baseTimeframe: timeframe });
       }
     }
+    if (best) return NextResponse.json({ ...withCoverage(best.candles, best.timeframe, entryTime, null, symbol), source: best.source, ticker, baseTimeframe: best.timeframe });
     return noCandles(failed.any ? "upstream" : "no-data");
   }
 
+  let best: { candles: Candle[]; source: string; timeframe: Timeframe } | null = null;
   for (const { timeframe, padHours } of ATTEMPTS) {
     const from = new Date(entryTime - padHours * 3_600_000);
     // Evening-session exits can be more than 15 hours before their assigned session close.
@@ -166,26 +178,18 @@ export async function GET(request: NextRequest) {
     const archive = await readArchiveCandles({ symbol, timeframe, from, to });
     const archiveCandles = archive?.candles ?? [];
     if (coversTradeWindow(archiveCandles, entryTime, exitTime, timeframe, symbol)) {
-      return NextResponse.json({ candles: archiveCandles, source: archive!.sourceLabel, ticker, baseTimeframe: timeframe });
-    }
-    if (anchorsTradeWindow(archiveCandles, entryTime, exitTime, timeframe, symbol)) {
-      const { missingInside } = tradeWindowCoverage(archiveCandles, entryTime, exitTime, timeframe, symbol);
-      return NextResponse.json({ candles: archiveCandles, source: archive!.sourceLabel, ticker, baseTimeframe: timeframe, partial: true, missingBars: missingInside.length });
+      return NextResponse.json({ ...withCoverage(archiveCandles, timeframe, entryTime, exitTime, symbol), source: archive!.sourceLabel, ticker, baseTimeframe: timeframe });
     }
 
     const yahooCandles = await fetchAttempt({ symbol, timeframe, from, to }, failed);
     const candles = mergeArchiveAndYahoo(archiveCandles, yahooCandles);
     const source = combineSource(archive?.sourceLabel ?? "", archiveCandles.length, yahooCandles.length);
-    // A thin set or one missing a boundary bar falls through to the next timeframe (issue #90).
-    // Gaps inside the hold do not: when the entry and exit bars are present the payload anchors
-    // the trade (AC-07) and is served as partial, with the gaps drawn and counted on screen.
+    // Preserve finer data when available, but try coarser intervals for stronger boundary coverage.
     if (coversTradeWindow(candles, entryTime, exitTime, timeframe, symbol)) {
-      return NextResponse.json({ candles, source, ticker, baseTimeframe: timeframe });
+      return NextResponse.json({ ...withCoverage(candles, timeframe, entryTime, exitTime, symbol), source, ticker, baseTimeframe: timeframe });
     }
-    if (anchorsTradeWindow(candles, entryTime, exitTime, timeframe, symbol)) {
-      const { missingInside } = tradeWindowCoverage(candles, entryTime, exitTime, timeframe, symbol);
-      return NextResponse.json({ candles, source, ticker, baseTimeframe: timeframe, partial: true, missingBars: missingInside.length });
-    }
+    if (candles.length > 0 && !best) best = { candles, source, timeframe };
   }
+  if (best) return NextResponse.json({ ...withCoverage(best.candles, best.timeframe, entryTime, exitTime, symbol), source: best.source, ticker, baseTimeframe: best.timeframe });
   return noCandles(failed.any ? "upstream" : "no-data");
 }

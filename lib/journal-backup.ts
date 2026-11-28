@@ -36,6 +36,8 @@ export interface JournalBackup {
   /** Backups store the trade journal only. Candles sit in IndexedDB and are re-fetched from Yahoo when a chart opens (samples use offline fixture bars). */
   includesCandles: false;
   trades: TradeRecord[];
+  /** Original invalid records, kept separate from the working journal and never normalized. */
+  quarantined?: unknown[];
   prefs?: Partial<Prefs>;
   /** Mood Shape records, spoke registry and candidates (docs/18). Absent in older backups. */
   mood?: MoodBackup;
@@ -58,7 +60,7 @@ export interface JournalBackup {
 }
 
 export type ParseBackupResult =
-  | { ok: true; trades: TradeRecord[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; realCount: number; sampleCount: number; exportedAt: string | null }
+  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; realCount: number; sampleCount: number; exportedAt: string | null }
   | { ok: false; error: string };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -145,7 +147,7 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
 }
 
 /** Build a local backup payload of the trade journal and device preferences (no candles, no secrets). */
-export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry): JournalBackup {
+export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[]): JournalBackup {
   const cleanTrades = trades.map((trade) => {
     const rest: TradeRecord & { candles?: Candle[] } = { ...trade };
     delete rest.candles;
@@ -157,6 +159,7 @@ export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBac
     exportedAt: new Date().toISOString(),
     includesCandles: false,
     trades: cleanTrades,
+    ...(quarantined?.length ? { quarantined } : {}),
     ...(prefs ? { prefs } : {}),
     ...(mood ? { mood } : {}),
     ...(accounts ? { accounts } : {}),
@@ -183,6 +186,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   }
 
   let rawTrades: unknown[];
+  let quarantined: unknown[] | undefined;
   let rawPrefs: Partial<Prefs> | undefined;
   let mood: MoodBackup | undefined;
   let accounts: AccountsBackup | undefined;
@@ -206,6 +210,10 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
       return { ok: false, error: "Backup file is missing a trades list." };
     }
     rawTrades = obj.trades;
+    if ("quarantined" in obj) {
+      if (!Array.isArray(obj.quarantined)) return { ok: false, error: "Backup quarantine must be a list of raw records." };
+      quarantined = obj.quarantined;
+    }
     if (obj.prefs && typeof obj.prefs === "object" && !Array.isArray(obj.prefs)) {
       rawPrefs = obj.prefs as Partial<Prefs>;
     }
@@ -228,7 +236,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   }
 
   // Seeds alone are not worth restoring; a custom or edited playbook list or tag set, challenges, plans, drill answers, calls or daily reviews are.
-  if (rawTrades.length === 0 && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
+  if (rawTrades.length === 0 && !quarantined?.length && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
     return { ok: false, error: "This backup file has no trades to restore." };
   }
 
@@ -249,5 +257,5 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   const sampleCount = trades.filter((t) => t.is_sample).length;
   const realCount = trades.length - sampleCount;
 
-  return { ok: true, trades, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), realCount, sampleCount, exportedAt };
+  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), realCount, sampleCount, exportedAt };
 }

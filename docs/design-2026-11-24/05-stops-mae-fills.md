@@ -18,7 +18,7 @@ Trade A (11/23, long, illustrative: the record itself is unreliable): the 07:55 
 
 **R-POST-1.** The **entry bar is never inside the hold**, whatever the entry time's seconds. Inside bars start at `floor(entry / barMs) × barMs + barMs`. The exit bar stays excluded, as today (`bar.time + barMs <= exit`).
 
-**R-POST-2.** MAE and MFE take the fill prices plus the inside bars, as `excursionsFromBars` does now. The entry bar contributes only its fill price. The order of prices inside a bar is unknown (issue #47), so the part of the entry bar after the fill is not used. When fewer than two inside bars remain, MAE/MFE are null and show "—" (existing rule).
+**R-POST-2.** MAE and MFE measure the inside bars relative to the opening fill price. Exit executions affect the realized result and leave the measured extremes unchanged. The order of prices inside the entry bar is unknown (issue #47). With no usable inside bars, MAE/MFE are null and show "—". One usable inside bar or missing expected bars yields a partial estimate.
 
 **R-POST-3.** Stop-touch and target-touch checks use the same inside-bar set. A stop segment that starts inside the entry bar is checked from the next bar.
 
@@ -33,7 +33,7 @@ Trade A (11/23, long, illustrative: the record itself is unreliable): the 07:55 
 - A long, entry stated `HH:MM:00`, whose entry bar's low is below the stop and later bars stay above it: no `stop_traded_through`, and MAE is the lowest inside-bar low.
 - The same with entry at `HH:MM:30` (today's behaviour is already right): unchanged.
 - A short mirror.
-- A two-bar hold where only the entry bar passes the stop: MAE null (fewer than two inside bars), no touch.
+- A hold where only the entry bar passes the stop and there is one usable inside bar: partial MAE, no stop touch.
 - The goldens for all seven trade fixtures (`fixtures/trades/ex-*.json`, TD-1/TD-2) are re-run. Any change in them is listed in the PR with the reason. Expect changes only where a fixture's entry time has zero seconds.
 
 ## 2. Stop moves without a time

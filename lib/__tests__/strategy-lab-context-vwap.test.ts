@@ -102,7 +102,7 @@ function okValues(skill: Skill, ctx: SkillContext): Record<string, Value> {
   return result.values;
 }
 
-/** The reference: the last VWAP point of computeSessionIndicators as of `asOf`. */
+/** Use the session calculator with the same explicit coverage policy as the lab. */
 function referenceVwap(candles: readonly Candle[], asOf: number, anchor: "rth" | "globex", gapPolicy: GapPolicy): number | null {
   const reference = computeSessionIndicators(candles, { symbol: "MES", timeframe: "1m", asOf, anchor, gapPolicy });
   return reference?.vwap.at(-1)?.value ?? null;
@@ -172,11 +172,20 @@ test("golden: lab VWAP equals computeSessionIndicators to the tick at ≥ 20 asO
 
 test("golden: VWAP levels for the LevelBook match the readings", () => {
   const series = seriesOf(goldenCandles());
-  for (const i of [indexOf(series, globexAt(MON, 701)), indexOf(series, rthAt(MON, 90))]) {
+  for (const [time, keys] of [
+    [rthAt(FRI, 90), ["vwap_globex", "vwap_rth"]],
+    [globexAt(MON, 701), ["vwap_globex"]],
+    [rthAt(MON, 90), []],
+  ] as const) {
+    const i = indexOf(series, time);
     const asOf = series.time[i] + series.barMs;
-    for (const level of vwapLevelsAt(series, i)) {
+    const levels = vwapLevelsAt(series, i);
+    assert.deepEqual(levels.map(({ key }) => key), keys);
+    for (const level of levels) {
       const anchor = level.key === "vwap_globex" ? "globex" : "rth";
-      assert.equal(level.value, vwapAt(series, anchor, asOf).value);
+      const reading = vwapAt(series, anchor, asOf);
+      assert.equal(level.value, reading.value);
+      assert.equal(level.approx, reading.coverage.approximate);
       assert.ok(level.availableAt <= asOf, "a level is never available before its VWAP exists");
     }
   }
@@ -196,8 +205,10 @@ test("Globex tolerance at the boundary: exactly 3% missing is tolerated, a bit m
     const expected = referenceVwap(candles, asOf, "globex", "globex-tolerant");
     const lab = vwapAt(series, "globex", asOf, "globex-tolerant");
     assert.strictEqual(lab.value, expected);
-    assert.equal(expected !== null, minutes.length === 6, `${minutes.length} missing of 200 bars`);
+    assert.equal(lab.value !== null, minutes.length === 6, `${minutes.length} missing of 200 bars`);
     assert.equal(lab.coverage.approximate, minutes.length === 6);
+    assert.deepEqual(vwapLevelsAt(series, indexOf(series, asOf - MIN)).map(({ key }) => key),
+      minutes.length === 6 ? ["vwap_globex"] : []);
   }
 });
 
@@ -212,9 +223,12 @@ test("Globex tolerance at the boundary: a 15-minute gap is tolerated, 16 minutes
     });
     const series = seriesOf(candles);
     const expected = referenceVwap(candles, asOf, "globex", "globex-tolerant");
-    assert.strictEqual(vwapAt(series, "globex", asOf, "globex-tolerant").value, expected);
-    assert.equal(expected !== null, gap === 15, `${gap}-minute gap`);
-    assert.strictEqual(referenceVwap(candles, asOf, "globex", "complete"), null, "the strict policy withholds any gap");
+    const lab = vwapAt(series, "globex", asOf, "globex-tolerant");
+    assert.strictEqual(lab.value, expected);
+    assert.equal(lab.value !== null, gap === 15, `${gap}-minute gap`);
+    assert.deepEqual(vwapLevelsAt(series, indexOf(series, asOf - MIN)).map(({ key }) => key),
+      gap === 15 ? ["vwap_globex"] : []);
+    assert.deepEqual(vwapLevelsAt(series, indexOf(series, asOf - MIN), "complete"), []);
   }
 });
 

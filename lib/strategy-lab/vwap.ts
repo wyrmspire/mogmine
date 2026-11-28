@@ -3,7 +3,7 @@
  *
  * Mirrors `computeSessionIndicators(...).vwap` in lib/session-indicators.ts: the same HLC3 typical
  * price, the same running-mean update order, the same session anchors (`rth` 09:30–16:00 ET,
- * `globex` 18:00–17:00 ET), the same coverage test, and the same `globex-tolerant` gap policy (IN-2).
+ * `globex` 18:00–17:00 ET), and the explicit `complete` and `globex-tolerant` gap policies (IN-2).
  * RTH stays strict under either policy.
  *
  * Differences by design: the lab reads a BarSeries, where volume 0 is already NaN. A present bar with
@@ -13,14 +13,13 @@
  * asOf reads only slots whose bar closed at or before asOf, so it cannot look ahead.
  */
 import { equityIndexSessionBounds, sessionDate } from "../session.ts";
-import type { GapPolicy } from "../session-indicators.ts";
+import { VWAP_TOLERANCE, type GapPolicy } from "../session-indicators.ts";
 import { LEVEL_LABELS } from "./levels.ts";
 import type { BarSeries, LabLevel } from "./types.ts";
 
 export type VwapAnchor = "rth" | "globex";
 
-/** Mirrors GLOBEX_MAX_MISSING_SHARE and GLOBEX_MAX_GAP_MIN in lib/session-indicators.ts, which does not export them. */
-export const VWAP_TOLERANCE = { maxMissingShare: 0.03, maxGapMinutes: 15 } as const;
+export { VWAP_TOLERANCE };
 /** IN-2 default: Globex VWAP may bridge small overnight gaps. RTH is strict either way. */
 export const DEFAULT_GAP_POLICY: GapPolicy = "globex-tolerant";
 
@@ -147,7 +146,7 @@ function emptyCoverage(): VwapCoverage {
 
 /**
  * VWAP as of `asOf` (UTC ms). A bar counts once its close (`time + barMs`) is at or before asOf.
- * Returns the same value as `computeSessionIndicators(...).vwap.at(-1)?.value` for the same candles and policy.
+ * Matches `computeSessionIndicators` when given the same candles and explicit gap policy.
  */
 export function vwapAt(
   series: BarSeries,

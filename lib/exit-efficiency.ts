@@ -13,7 +13,7 @@ export interface ExitEfficiency {
   realizedPoints: number | null;
   /** Maximum favourable excursion points */
   mfePoints: number | null;
-  /** Share of the best open profit that was kept, 0–1. Null for a loss, a scratch or an MFE under 2 ticks. Unit-free. */
+  /** Share of measured open profit kept, 0–1. Null when there is no meaningful capture ratio. */
   efficiencyRatio: number | null;
   /** Efficiency rounded to integer percent (e.g. 57), 0–100. Null when `efficiencyRatio` is. */
   efficiencyPercent: number | null;
@@ -35,8 +35,8 @@ function formatAccountR(r: number | null) {
  *
  * Only a winner has an efficiency. Realised ÷ MFE is unbounded for a loss (a −1R stop-out after +0.18R of MFE
  * reads −550 %), so a loss or a scratch gets no percentage, only the facts ("closed at −1.00R; best was +0.18R").
- * An MFE under 2 ticks is noise, not an opportunity. A winner is clamped to 100 % because MFE is estimated from
- * bars and can sit a tick under the fill.
+ * An MFE under 2 ticks is noise, not an opportunity. A fill can realize more than the candles show.
+ * In that case report both measurements without a capture percentage.
  */
 export function calculateExitEfficiency(
   trade: TradeRecord,
@@ -45,7 +45,8 @@ export function calculateExitEfficiency(
 ): ExitEfficiency | null {
   if (trade.status === "open" || trade.exit_price == null) return null;
   const points = tradePoints(trade);
-  if (points == null || mfePoints == null || !(mfePoints > 0)) return null;
+  if (points == null || mfePoints == null || !Number.isFinite(mfePoints) || mfePoints < 0
+    || (mfePoints === 0 && points <= 0)) return null;
 
   const rSize = resolveRSize(trade, opts?.accounts, opts?.prefs);
   const r = resultR(trade, rSize);
@@ -61,8 +62,17 @@ export function calculateExitEfficiency(
   const base = { realizedR: inR ? r : null, mfeR: inR ? mfeR : null, realizedPoints: points, mfePoints };
 
   const tick = spec?.tickSize ?? 0.25;
+  if (points > mfePoints) {
+    return {
+      ...base,
+      efficiencyRatio: null,
+      efficiencyPercent: null,
+      summary: `closed at ${realized}; candles showed a best of ${best}`,
+      concise: `${realized} · measured best ${best}`,
+    };
+  }
   if (points > 0 && mfePoints >= 2 * tick && !isScratch(trade)) {
-    const ratio = Math.min(1, points / mfePoints);
+    const ratio = points / mfePoints;
     const percent = Math.round(ratio * 100);
     return {
       ...base,

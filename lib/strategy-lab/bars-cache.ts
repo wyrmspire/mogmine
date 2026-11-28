@@ -1,9 +1,9 @@
-// SL-15a: the server-side 1m bar cache (docs/design-2026-11-24/09 §7.7, §11.2). Table `mogmine_bars_1m`, keyed
-// (symbol, time), no user_id: market data, not user data.
+// Strategy Lab reads and writes the canonical shared market candle archive.
 // - Browser code only READS it (`readRemoteSessionBars1m`). The authenticated role has select-only grants.
 // - Writes go through `upsertBars1mForArchive`, which takes a service_role client injected by a server job.
 //   Never pass the browser client there: it has no write grant on this table.
-// Volume 0 (Yahoo's first-bar artifact) and missing volume both map to null, which is "missing" on SourceBar.
+// Volume 0 (Yahoo's first-bar artifact) and missing volume read as null on SourceBar.
+// Canonical archive writes use 0 because the shared table's volume column is NOT NULL.
 import type { PersistResult } from "../persistence/contract.ts";
 import type { DbError } from "../persistence/supabase-adapter.ts";
 import { mapDbError } from "../persistence/supabase-adapter.ts";
@@ -11,9 +11,9 @@ import { computeMissingRanges, MINUTE_MS, mergeCoveredRanges, type BarWindow, ty
 import { isObject, labFail, supabaseAdapterOn, withLabSession, type LabClientOption } from "./persistence.ts";
 import type { SourceBar } from "./types.ts";
 
-export const BARS_1M_TABLE = "mogmine_bars_1m";
+export const BARS_1M_TABLE = "mogmine_market_candles";
 const ARCHIVE_CHUNK = 500;
-const BAR_COLUMNS = "time,open,high,low,close,volume";
+const BAR_COLUMNS = "ts,open,high,low,close,volume";
 
 export type { BarWindow };
 
@@ -56,7 +56,7 @@ export function archiveVolume(value: unknown): number | null {
 /** One row as read from the table. Returns null for rows whose time or prices are not finite numbers. */
 export function barFromRow(row: unknown): SourceBar | null {
   if (!isObject(row)) return null;
-  const time = typeof row.time === "string" ? Date.parse(row.time) : NaN;
+  const time = typeof row.ts === "string" ? Date.parse(row.ts) : NaN;
   const open = toFinite(row.open);
   const high = toFinite(row.high);
   const low = toFinite(row.low);
@@ -90,15 +90,29 @@ export async function readRemoteSessionBars1m(
     return labFail("invalid", "This bar window is empty.");
   }
   const result = await withLabSession<SourceBar[] | null>(client, async (db) => {
-    const { data, error } = await db.from(BARS_1M_TABLE)
-      .select(BAR_COLUMNS)
-      .eq("symbol", symbol)
-      .gte("time", new Date(window.from).toISOString())
-      .lt("time", new Date(window.to).toISOString())
-      .order("time", { ascending: true });
-    if (error) return mapDbError(error);
-    const rows = Array.isArray(data) ? data : [];
-    return { ok: true, value: rows.flatMap((row) => barFromRow(row) ?? []) };
+    const archiveSymbol = symbol.endsWith("=F") ? symbol : `${symbol}=F`;
+    const bars: SourceBar[] = [];
+    const end = new Date(window.to).toISOString();
+    let from = window.from;
+    while (from < window.to) {
+      const { data, error } = await db.from(BARS_1M_TABLE)
+        .select(BAR_COLUMNS)
+        .eq("symbol", archiveSymbol)
+        .eq("timeframe", "1m")
+        .gte("ts", new Date(from).toISOString())
+        .lt("ts", end)
+        .order("ts", { ascending: true })
+        .limit(ARCHIVE_CHUNK);
+      if (error) return mapDbError(error);
+      const rows = Array.isArray(data) ? data : [];
+      bars.push(...rows.flatMap((row) => barFromRow(row) ?? []));
+      if (rows.length < ARCHIVE_CHUNK) break;
+      const last = rows.at(-1);
+      const lastTime = typeof last?.ts === "string" ? Date.parse(last.ts) : NaN;
+      if (!Number.isFinite(lastTime) || lastTime < from) return labFail("unavailable", "Could not page the bar archive.");
+      from = lastTime + MINUTE_MS;
+    }
+    return { ok: true, value: bars };
   });
   // Spec: signed-out reads are `unavailable` on this path (the caller falls back to IndexedDB).
   if (!result.ok && result.error.code === "unauthenticated") {
@@ -107,24 +121,25 @@ export async function readRemoteSessionBars1m(
   return result;
 }
 
-/** Archive-row check: valid OHLC, then the mapped row for `mogmine_bars_1m`. Null when the bar is dropped. */
+/** Archive-row check: valid OHLC, then the mapped row for the canonical 1m archive. Null when dropped. */
 function archiveRow(bar: SourceBar, symbol: string, source: string, fetchedAt: string): Record<string, unknown> | null {
-  if (!validOhlc(bar)) return null;
+  if (!validOhlc(bar) || bar.time % MINUTE_MS !== 0 || !Number.isFinite(new Date(bar.time).getTime())) return null;
   return {
-    symbol,
-    time: new Date(bar.time).toISOString(),
+    symbol: symbol.endsWith("=F") ? symbol : `${symbol}=F`,
+    timeframe: "1m",
+    ts: new Date(bar.time).toISOString(),
     open: bar.open,
     high: bar.high,
     low: bar.low,
     close: bar.close,
-    volume: archiveVolume(bar.volume),
-    source,
-    fetched_at: fetchedAt,
+    volume: archiveVolume(bar.volume) ?? 0,
+    source: source === "yahoo" ? "yahoo_finance" : source,
+    ingested_at: fetchedAt,
   };
 }
 
 /**
- * Upsert bars into `mogmine_bars_1m` with an injected service_role client. Invalid OHLC rows are dropped and counted.
+ * Upsert bars into `mogmine_market_candles` with an injected service_role client. Invalid OHLC rows are dropped and counted.
  * When a batch repeats a bar time, the last one wins (a single upsert cannot touch the same key twice).
  */
 export async function upsertBars1mForArchive(
@@ -138,13 +153,13 @@ export async function upsertBars1mForArchive(
   for (const bar of input.bars) {
     const row = archiveRow(bar, input.symbol, input.source, fetchedAt);
     if (!row) { dropped += 1; continue; }
-    byTime.set(String(row.time), row);
+    byTime.set(String(row.ts), row);
   }
   const rows = [...byTime.values()];
   try {
     for (let start = 0; start < rows.length; start += ARCHIVE_CHUNK) {
       const chunk = rows.slice(start, start + ARCHIVE_CHUNK);
-      const { error } = await serviceClient.from(BARS_1M_TABLE).upsert(chunk, { onConflict: "symbol,time" });
+      const { error } = await serviceClient.from(BARS_1M_TABLE).upsert(chunk, { onConflict: "symbol,timeframe,ts" });
       if (error) return mapDbError(error);
     }
   } catch (error) {
@@ -165,9 +180,9 @@ export interface ArchiveTopUpDeps {
 export interface ArchiveTopUpResult { ranges: number; fetched: number; written: number; dropped: number }
 
 /**
- * Fill the gaps of one window in `mogmine_bars_1m` for a server job. Coverage comes from the existing rows (a bar at
+ * Fill the gaps of one window in the canonical archive for a server job. Coverage comes from existing rows (a bar at
  * minute t covers [t, t+1m)). `fetchRange` runs only for missing sub-ranges, and nothing is written when the window
- * is already complete. Upserts only add or update rows (onConflict symbol,time); no row is ever deleted.
+ * is already complete. Upserts use the canonical (symbol, timeframe, ts) key.
  */
 export async function topUpArchiveSessionBars1m(
   deps: ArchiveTopUpDeps,
