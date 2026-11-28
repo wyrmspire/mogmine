@@ -9,7 +9,7 @@ import { clockText, etParts } from "./et-clock.ts";
 import { outputSpecOf } from "./recipe.ts";
 import { SKILLS, type SkillRegistry } from "./registry.ts";
 import type {
-  BarSeries, Match, RunResult, Separator, SkillOutputRef, Split, SplitBucket, Stats, TodCell, Value,
+  BarSeries, Match, RunResult, SameBarPolicy, Separator, SkillOutputRef, Split, SplitBucket, Stats, TodCell, Value,
 } from "./types.ts";
 
 export const MINUS = "−";
@@ -71,6 +71,27 @@ export function slippageAssumption(slippageTicks: { stop: number; market: number
 
 export function slippageAssumptionText(slippageTicks?: { stop: number; market: number }): string {
   return slippageTicks ? slippageAssumption(slippageTicks).value : "Slippage assumption unavailable";
+}
+
+export interface SameBarPolicySummary {
+  policy: SameBarPolicy;
+  ambiguousStopCount: number;
+  text: string;
+}
+
+/** Formats the deterministic same-bar stop+target rule and ambiguous-stop count (RM-J5). */
+export function sameBarPolicySummary(result: Pick<RunResult, "data" | "stats">): SameBarPolicySummary {
+  const policy: SameBarPolicy = result.data.sameBarPolicy ?? "conservative-stop";
+  const ambiguousStopCount = result.data.ambiguousStopCount ?? result.stats.exits?.["ambiguous-stop"] ?? 0;
+  return {
+    policy,
+    ambiguousStopCount,
+    text: `Same-bar rule: stop-first (conservative) · ${ambiguousStopCount} ambiguous-stop`,
+  };
+}
+
+export function sameBarPolicyText(result: Pick<RunResult, "data" | "stats">): string {
+  return sameBarPolicySummary(result).text;
 }
 
 const finite = (v: number | null | undefined): v is number => typeof v === "number" && Number.isFinite(v);

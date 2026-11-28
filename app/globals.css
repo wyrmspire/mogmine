@@ -16,22 +16,22 @@
   --surface-control: var(--bg-elevated);
   --radius-control: 11px;
   --text-primary: #f4f5f7;
-  /* Secondary copy is deliberately lifted; primary text remains owner-gated. */
-  --text-muted: #a3abbd;
-  --text-faint: #8b93a7;
+  /* Secondary copy is lifted to pass WCAG 2.2 AA & APCA Lc >= 60 on all dark surfaces (RM-B1). */
+  --text-muted: #c1c5d0;
+  --text-faint: #aeb3c0;
 
   --profit-emerald: #10b981;
   --risk-crimson: #ef4444;
   /* Text-weight versions that stay readable on the dark surfaces. */
   --profit-text: #34d399;
-  --loss-text: #ff7b85;
+  --loss-text: #ff949c;
   --warn-amber: #f5b544;
 
   --chart-bg: #0b0e15;
   --chart-grid-h: rgba(255, 255, 255, 0.045);
   --chart-grid-v: rgba(255, 255, 255, 0.025);
   --chart-border: rgba(255, 255, 255, 0.08);
-  --chart-axis-text: #8b93a7;
+  --chart-axis-text: #aeb3c0;
   --chart-crosshair: rgba(163, 171, 189, 0.55);
   --chart-crosshair-label: #232838;
   --candle-up: #22b88f;
@@ -47,7 +47,7 @@
   --chip-warn-bg: #8a5a12;
   --chip-ghost-bg: rgba(18, 22, 33, 0.92);
   --chart-entry-line: #c9ced8;
-  --chart-label-muted: #a3abbd;
+  --chart-label-muted: #c1c5d0;
   --box-actual: #2dd4bf;   /* teal frame: a trade built from fills (docs/12 LV-18, OD-23) */
   --box-planned: #a78bfa;  /* purple frame: planned / theoretical */
   /* Discretionary calls (docs/25, OD-52): "me deciding", never gold, profit or loss. */
@@ -98,7 +98,7 @@
   --ind-ema200: #a78bfa;
   --profit-emerald: #3b82f6;
   --risk-crimson: #f97316;
-  --profit-text: #7fb2ff;
+  --profit-text: #84b5ff;
   --loss-text: #ffa25c;
   --candle-up: #4c8dff;
   --candle-down: #f98a3c;

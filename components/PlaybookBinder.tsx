@@ -6,11 +6,25 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PlaybookCard } from "./PlaybookCard";
 import { useDrills } from "@/lib/drills-store";
+import { formatR, formatRateWithCount } from "@/lib/format";
 import { binderView, playbookSampleLine, playbookTileStats } from "@/lib/playbook-binder";
+import type { PlaybookCardData } from "@/lib/playbook-card";
 import { useAccounts } from "@/lib/accounts-store";
 import { usePlaybooks } from "@/lib/playbooks-store";
 import { usePrefs } from "@/lib/prefs";
+import { runningStats } from "@/lib/selectors";
+import type { SummaryStats } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
+
+function tileStatsText(card: PlaybookCardData, summary: SummaryStats | undefined, shield: boolean): string {
+  if (shield) return playbookTileStats(card, true);
+  if (!summary || summary.pricedCount === 0) return playbookTileStats(card, false);
+  const winRate = formatRateWithCount(summary.wins, summary.pricedCount);
+  if (card.stats.belowMinimum) {
+    return `${card.stats.trades} ${card.stats.trades === 1 ? "trade" : "trades"} · Win rate ${winRate}`;
+  }
+  return `Trades ${card.stats.trades} · Win rate ${winRate} · Avg R ${formatR(card.stats.avgR)}`;
+}
 
 // Binder | Lab header (01 §2). Shared with the Lab page; a plain link pair, so it works with no client state.
 export function PlaybookModeTabs({ active }: { active: "binder" | "lab" }) {
@@ -36,6 +50,10 @@ export function PlaybookBinder() {
     () => binderView(playbooks.playbooks, journal.trades, records, now, { accounts: accounts.accounts, prefs }),
     [playbooks.playbooks, journal.trades, records, now, accounts.accounts, prefs],
   );
+  const summaryByPlaybook = useMemo(() => {
+    const stats = runningStats(journal.trades, now, { accounts: accounts.accounts, prefs });
+    return new Map(stats.byPlaybook.map((item) => [item.playbookId, item]));
+  }, [journal.trades, now, accounts.accounts, prefs]);
   const byId = useMemo(() => new Map(journal.trades.map((trade) => [trade.id, trade])), [journal.trades]);
 
   if (!journal.hydrated || !playbooks.hydrated) {
@@ -70,22 +88,25 @@ export function PlaybookBinder() {
       </div>
       {view.cards.length ? (
         <ul className="binder-grid">
-          {view.cards.map((card) => (
+          {view.cards.map((card) => {
+            const tileStats = tileStatsText(card, summaryByPlaybook.get(card.playbook_id), prefs.shield);
+            return (
             <li key={card.playbook_id}>
               <button
                 type="button"
                 className="specular-card binder-tile"
                 onClick={() => setOpenId(card.playbook_id)}
-                aria-label={`View ${card.name} playbook: ${card.rules.length} ${card.rules.length === 1 ? "rule" : "rules"}, ${playbookTileStats(card, prefs.shield)}, ${playbookSampleLine(card)}`}
+                aria-label={`View ${card.name} playbook: ${card.rules.length} ${card.rules.length === 1 ? "rule" : "rules"}, ${tileStats}, ${playbookSampleLine(card)}`}
               >
                 <span className="eyebrow" aria-hidden="true">Playbook</span>
                 <b>{card.name}</b>
                 <span className="num muted">{card.rules.length} {card.rules.length === 1 ? "rule" : "rules"}</span>
-                <span className={`num binder-tile-stats${prefs.shield ? " muted" : ""}`}>{playbookTileStats(card, prefs.shield)}</span>
+                <span className={`num binder-tile-stats${prefs.shield ? " muted" : ""}`}>{tileStats}</span>
                 <span className="num muted binder-tile-foot">{playbookSampleLine(card)}</span>
               </button>
             </li>
-          ))}
+            );
+          })}
         </ul>
       ) : (
         <div className="specular-card empty-state">

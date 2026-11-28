@@ -70,6 +70,7 @@ export function PlaybookLab() {
       labView(playbooks.playbooks, { setup: SETUP_TAGS, execution: EXECUTION_TAGS }, journal.trades, {
         includeSamples,
         now,
+        accounts: accounts.accounts,
         rOf: (trade: TradeRecord) => resultR(trade, resolveRSize(trade, accounts.accounts, prefs)),
       }),
     [playbooks.playbooks, journal.trades, accounts.accounts, prefs, includeSamples, now],

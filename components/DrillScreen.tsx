@@ -8,9 +8,9 @@ import { useEffect, useMemo, useState } from "react";
 import { TradeChart } from "./TradeChart";
 import type { StoredCandles } from "@/lib/candles";
 import { DRILL_HIDDEN, DRILL_SCORE_MIN_ANSWERS, cutAtEntry, drillRevealRuleNote, drillSkipReason, isMiss, missesDeck, playbookDeck, takeVsPass, warmupDeck } from "@/lib/drills";
-import type { Deck, DrillAnswer, DrillSkip } from "@/lib/drills";
+import type { Deck, DrillAnswer, DrillRecord, DrillSkip } from "@/lib/drills";
 import { addDrillAnswer, useDrills } from "@/lib/drills-store";
-import { formatR } from "@/lib/format";
+import { formatR, formatRateWithCount } from "@/lib/format";
 import { idbGet } from "@/lib/idb";
 import { playbookName } from "@/lib/playbooks";
 import { usePrefs } from "@/lib/prefs";
@@ -22,7 +22,7 @@ import { buildMarks } from "@/lib/trade-marks";
 import { TIMEFRAME_MINUTES, candleCacheKey, processRead } from "@/lib/trades";
 import { resolveRSize, resultR, riskR } from "@/lib/r-size";
 import { useAccounts } from "@/lib/accounts-store";
-import type { TradeRecord } from "@/lib/trades";
+import type { RSizeOptions, TradeRecord } from "@/lib/trades";
 
 const SKIP_TEXT: Record<DrillSkip, string> = {
   open: "still open", sample: "demo", too_recent: "newer than 7 days", no_bars: "no saved bars",
@@ -61,6 +61,7 @@ export function DrillScreen() {
   const playbooks = useMemo(() => [...new Set(journal.trades.flatMap((trade) => (trade.playbook_id ? [trade.playbook_id] : [])))], [journal.trades]);
   const misses = useMemo(() => (bars ? missesDeck(journal.trades, records, now, hasBars, rSize) : null), [bars, journal.trades, records, now, hasBars, rSize]);
   const score = useMemo(() => takeVsPass(records, journal.trades, rSize), [records, journal.trades, rSize]);
+  const accuracy = useMemo(() => drillAccuracy(records, journal.trades, rSize), [records, journal.trades, rSize]);
 
   if (!journal.hydrated || !bars) {
     return (
@@ -95,7 +96,7 @@ export function DrillScreen() {
           </div>
           <SkipLine skipped={warm.skipped} />
         </div>
-        <ScoreCard score={score} />
+        <ScoreCard score={score} accuracy={accuracy} />
       </div>
     );
   }
@@ -109,7 +110,7 @@ export function DrillScreen() {
           <SkipLine skipped={deck.skipped} />
           <button type="button" className="btn-primary" onClick={() => setDeck(null)} aria-label="Choose another drill deck">Choose another deck</button>
         </div>
-        <ScoreCard score={score} />
+        <ScoreCard score={score} accuracy={accuracy} />
       </div>
     );
   }
@@ -244,7 +245,26 @@ function SkipLine({ skipped }: { skipped: Deck["skipped"] }) {
   return parts.length ? <p className="drill-skips num">{parts.join(" · ")}</p> : null;
 }
 
-function ScoreCard({ score }: { score: ReturnType<typeof takeVsPass> }) {
+function drillAccuracy(records: readonly DrillRecord[], trades: readonly TradeRecord[], opts?: RSizeOptions) {
+  const byId = new Map(trades.map((trade) => [trade.id, trade]));
+  const latest = new Map<string, DrillRecord>();
+  for (const record of records) {
+    if (record.kind !== "take_it" || !byId.has(record.trade_id)) continue;
+    const seen = latest.get(record.trade_id);
+    if (!seen || Date.parse(record.answered_at) > Date.parse(seen.answered_at)) latest.set(record.trade_id, record);
+  }
+  let accurate = 0;
+  let graded = 0;
+  for (const record of latest.values()) {
+    const miss = isMiss(record.answer, byId.get(record.trade_id)!, opts);
+    if (miss === null) continue;
+    graded += 1;
+    if (!miss) accurate += 1;
+  }
+  return { accurate, graded };
+}
+
+function ScoreCard({ score, accuracy }: { score: ReturnType<typeof takeVsPass>; accuracy: { accurate: number; graded: number } }) {
   const answered = score.take.n + score.smaller.n + score.pass.n + score.noR;
   return (
     <div className="specular-card card-pad drill-score num" role="region" aria-label="Drill score summary">
@@ -254,6 +274,7 @@ function ScoreCard({ score }: { score: ReturnType<typeof takeVsPass> }) {
       ) : (
         <p>{answered}/{DRILL_SCORE_MIN_ANSWERS} trades answered. The take-versus-pass comparison appears at {DRILL_SCORE_MIN_ANSWERS}.</p>
       )}
+      {accuracy.graded > 0 && <p>Drill accuracy: {formatRateWithCount(accuracy.accurate, accuracy.graded)}</p>}
     </div>
   );
 }

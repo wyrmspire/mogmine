@@ -4,7 +4,10 @@
 
 import { isReplayAccount } from "./accounts.ts";
 import type { TradingAccount } from "./accounts.ts";
-import { sessionCloseUtc, sessionDate } from "./session.ts";
+import type { DailyReview } from "./daily-review.ts";
+import { isAfterTheFact } from "./plans.ts";
+import type { PlanningSession } from "./plans.ts";
+import { equityIndexSessionBounds, sessionCloseUtc, sessionDate } from "./session.ts";
 import { isOpen, processRead, tradePnl } from "./trades.ts";
 import type { TradeRecord } from "./trades.ts";
 
@@ -66,6 +69,8 @@ export interface ChallengeResult {
   // clean_run
   run?: number;
   best_run?: number;
+  /** Disciplined planned + reviewed no-trade sessions (YYYY-MM-DD) credited to Clean Run (RM-H2). */
+  no_trade_sessions?: string[];
 }
 
 type TimedTrade = { trade: TradeRecord; exitMs: number };
@@ -73,6 +78,10 @@ type TimedTrade = { trade: TradeRecord; exitMs: number };
 export interface EvaluateChallengeOptions {
   /** Accounts used to exclude `replay` account trades unless the challenge is explicitly scoped to that replay account. */
   accounts?: readonly Pick<TradingAccount, "id" | "mode">[];
+  /** Planning sessions used to credit disciplined flat/no-setup days in Clean Run (RM-H2). */
+  plans?: readonly PlanningSession[];
+  /** Daily reviews used to confirm disciplined flat/no-setup days in Clean Run (RM-H2). */
+  dailyReviews?: readonly DailyReview[];
 }
 
 export function evaluateChallenge(
@@ -88,6 +97,7 @@ export function evaluateChallenge(
 
   let excludedBeforeStart = 0;
   const inScopeClosedTrades: TimedTrade[] = [];
+  const sessionsWithRealTrades = new Set<string>();
   const issues: ChallengeIssue[] = [];
 
   for (const trade of trades) {
@@ -101,8 +111,17 @@ export function evaluateChallenge(
     if (entryMs < startedMs) {
       if (isOpen(trade) || (trade.exit_time != null && Date.parse(trade.exit_time) >= startedMs)) {
         excludedBeforeStart += 1;
+        if (Number.isFinite(entryMs)) sessionsWithRealTrades.add(sessionDate(entryMs));
+        if (trade.exit_time != null) {
+          const exitMsBefore = Date.parse(trade.exit_time);
+          if (Number.isFinite(exitMsBefore)) sessionsWithRealTrades.add(sessionDate(exitMsBefore));
+        }
       }
       continue;
+    }
+
+    if (Number.isFinite(entryMs)) {
+      sessionsWithRealTrades.add(sessionDate(entryMs));
     }
 
     if (isOpen(trade) || trade.exit_time == null) {
@@ -115,6 +134,7 @@ export function evaluateChallenge(
       issues.push({ trade_id: trade.id, reason: "undated" });
       continue;
     }
+    sessionsWithRealTrades.add(sessionDate(exitMs));
     inScopeClosedTrades.push({ trade, exitMs });
   }
 
@@ -128,7 +148,17 @@ export function evaluateChallenge(
   if (definition.rules.kind === "drawdown") {
     return evaluateDrawdown(definition.rules, inScopeClosedTrades, issues, excludedBeforeStart, now);
   }
-  return evaluateCleanRun(definition.rules, inScopeClosedTrades, issues, excludedBeforeStart);
+
+  const noTradeSessions = findDisciplinedNoTradeSessions({
+    startedMs,
+    now,
+    accountId: definition.account_id ?? null,
+    replayAccountIds,
+    sessionsWithRealTrades,
+    plans: opts?.plans,
+    dailyReviews: opts?.dailyReviews,
+  });
+  return evaluateCleanRun(definition.rules, inScopeClosedTrades, issues, excludedBeforeStart, noTradeSessions);
 }
 
 /**
@@ -237,20 +267,88 @@ function evaluateDrawdown(
   };
 }
 
-function evaluateCleanRun(
+function isPreSessionPlan(plan: PlanningSession): boolean {
+  if (plan.archived || !/^\d{4}-\d{2}-\d{2}$/.test(plan.session_date)) return false;
+  const createdMs = Date.parse(plan.created_at);
+  if (!Number.isFinite(createdMs)) return false;
+  if (!plan.anchor_time_utc) return createdMs <= equityIndexSessionBounds(plan.session_date).close;
+  if (isAfterTheFact(plan.created_at, plan.anchor_time_utc)) return false;
+  return plan.revisions.length > 0 || !isAfterTheFact(plan.updated_at, plan.anchor_time_utc);
+}
+
+function findDisciplinedNoTradeSessions(input: {
+  startedMs: number;
+  now: number;
+  accountId: string | null;
+  replayAccountIds: ReadonlySet<string> | null;
+  sessionsWithRealTrades: ReadonlySet<string>;
+  plans?: readonly PlanningSession[];
+  dailyReviews?: readonly DailyReview[];
+}): string[] {
+  if (!input.plans?.length || !input.dailyReviews?.length || !Number.isFinite(input.startedMs) || !Number.isFinite(input.now)) return [];
+  const startedSession = sessionDate(input.startedMs);
+  const nowSession = sessionDate(input.now);
+  const plannedDates = new Set(input.plans.filter(isPreSessionPlan).map((plan) => plan.session_date));
+  if (plannedDates.size === 0) return [];
+
+  const credited = new Set<string>();
+  for (const review of input.dailyReviews) {
+    if (review.status !== "done" || !plannedDates.has(review.session_date) || input.sessionsWithRealTrades.has(review.session_date)) continue;
+    if (review.session_date < startedSession || review.session_date > nowSession) continue;
+    const scopeOk = input.accountId != null
+      ? review.account_id === input.accountId || review.account_id === null
+      : review.account_id === null || !(input.replayAccountIds && input.replayAccountIds.has(review.account_id));
+    if (!scopeOk) continue;
+    if (!review.lesson.trim() && !review.points.some((point) => point.text.trim().length > 0)) continue;
+    const reviewMs = Date.parse(review.updated_at ?? review.recorded_at);
+    if (Number.isFinite(reviewMs) && reviewMs >= input.startedMs) credited.add(review.session_date);
+  }
+  return [...credited].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+type CleanRunEvent = { kind: "trade"; timeMs: number; trade: TradeRecord } | { kind: "no_trade_day"; timeMs: number; session: string };
+
+export function evaluateCleanRun(
   rules: { kind: "clean_run"; target_trades: number; playbook_ids: string[] },
   trades: TimedTrade[],
   initialIssues: ChallengeIssue[],
   excludedBeforeStart: number,
+  noTradeSessions: readonly string[] = [],
 ): ChallengeResult {
   const issues = [...initialIssues];
   const points: ChallengePoint[] = [];
+  const countedNoTradeSessions: string[] = [];
+
+  const events: CleanRunEvent[] = [
+    ...trades.map(({ trade, exitMs }): CleanRunEvent => ({ kind: "trade", timeMs: exitMs, trade })),
+    ...noTradeSessions.map((session): CleanRunEvent => ({ kind: "no_trade_day", timeMs: equityIndexSessionBounds(session).close, session })),
+  ];
+  events.sort((a, b) => {
+    if (a.timeMs !== b.timeMs) return a.timeMs - b.timeMs;
+    if (a.kind !== b.kind) return a.kind === "trade" ? -1 : 1;
+    const aKey = a.kind === "trade" ? a.trade.id : a.session;
+    const bKey = b.kind === "trade" ? b.trade.id : b.session;
+    return aKey < bKey ? -1 : aKey > bKey ? 1 : 0;
+  });
 
   let run = 0;
   let bestRun = 0;
+  let passedReached = false;
   let passedAtTradeId: string | null = null;
 
-  for (const { trade, exitMs } of trades) {
+  for (const event of events) {
+    if (event.kind === "no_trade_day") {
+      run += 1;
+      if (run > bestRun) bestRun = run;
+      if (!passedReached && run >= rules.target_trades) {
+        passedReached = true;
+        passedAtTradeId = null;
+      }
+      countedNoTradeSessions.push(event.session);
+      continue;
+    }
+
+    const { trade, timeMs: exitMs } = event;
     const session = sessionDate(exitMs);
 
     // Clean Run classification order (docs/17 §4):
@@ -275,6 +373,7 @@ function evaluateCleanRun(
 
     if (readKind === "broken" || readKind === "off_plan") {
       run = 0;
+      passedReached = false;
       passedAtTradeId = null;
       points.push({
         trade_id: trade.id,
@@ -299,7 +398,8 @@ function evaluateCleanRun(
         run,
       });
 
-      if (passedAtTradeId == null && run >= rules.target_trades) {
+      if (!passedReached && run >= rules.target_trades) {
+        passedReached = true;
         passedAtTradeId = trade.id;
       }
     }
@@ -323,5 +423,6 @@ function evaluateCleanRun(
     excluded_before_start: excludedBeforeStart,
     run,
     best_run: bestRun,
+    ...(countedNoTradeSessions.length > 0 ? { no_trade_sessions: countedNoTradeSessions } : {}),
   };
 }

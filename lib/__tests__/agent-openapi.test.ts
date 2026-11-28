@@ -36,7 +36,7 @@ function routeFiles(dir: string): string[] {
 }
 
 const API = path.join(process.cwd(), "app/api/v1");
-const ROUTE_PAIRS = ["candles", "checks", "guide", "levels", "me", "records", "singletons", "strategy-lab", "vocabulary"]
+const ROUTE_PAIRS = ["candles", "checks", "guide", "levels", "market", "me", "records", "review-queue", "session", "singletons", "strategy-lab", "vocabulary"]
   .flatMap((group) => routeFiles(path.join(API, group)))
   .flatMap((file) => {
     const rel = path.relative(API, path.dirname(file)).split(path.sep).join("/");
@@ -61,7 +61,7 @@ test("spec: bearer auth is declared and applied to every operation by default", 
 });
 
 test("spec: the (path, method) pairs are exactly the methods the route files export", () => {
-  assert.equal(ROUTE_PAIRS.length, 16, "sanity: the v1 surface has sixteen operations");
+  assert.equal(ROUTE_PAIRS.length, 20, "sanity: the v1 surface has twenty operations");
   const specPairs = opsOf().map(([method, route]) => `${method} ${route}`).sort();
   assert.deepEqual(specPairs, ROUTE_PAIRS);
 });
@@ -69,7 +69,7 @@ test("spec: the (path, method) pairs are exactly the methods the route files exp
 test("spec: operationIds are unique camelCase and exactly the agreed set", () => {
   const ids = opsOf().map(([, , op]) => op.operationId as string);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual([...ids].sort(), ["archiveRecord", "checkTrade", "createRecord", "deleteRecord", "getCandles", "getGuide", "getLevels", "getMe", "getRecord", "getSingleton", "getStrategyLabSkills", "getVocabulary", "listRecords", "postStrategyLabContext", "putSingleton", "updateRecord"]);
+  assert.deepEqual([...ids].sort(), ["archiveRecord", "checkTrade", "createRecord", "deleteRecord", "getCandles", "getGuide", "getLevels", "getMe", "getRecord", "getReviewQueue", "getSession", "getSingleton", "getStrategyLabSkills", "getVocabulary", "ingestTradingViewBar", "listRecords", "postStrategyLabContext", "putSingleton", "topUpMarketArchive", "updateRecord"]);
 });
 
 test("spec: path enums come from the registry constants (type excludes candles, key lists the singletons)", () => {
@@ -111,9 +111,12 @@ test("spec: success and error responses use the shared envelopes; error codes ar
     const responses = op.responses ?? {};
     const success = Object.keys(responses).filter((code) => code.startsWith("2"));
     assert.equal(success.length, 1, `${method} ${route} has one success response`);
-    assert.equal(responses[success[0]].content?.["application/json"]?.schema?.$ref, "#/components/schemas/Ok");
+    const isTradingViewWebhook = route === "/market/tradingview";
+    const expectedOkRef = isTradingViewWebhook ? "#/components/schemas/TradingViewAck" : "#/components/schemas/Ok";
+    const expectedErrRef = isTradingViewWebhook ? "#/components/schemas/TradingViewError" : "#/components/schemas/Error";
+    assert.equal(responses[success[0]].content?.["application/json"]?.schema?.$ref, expectedOkRef, `${method} ${route}`);
     for (const code of Object.keys(responses).filter((c) => !c.startsWith("2"))) {
-      assert.equal(responses[code].content?.["application/json"]?.schema?.$ref, "#/components/schemas/Error", `${method} ${route} ${code}`);
+      assert.equal(responses[code].content?.["application/json"]?.schema?.$ref, expectedErrRef, `${method} ${route} ${code}`);
     }
   }
   assert.deepEqual([...spec.components.schemas.Error.properties.error.properties.code.enum].sort(), ERROR_CODES);

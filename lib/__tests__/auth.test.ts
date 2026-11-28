@@ -175,7 +175,7 @@ test("signOutUser: calls the client's signOut once and never throws", async () =
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(path.join(process.cwd(), dir), { withFileTypes: true }).flatMap((entry) => {
-    const rel = path.join(dir, entry.name);
+    const rel = path.posix.join(dir, entry.name);
     if (entry.isDirectory()) return entry.name === "__tests__" ? [] : sourceFiles(rel);
     return /\.(ts|tsx)$/.test(entry.name) && !entry.name.endsWith(".d.ts") ? [rel] : [];
   });

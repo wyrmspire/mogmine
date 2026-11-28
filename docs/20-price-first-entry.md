@@ -15,7 +15,7 @@ This doc is the spec for both. The stop row uses `R-10` (stop at entry, frozen, 
 
 - Every price is validated by `validateTradeInput` (`lib/trades.ts`). An off-tick price is an error, never snapped silently. A long's stop is below the entry, a short's above; a long's target is above the entry, a short's below.
 - `Still open` (`R-03b`) hides the exit and saves `status: "open"` with null exit fields. No unrealised P&L (`OD-38`).
-- Shield (#15) hides size and dollars: the contracts field is hidden and the preview shows points and R only.
+- Shield (#15, `UX-e`) hides dollars and masks size without blocking entry: the contracts field (`type="password"`, placeholder `••`, labelled *masked*) is **never hidden** and remains editable and bound to form state, while the preview shows points and R only. *(Historical defect fix: an earlier draft hid the quantity input under Shield, causing silent default/stale contract counts—never re-hide quantity.)*
 - The draft is kept in memory while the app is open (principle 6). A draft kept by an older build is upgraded, not dropped (`upgradeDraft`).
 - Storage stays UTC. Typed times are wall-clock in the display zone (Central by default).
 
@@ -29,7 +29,7 @@ Order on the sheet, top to bottom:
 | Status | `Closed` / `Still open`. Default `Closed`. |
 | **Prices** | One row per price: label, `−`, the price, `+`. Rows are **Entry**, **Exit** (hidden while open), **Stop** (optional) and **Target** (optional). `−` and `+` move one tick of the contract (0.25 on MES). On an empty stop, target or exit they start from the entry price. Typing stays the fast path. |
 | Preview | `Risk $20.00 · 4.00 pts · Plan +1.4R` once a valid stop is in, and the result (`+$25.00 · +1.3R`) once a valid exit is in. Shield shows points and R only. |
-| Symbol, Contracts | As before. |
+| Symbol, Contracts | Symbol selector and Contracts input (remains visible, editable, and masked `••` under Shield). |
 | **When** | **Date** (native date picker, today by default), **Entry time** and **Exit time** (native time pickers, minute steps), each with a **Now** button. Defaults: entry 30 minutes ago, exit now. `Still open` sets the entry to now unless the trader already set a time. |
 | Save | `Save trade and open chart` / `Save open trade and open chart`. |
 

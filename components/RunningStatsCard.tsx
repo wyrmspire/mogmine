@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { isReplayAccount } from "@/lib/accounts";
 import { useAccounts } from "@/lib/accounts-store";
-import { formatMoney, formatPercent, formatR } from "@/lib/format";
+import { formatMoney, formatR, formatRateWithCount } from "@/lib/format";
 import { playbookName } from "@/lib/playbooks";
 import { usePrefs } from "@/lib/prefs";
 import { usePlaybooks } from "@/lib/playbooks-store";
@@ -69,15 +69,15 @@ function WindowSummary({ summary, shield }: { summary: SummaryStats; shield: boo
       />
       <StatItem
         label="Win rate"
-        value={formatPercent(summary.winRate)}
-        detail={`${summary.wins} ${summary.wins === 1 ? "win" : "wins"} / ${summary.pricedCount} priced`}
+        value={formatRateWithCount(summary.wins, summary.pricedCount)}
+        detail={`${summary.pricedCount} priced`}
       />
       <StatItem label="Total R" value={formatR(summary.totalR)} detail={skippedRDetail(summary)} />
       <StatItem label="Avg R" value={formatR(summary.avgR)} detail={`${summary.withR} scored`} />
       <StatItem
         label="By the rules"
-        value={rules ? `${rules.perfectTrades}/${rules.gradedTrades}` : "—"}
-        detail={rules ? `${formatPercent(rules.ratio)} of rules followed` : undefined}
+        value={rules ? formatRateWithCount(rules.perfectTrades, rules.gradedTrades) : "—"}
+        detail={rules ? `${formatRateWithCount(rules.followed, rules.total)} rules followed` : undefined}
         tone={rules?.perfectTrades ? "gold" : undefined}
       />
       <StatItem
@@ -123,7 +123,7 @@ function BreakdownTable({
                 <small>{summary.tradeCount} {summary.tradeCount === 1 ? "trade" : "trades"}</small>
               </th>
               <td className="num">
-                {formatPercent(summary.winRate)}
+                {formatRateWithCount(summary.wins, summary.pricedCount)}
                 <small>{summary.pricedCount} priced</small>
               </td>
               <td className="num">
@@ -135,9 +135,9 @@ function BreakdownTable({
                 {summary.skippedRCount > 0 && <small>{skippedRDetail(summary)}</small>}
               </td>
               <td className="num">
-                {formatPercent(summary.ruleAdherence?.ratio ?? null)}
+                {summary.ruleAdherence ? formatRateWithCount(summary.ruleAdherence.followed, summary.ruleAdherence.total) : "—"}
                 {summary.ruleAdherence && (
-                  <small>{summary.ruleAdherence.followed}/{summary.ruleAdherence.total} rules</small>
+                  <small>{summary.ruleAdherence.gradedTrades} {summary.ruleAdherence.gradedTrades === 1 ? "trade" : "trades"} graded</small>
                 )}
               </td>
             </tr>

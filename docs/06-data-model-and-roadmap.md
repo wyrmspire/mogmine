@@ -1,6 +1,9 @@
 # 06 — Supabase Data Model & Phased Build Roadmap
 
-This document defines the relational PostgreSQL schema hosted on **Supabase** and lays out a pragmatic **5-phase build roadmap** designed to deliver a working mobile app on Vercel first, then layer in AI Vision reviews and live Google Cloud Run TopstepX streaming.
+> [!IMPORTANT]
+> **Section 3 (5-Phase Build Roadmap) is superseded** by [MOGMINE-BLUEPRINT.md](../MOGMINE-BLUEPRINT.md) (current state, priority order, locked `$300` R unit) and [ROADMAP.md](../ROADMAP.md) (active wave plan and `RM-` items). The schema reference in §§1–2 stays intact as the original relational design reference; for the live `mogmine_*` v1 tables, RLS policies, and persistence contract on `showmob-dev`, see [26 — Persistence Contract & DB Readiness](26-persistence-contract-and-db-readiness.md).
+
+This document defines the relational PostgreSQL schema hosted on **Supabase** and lays out the original **5-phase build roadmap** designed to deliver a working mobile app on Vercel first, then layer in AI Vision reviews and live Google Cloud Run TopstepX streaming.
 
 ---
 
@@ -163,6 +166,9 @@ erDiagram
 ---
 
 ## 3. Phased Build Roadmap
+
+> [!WARNING]
+> **Historical roadmap (superseded):** Do not schedule work from Phases 1–5 below. Follow [MOGMINE-BLUEPRINT.md](../MOGMINE-BLUEPRINT.md) and [ROADMAP.md](../ROADMAP.md) instead. Kept here only for historical context.
 
 > [!NOTE]
 > **Current owner constraint `D-009` overrides broker/CSV tasks below:** use manual entry, test trades and fixtures until a broker account/export exists. Auth/RLS follow the `OD-2` interim rule from the first migration, not optional Phase 5 activation. Product proposals in [docs/11](11-product-workflows-and-api-context.md) (`OD-17`–`OD-19`) do not add tables or change this roadmap. Before their implementation, define ownership/RLS, revisions, attachments, plan history and preference migrations in a separate schema change.

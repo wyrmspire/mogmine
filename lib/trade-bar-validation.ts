@@ -363,15 +363,18 @@ export function observeTrade(derived: DerivedTrade, candles: Candle[], barMinute
 
   // R-POST-4: the entry bar (matched under D-I) is checked against the stop in force at the entry instant.
   // Only a complete bar counts; an open trade's newest bar may still be forming.
+  const rawEntryFill = fills.find((fill) => fill.position_after > 0);
   const entryFill = timeline.find((fill) => fill.position_after > 0);
   if (entryFill) {
     const entryTime = Date.parse(entryFill.t);
     const entryBarTime = barOpen(entryTime);
+    const rawEntryBarTime = rawEntryFill ? barOpen(Date.parse(rawEntryFill.t)) : entryBarTime;
     const entryBar = barsByTime.get(entryBarTime);
     const entryBarComplete = closed || entryBarTime < newestBarTime;
-    // The stop in force when the entry bar traded: a stop placed by the entry fill itself starts at the fill
-    // (its `from` can sit after a matched entry bar's open), so accept any stop working by the bar's end.
-    const stopAtEntry = stops.find((stop) => Date.parse(stop.from) <= entryBarTime + barMs
+    // The stop in force when the entry bar traded: a stop placed by the entry fill itself starts at the logged
+    // fill (its `from` can sit after a matched entry bar's open), so accept any stop working by the logged fill's bar end.
+    const stopAtEntryCutoff = Math.max(entryBarTime, rawEntryBarTime) + barMs;
+    const stopAtEntry = stops.find((stop) => Date.parse(stop.from) <= stopAtEntryCutoff
       && (stop.to == null || Date.parse(stop.to) > entryTime));
     result.entryBarPassedStop = Boolean(entryBar && entryBarComplete && stopAtEntry
       && stopTouched(direction, stopAtEntry.price, entryBar));

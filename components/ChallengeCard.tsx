@@ -7,7 +7,9 @@ import { evaluateChallenge, formatChallengeRoomLabel } from "@/lib/challenges";
 import type { ChallengeDefinition, ChallengeResult } from "@/lib/challenges";
 import { endChallenge, useChallenges } from "@/lib/challenge-store";
 import { useAccounts } from "@/lib/accounts-store";
+import { useDailyReviewsStore } from "@/lib/daily-review-store";
 import { formatBalance } from "@/lib/format";
+import { usePlansStore } from "@/lib/plans-store";
 import { formatSessionDate } from "@/lib/session";
 import { useJournal } from "@/lib/store";
 import { useToday } from "@/lib/ui";
@@ -189,6 +191,7 @@ function CleanRunRow({
   const targetTrades = rules.target_trades;
   const run = result.run ?? 0;
   const bestRun = result.best_run ?? 0;
+  const noTradeCount = result.no_trade_sessions?.length ?? 0;
   const ungraded = result.issues.filter((i) => i.reason === "ungraded");
   const undatedCount = result.issues.filter((issue) => issue.reason === "undated").length;
 
@@ -217,6 +220,11 @@ function CleanRunRow({
             <CleanRunDots target={targetTrades} run={run} />
           </>
         )}
+        {noTradeCount > 0 && (
+          <div className="challenge-row-metrics muted num" style={{ fontSize: "0.75rem", fontWeight: 500 }}>
+            Includes {noTradeCount} planned &amp; reviewed {noTradeCount === 1 ? "no-trade day" : "no-trade days"}
+          </div>
+        )}
       </Link>
       {result.state !== "passed" && ungraded.length > 0 && (
         <div className="challenge-grading-note">
@@ -235,6 +243,9 @@ function CleanRunRow({
 export function ChallengeCard({ shield }: { shield: boolean }) {
   const { challenges, saved, hydrated } = useChallenges();
   const journal = useJournal();
+  const accountsStore = useAccounts();
+  const plansStore = usePlansStore();
+  const dailyReviewsStore = useDailyReviewsStore();
   const { now } = useToday();
   const [setup, setSetup] = useState<{ kind: ChallengeDefinition["rules"]["kind"]; rules?: ChallengeDefinition["rules"] } | null>(null);
   const closeSetup = useCallback(() => setSetup(null), []);
@@ -249,12 +260,16 @@ export function ChallengeCard({ shield }: { shield: boolean }) {
           .sort((a, b) => Date.parse(b.ended_at!) - Date.parse(a.ended_at!))[0];
       if (!challenge) continue;
       const result = challenge.ended_at === null
-        ? evaluateChallenge(challenge, journal.trades, now)
+        ? evaluateChallenge(challenge, journal.trades, now, {
+            accounts: accountsStore.accounts,
+            plans: plansStore.plans,
+            dailyReviews: dailyReviewsStore.reviews,
+          })
         : challenge.final;
       if (result) rows.push({ challenge, result });
     }
     return rows;
-  }, [challenges, journal.trades, now]);
+  }, [challenges, journal.trades, now, accountsStore.accounts, plansStore.plans, dailyReviewsStore.reviews]);
 
   useEffect(() => {
     if (!hydrated || !journal.hydrated || !now) return;
@@ -280,7 +295,12 @@ export function ChallengeCard({ shield }: { shield: boolean }) {
   );
 
   return (
-    <section className="specular-card card-pad challenge-card" aria-label="Trading Challenges">
+    <section className="specular-card card-pad challenge-card" aria-labelledby="skill-challenges-title">
+      <div className="card-head" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 10 }}>
+        <h2 id="skill-challenges-title" style={{ fontSize: "0.875rem", fontWeight: 800 }}>Skill Challenges</h2>
+        <span className="muted" style={{ fontSize: "0.75rem" }}>Process habits</span>
+      </div>
+
       {!saved && (
         <div className="banner warn" style={{ margin: "0 0 10px" }}>
           Not saved on this device

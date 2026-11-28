@@ -2,11 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 // SL-13 entry links (docs/design-2026-11-24/09 §6.2). The screens are client components (.tsx), which
 // node --test cannot import, so the link wiring is checked against source, the way a11y-routes.test.ts does.
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..", "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 test("TuneScreen links to /strategy-lab next to the Playbooks & Lab link", () => {

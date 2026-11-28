@@ -19,6 +19,8 @@ import { AccountsSection } from "./AccountsSection";
 import { JournalRecoveryNotice } from "./JournalRecoveryNotice";
 import { JournalBackupActions } from "./JournalBackupActions";
 import { ArchiveStatusCard } from "./ArchiveStatusCard";
+import { StoragePersistRow } from "./StoragePersistRow";
+import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
 import { PlaybookEditor } from "./PlaybookEditor";
 import { TagRegistryEditor } from "./TagRegistryEditor";
 import { TIME_ZONE_OPTIONS, formatDateTime } from "@/lib/time";
@@ -182,11 +184,9 @@ export function TuneScreen() {
           </div>
           <AccountsSection shield={prefs.shield} />
 
-          <div className="section-title">
-            <h2>Market archive</h2>
-            <span>Status &amp; recovery</span>
-          </div>
+          <div className="section-title"><h2>Market archive</h2><span>Status &amp; recovery</span></div>
           <ArchiveStatusCard zone={prefs.timeZone} />
+          <StoragePersistRow syncEnabled={remoteSyncEnabled()} />
 
           <div className="section-title">
             <h2>Workspace Hub</h2>

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PastSessionReviews } from "./PastSessionReviews";
 import { PitStop, showsNoSetupPicked } from "./PitStop";
 import { RStrip } from "./RStrip";
@@ -27,6 +28,31 @@ import { SAMPLE_CAPTION, SAMPLE_CHIP } from "@/lib/fixtures";
 import { selectReviewQueue } from "@/lib/review-queue";
 import type { ReviewQueueOptions } from "@/lib/review-queue";
 import { ReviewQueueSummary } from "./ReviewQueueSummary";
+
+export type ReviewQueueKeyAction = { type: "move"; nextIndex: number } | { type: "open" } | { type: "clear" };
+
+export interface ReviewQueueKeyInput {
+  key: string; metaKey?: boolean; ctrlKey?: boolean; altKey?: boolean;
+  targetTagName?: string | null; isContentEditable?: boolean; isInteractiveTarget?: boolean; hasOpenDialog?: boolean;
+  position: number; count: number;
+}
+
+/** Pure keyboard action resolver for the Review queue (RM-F3, DS-09). */
+export function resolveReviewQueueKeyAction(input: ReviewQueueKeyInput): ReviewQueueKeyAction | null {
+  if (input.metaKey || input.ctrlKey || input.altKey || input.hasOpenDialog || input.count <= 0) return null;
+  const tag = (input.targetTagName ?? "").toUpperCase();
+  if (input.isContentEditable || tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return null;
+  const lower = input.key.toLowerCase();
+  if (lower === "j" || input.key === "ArrowDown") {
+    return { type: "move", nextIndex: Math.max(0, Math.min(input.count - 1, input.position + 1)) };
+  }
+  if (lower === "k" || input.key === "ArrowUp") {
+    return { type: "move", nextIndex: Math.max(0, Math.min(input.count - 1, input.position - 1)) };
+  }
+  if (input.key === "Enter" && !input.isInteractiveTarget) return { type: "open" };
+  if (input.key === "Escape") return { type: "clear" };
+  return null;
+}
 
 export function ReviewScreen() {
   const journal = useJournal();
@@ -54,10 +80,7 @@ function useOnline() {
     sync();
     window.addEventListener("online", sync);
     window.addEventListener("offline", sync);
-    return () => {
-      window.removeEventListener("online", sync);
-      window.removeEventListener("offline", sync);
-    };
+    return () => { window.removeEventListener("online", sync); window.removeEventListener("offline", sync); };
   }, []);
   return online;
 }
@@ -69,9 +92,7 @@ function dayChipLabel(date: string) {
 }
 
 function buildDayOptions(list: readonly TradeRecord[]) {
-  return [...new Set(list.map((trade) => sessionDate(trade.entry_time)))]
-    .sort((a, b) => (a < b ? 1 : -1))
-    .slice(0, DAY_CHIP_LIMIT);
+  return [...new Set(list.map((trade) => sessionDate(trade.entry_time)))].sort((a, b) => (a < b ? 1 : -1)).slice(0, DAY_CHIP_LIMIT);
 }
 
 function buildQueueIds(list: readonly TradeRecord[], selectedDay: string | null, accounts: ReviewQueueOptions["accounts"], includeSamples = false) {
@@ -92,12 +113,7 @@ function DaysStrip({ focusDate }: { focusDate: string }) {
           const text = status === "done" ? "done ✓" : status === "draft" ? "draft" : "—";
           return (
             <li key={date}>
-              <Link
-                className={`review-day is-${status}`}
-                href={`/review/day/${date}`}
-                aria-current={date === focusDate ? "date" : undefined}
-                aria-label={`Review ${dayChipLabel(date)}, ${text}`}
-              >
+              <Link className={`review-day is-${status}`} href={`/review/day/${date}`} aria-current={date === focusDate ? "date" : undefined} aria-label={`Review ${dayChipLabel(date)}, ${text}`}>
                 <span className="review-day-date">{dayChipLabel(date)}</span>
                 <span className="review-day-status">{text}</span>
               </Link>
@@ -114,16 +130,10 @@ function DailyReviewCta({ date, tradesCount, plansCount, status }: { date: strin
   const statusLabel = status === "done" ? "Done ✓" : status === "draft" ? "Draft saved" : "Not written yet";
   const actionLabel = status === "done" ? "View ✓" : status === "draft" ? "Continue →" : "Start →";
   return (
-    <Link
-      href={`/review/day/${date}`}
-      className="specular-card card-pad daily-review-cta"
-      aria-label={`Daily Review for ${formatSessionDate(date)}: ${tradesCount} ${tradesCount === 1 ? "trade" : "trades"}, ${plansCount} ${plansCount === 1 ? "plan" : "plans"}, ${statusLabel}`}
-    >
+    <Link href={`/review/day/${date}`} className="specular-card card-pad daily-review-cta" aria-label={`Daily Review for ${formatSessionDate(date)}: ${tradesCount} ${tradesCount === 1 ? "trade" : "trades"}, ${plansCount} ${plansCount === 1 ? "plan" : "plans"}, ${statusLabel}`}>
       <span className="daily-review-cta-copy">
         <b>Daily Review · {formatSessionDate(date)}</b>
-        <span className="muted num">
-          {tradesCount} {tradesCount === 1 ? "trade" : "trades"} · {plansCount} {plansCount === 1 ? "plan" : "plans"} · {statusLabel}
-        </span>
+        <span className="muted num">{tradesCount} {tradesCount === 1 ? "trade" : "trades"} · {plansCount} {plansCount === 1 ? "plan" : "plans"} · {statusLabel}</span>
       </span>
       <span className="btn-secondary daily-review-cta-action" aria-hidden="true">{actionLabel}</span>
     </Link>
@@ -137,7 +147,9 @@ function ReviewHub() {
   const accounts = useAccounts();
   const dailyReviews = useDailyReviewsStore();
   const plansStore = usePlansStore();
+  const router = useRouter();
   const online = useOnline();
+  const queueCardRef = useRef<HTMLElement>(null);
   const { date: todayClock } = useToday();
   const [fallbackToday] = useState(() => sessionDate(Date.now()));
   const todayDate = todayClock || fallbackToday;
@@ -198,14 +210,7 @@ function ReviewHub() {
   const dayChips = dayOptions.length > 0 && (
     <div className="filter-bar" role="group" aria-label="Review by trading day" style={{ margin: "0 0 14px" }}>
       {[null, ...dayOptions].map((option) => (
-        <button
-          key={option ?? "all"}
-          type="button"
-          className="pill"
-          style={{ minHeight: 44, minWidth: 44 }}
-          aria-pressed={day === option}
-          onClick={() => chooseDay(option)}
-        >
+        <button key={option ?? "all"} type="button" className="pill" style={{ minHeight: 44, minWidth: 44 }} aria-pressed={day === option} onClick={() => chooseDay(option)}>
           {option ? dayChipLabel(option) : "All days"}
         </button>
       ))}
@@ -244,19 +249,42 @@ function ReviewHub() {
   const r = trade && rSize ? resultR(trade, rSize) : null;
   const points = trade ? formatPoints(tradePoints(trade), trade.symbol) : "";
 
+  useEffect(() => {
+    if (tab !== "queue" || !trade) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const action = resolveReviewQueueKeyAction({
+        key: event.key,
+        metaKey: event.metaKey,
+        ctrlKey: event.ctrlKey,
+        altKey: event.altKey,
+        targetTagName: target?.tagName ?? null,
+        isContentEditable: Boolean(target?.isContentEditable),
+        isInteractiveTarget: Boolean(target?.closest("a, button, [role='switch'], [role='tab'], summary")),
+        hasOpenDialog: Boolean(document.querySelector('[role="dialog"][aria-modal="true"]')),
+        position,
+        count: ids.length,
+      });
+      if (!action) return;
+      event.preventDefault();
+      if (action.type === "move") {
+        if (action.nextIndex !== position) { setPosition(action.nextIndex); setRevealed(null); }
+        queueCardRef.current?.focus();
+      } else if (action.type === "open") {
+        rememberList({ ids, label: "Review queue", href: "/review" });
+        router.push(`/trades/${trade.id}`);
+      } else if (action.type === "clear") {
+        const active = document.activeElement as HTMLElement | null;
+        if (active && active !== document.body) active.blur();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tab, trade, position, ids, router]);
+
   const headEyebrow = tab === "daily" ? "Daily review" : "Review queue";
-  const headTitle = tab === "daily"
-    ? "Daily hub"
-    : trade
-      ? `${position + 1} of ${ids.length}`
-      : !hasRealTrades && !isPreviewingDemo
-        ? "No real trades yet"
-        : "All caught up";
-  const headSub = tab === "daily"
-    ? (queueSummary || "14-day status, daily recap, and session checkpoints.")
-    : trade
-      ? "Playbook, tags, one line. Then mark it reviewed."
-      : "";
+  const headTitle = tab === "daily" ? "Daily hub" : trade ? `${position + 1} of ${ids.length}` : !hasRealTrades && !isPreviewingDemo ? "No real trades yet" : "All caught up";
+  const headSub = tab === "daily" ? (queueSummary || "14-day status, daily recap, and session checkpoints.") : trade ? "Playbook, tags, one line. Then mark it reviewed." : "";
 
   return (
     <div className="page" style={{ maxWidth: 720 }} data-screen-state="ready">
@@ -278,28 +306,10 @@ function ReviewHub() {
       )}
 
       <div className="seg-tabs" role="tablist" aria-label="Review sections" style={{ marginBottom: 14 }}>
-        <button
-          id="review-tab-queue"
-          type="button"
-          role="tab"
-          className="seg-tab"
-          style={{ minHeight: 44, minWidth: 44 }}
-          aria-selected={tab === "queue"}
-          aria-controls="review-panel-queue"
-          onClick={() => selectTab("queue")}
-        >
+        <button id="review-tab-queue" type="button" role="tab" className="seg-tab" style={{ minHeight: 44, minWidth: 44 }} aria-selected={tab === "queue"} aria-controls="review-panel-queue" onClick={() => selectTab("queue")}>
           Queue ({queueTabCount})
         </button>
-        <button
-          id="review-tab-daily"
-          type="button"
-          role="tab"
-          className="seg-tab"
-          style={{ minHeight: 44, minWidth: 44 }}
-          aria-selected={tab === "daily"}
-          aria-controls="review-panel-daily"
-          onClick={() => selectTab("daily")}
-        >
+        <button id="review-tab-daily" type="button" role="tab" className="seg-tab" style={{ minHeight: 44, minWidth: 44 }} aria-selected={tab === "daily"} aria-controls="review-panel-daily" onClick={() => selectTab("daily")}>
           Daily
         </button>
       </div>
@@ -328,9 +338,7 @@ function ReviewHub() {
                 <p className="muted" aria-label="Review queue status">Nothing in your queue yet.</p>
                 <p>No real trades to review yet — log a trade with + or start a Pretend / Replay session.</p>
                 <div className="actions">
-                  {demoPending.length > 0 && (
-                    <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={startDemoPreview}>Preview demo queue</button>
-                  )}
+                  {demoPending.length > 0 && <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={startDemoPreview}>Preview demo queue</button>}
                   <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={() => selectTab("daily")}>Open Daily hub</button>
                 </div>
               </div>
@@ -341,9 +349,7 @@ function ReviewHub() {
                   <h3 id="review-caught-up-title">{ids.length ? `${done} of ${ids.length} reviewed this pass` : "Review queue caught up"}</h3>
                   <p>{ids.length && done < ids.length ? "Skipped trades stay in the queue for next time." : "Every trade has been reviewed."}</p>
                   <div className="actions">
-                    {isPreviewingDemo && (
-                      <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={stopDemoPreview}>Exit demo preview</button>
-                    )}
+                    {isPreviewingDemo && <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={stopDemoPreview}>Exit demo preview</button>}
                     <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={() => selectTab("daily")}>Open Daily hub</button>
                     <Link className="btn-secondary" style={{ minHeight: 44, minWidth: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }} href="/feed">Open the feed</Link>
                     <Link className="btn-secondary" style={{ minHeight: 44, minWidth: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }} href="/drills">Drills: Take it?</Link>
@@ -355,7 +361,9 @@ function ReviewHub() {
           ) : (
             <>
               {dayChips}
-              <section className="specular-card queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`}>
+              <p className="eyebrow" id="review-keyboard-hint" style={{ marginBottom: 8 }}>J/K move · Enter open · Esc clear</p>
+              <p className="visually-hidden">Keyboard: J or Down moves to the next trade, K or Up to the previous trade, Enter opens the selected trade, and Escape clears focus.</p>
+              <section ref={queueCardRef} tabIndex={-1} className="specular-card queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`} aria-describedby="review-keyboard-hint">
                 <div className="queue-progress" role="progressbar" aria-valuenow={position + 1} aria-valuemin={1} aria-valuemax={ids.length} aria-label={`Review progress, trade ${position + 1} of ${ids.length}`}><i style={{ width: `${(position / ids.length) * 100}%` }} /></div>
                 <div className="queue-head">
                   <span className="row-main">
@@ -432,10 +440,5 @@ function ReviewHub() {
 function SealedMood({ trade }: { trade: TradeRecord }) {
   const vector = useTradeMood(trade);
   if (!vector.values.some((value) => value != null)) return null;
-  return (
-    <div className="blind-mood">
-      <MoodShape vector={vector} size={96} />
-      <span>How it felt: {describeMood(vector)}</span>
-    </div>
-  );
+  return <div className="blind-mood"><MoodShape vector={vector} size={96} /><span>How it felt: {describeMood(vector)}</span></div>;
 }

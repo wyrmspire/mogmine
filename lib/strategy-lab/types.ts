@@ -320,6 +320,8 @@ export interface TodCell {
   avgR: number | null;
 }
 
+export type SameBarPolicy = "conservative-stop";
+
 export interface RunResult {
   recipe: { id: string; version: number };
   data: {
@@ -331,6 +333,10 @@ export interface RunResult {
     rSize: { usd: number; source: string };
     /** Added after the first persisted-run schema; absent only on legacy/in-memory fixtures. */
     research?: ResearchGovernance;
+    /** Deterministic same-bar stop+target fill rule: stop-first (conservative). Absent on legacy runs. */
+    sameBarPolicy?: SameBarPolicy;
+    /** Matches whose exit bar hit both stop and target and were counted conservatively as stop. */
+    ambiguousStopCount?: number;
   };
   candidates: number;
   skips: Record<string, Partial<Record<SkipReason, number>>>;

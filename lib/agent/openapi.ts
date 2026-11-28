@@ -3,6 +3,7 @@
 import { COLLECTION_KEYS, SINGLETON_KEYS } from "./http.ts";
 import type { AgentErrorCode } from "./http.ts";
 import { HOUSE_RULES, HOUSE_RULES_VERSION, formatHouseRulesMarkdown } from "./house-rules.ts";
+import { AGENT_COMPONENT_SCHEMAS } from "./openapi-schemas.ts";
 
 export const AGENT_API_VERSION = "1.0.0";
 
@@ -55,6 +56,7 @@ const TRADE_WRITE_NOTE =
 const ERROR_ENUM = Object.keys(ERROR_CODES);
 const idempotencyParam = { name: "Idempotency-Key", in: "header", required: false, description: "Send on every create: 1–128 visible ASCII characters, new for each record. Reuse it when retrying, and the first response is returned instead of a second record.", schema: { type: "string", maxLength: 128 } };
 const ifMatchParam = { name: "If-Match", in: "header", required: false, description: "Send on every update: the meta.updated_at from your last read. If the stored version differs, the write is refused with 409.", schema: { type: "string" } };
+const reasonHeaderParam = { name: "X-MogMine-Reason", in: "header", required: false, description: "Optional short audit reason explaining why the agent is performing this write.", schema: { type: "string", maxLength: 280 } };
 const typeParam = { name: "type", in: "path", required: true, description: "The collection (journal record type).", schema: { type: "string", enum: [...COLLECTION_KEYS] } };
 const keyParam = { name: "key", in: "path", required: true, description: "The singleton document.", schema: { type: "string", enum: [...SINGLETON_KEYS] } };
 const idParam = { name: "id", in: "path", required: true, description: "The record id, URL-encoded (ids may contain `:`).", schema: { type: "string" } };
@@ -78,18 +80,9 @@ const listParams = [
   { name: "parentId", in: "query", required: false, schema: { type: "string" }, description: "Only children of this parent record." },
   { name: "limit", in: "query", required: false, schema: { type: "integer", minimum: 1, maximum: 500, default: 100 }, description: "Rows to return (1 to 500)." },
   includeParam,
-  {
-    name: "session_date", in: "query", required: false, schema: { type: "string", format: "date" },
-    description: "Trades: the trading day of the entry (18:00 ET rollover). Plans: the plan's session date. YYYY-MM-DD; malformed is 422.",
-  },
-  {
-    name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" },
-    description: "Trades only: entry time at or after this instant. ISO-8601 with a zone (for example 2026-11-23T14:00:00Z); malformed is 422.",
-  },
-  {
-    name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" },
-    description: "Trades only: entry time at or before this instant. ISO-8601 with a zone; malformed is 422.",
-  },
+  { name: "session_date", in: "query", required: false, schema: { type: "string", format: "date" }, description: "Trades: the trading day of the entry (18:00 ET rollover). Plans: the plan's session date. YYYY-MM-DD; malformed is 422." },
+  { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "Trades only: entry time at or after this instant. ISO-8601 with a zone (for example 2026-11-23T14:00:00Z); malformed is 422." },
+  { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "Trades only: entry time at or before this instant. ISO-8601 with a zone; malformed is 422." },
   { name: "account_id", in: "query", required: false, schema: { type: "string" }, description: "Trades only: trades on this account." },
   { name: "playbook_id", in: "query", required: false, schema: { type: "string" }, description: "Trades only: trades filed under this playbook." },
 ];
@@ -97,52 +90,47 @@ const listParams = [
 /** Filters are applied after the read, so `limit` counts matching rows. A filter a collection does not support is 422. */
 const FILTER_NOTE = " Filters: `session_date`, `from`, `to`, `account_id`, `playbook_id` (trades); `session_date` (plans).";
 
-function ok(description: string) {
-  return { description, content: { "application/json": { schema: { $ref: "#/components/schemas/Ok" } } } };
-}
-
-function errorResponses(statuses: number[]): Record<string, unknown> {
+function errorResponses(statuses: number[], schemaRef = "#/components/schemas/Error"): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const status of statuses) {
-    out[String(status)] = {
-      description: STATUS_TEXT[status],
-      content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
-    };
+    out[String(status)] = { description: STATUS_TEXT[status], content: { "application/json": { schema: { $ref: schemaRef } } } };
   }
   return out;
 }
 
-const jsonBody = (description: string) => ({
-  required: true,
-  description,
-  content: { "application/json": { schema: { type: "object", additionalProperties: true } } },
-});
+const refSchema = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const schemaBody = (description: string, schema: Record<string, unknown>) => ({ required: true, description, content: { "application/json": { schema } } });
 
 interface OpInput {
   operationId: string;
   summary: string;
   scope: "read" | "write";
   description?: string;
-  success: { status: 200 | 201; description: string };
+  success: { status: 200 | 201; description: string; schemaRef?: string };
   errors: number[];
+  errorSchemaRef?: string;
   parameters?: unknown[];
   requestBody?: unknown;
+  security?: unknown[];
 }
 
 function operation(input: OpInput): Record<string, unknown> {
-  const op: Record<string, unknown> = {
+  return {
     operationId: input.operationId,
     summary: input.summary,
     ...(input.description ? { description: input.description } : {}),
     "x-mogmine-scope": input.scope,
+    ...(input.security ? { security: input.security } : {}),
     responses: {
-      [String(input.success.status)]: ok(input.success.description),
-      ...errorResponses(input.errors),
+      [String(input.success.status)]: {
+        description: input.success.description,
+        content: { "application/json": { schema: { $ref: input.success.schemaRef ?? "#/components/schemas/Ok" } } },
+      },
+      ...errorResponses(input.errors, input.errorSchemaRef),
     },
+    ...(input.parameters ? { parameters: input.parameters } : {}),
+    ...(input.requestBody ? { requestBody: input.requestBody } : {}),
   };
-  if (input.parameters) op.parameters = input.parameters;
-  if (input.requestBody) op.requestBody = input.requestBody;
-  return op;
 }
 
 export function buildOpenApiSpec(origin: string): Record<string, unknown> {
@@ -170,6 +158,11 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           scheme: "bearer",
           description: "Agent key mmk_… from MogMine → Agent keys",
         },
+        tradingViewWebhookAuth: {
+          type: "http",
+          scheme: "bearer",
+          description: "TradingView webhook secret (TRADINGVIEW_WEBHOOK_SECRET) sent as Bearer token or ?secret= query parameter.",
+        },
       },
       schemas: {
         Ok: {
@@ -193,53 +186,7 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             },
           },
         },
-        Account: {
-          type: "object",
-          description: "Trading account shape for /records/accounts. Use mode \"replay\" for pretend / bar-replay sessions so replay trades stay isolated from real running stats and Drawdown Defender.",
-          required: ["id", "name", "starting_balance_cents"],
-          properties: {
-            id: { type: "string" },
-            name: { type: "string", example: "Pretend Replay" },
-            mode: {
-              type: "string",
-              enum: ["eval", "live", "sim", "replay"],
-              default: "eval",
-              description: "Account mode. Defaults to \"eval\" when omitted; \"replay\" isolates pretend/bar-replay sessions.",
-            },
-            starting_balance_cents: { type: "integer", description: "Whole cents.", example: 5000000 },
-            r_size_cents: { type: "integer", nullable: true, description: "Fixed 1R dollar unit in whole cents (standard $300 = 30000).", example: 30000 },
-            archived: { type: "boolean", default: false },
-            created_at: { type: "string", format: "date-time" },
-            rules: {
-              type: "object",
-              properties: {
-                max_loss_cents: { type: "integer", nullable: true },
-                drawdown: { type: "string", enum: ["static", "trailing", "trailing_eod"], default: "trailing" },
-                daily_loss_cents: { type: "integer", nullable: true },
-                profit_target_cents: { type: "integer", nullable: true },
-              },
-            },
-          },
-        },
-        TradeRecord: {
-          type: "object",
-          description:
-            "Journal trade shape for /records/trades and /checks/trade. Commentary-only note fields (HR-1): never restate prices, " +
-            "stop distance, contract count, dollar risk, R, or exit_reason. Standard R unit is $300 (r_size_cents = 30000); " +
-            "whole-micro ceiling rounding up by less than 1 micro over target is expected (HR-6).",
-          properties: {
-            note: { type: "string", description: "Short 1-line Pit Stop takeaway shown on cards/feed (optional; never duplicate pre_trade_thesis).", example: "Clean ONL reclaim, slightly early entry." },
-            pre_trade_thesis: { type: "string", description: "Pre-entry reasoning — why this setup was worth taking before entry.", example: "VWAP reclaim after ONL sweep held higher low against 15m demand." },
-            management_notes: { type: "string", description: "Decisions made during the trade (holds, trails, scratches, hesitation).", example: "Held through mid-bar chop; trailed under higher swing low once momentum expanded." },
-            post_exit_notes: { type: "string", description: "Post-exit reflection/lesson — what to repeat or change next time (never restate exit_reason, prices, contracts, or R).", example: "Wait for 1m close above the reclaim level next time instead of anticipating." },
-            stop_moves: {
-              type: "array",
-              description: "Timed stop updates [{ price, time }] (UTC ISO-8601 inside the hold). Leave empty with initial_stop_price != stop_loss_price when the exact move minute is unknown (treated as \"untimed\"); never fabricate an exit-time move (HR-4).",
-              items: { type: "object", required: ["price", "time"], properties: { price: { type: "number" }, time: { type: "string", format: "date-time" } } },
-            },
-            stated_risk_r: { type: "number", nullable: true, description: "Trader's stated target risk in R (e.g. 0.25) against the account's r_size_cents (standard $300 = 30000 cents). Whole-micro ceiling rounding is expected (HR-6, HR-7).", example: 0.25 },
-          },
-        },
+        ...AGENT_COMPONENT_SCHEMAS,
       },
     },
     security: [{ bearerAuth: [] }],
@@ -269,8 +216,17 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         post: operation({
           operationId: "createRecord", summary: "Create a record", scope: "write", description: writeRuleReminder(origin) + TRADE_WRITE_NOTE,
           success: { status: 201, description: "The stored record. Trades add `warnings` (possibly empty)." }, errors: [...ERROR_STATUSES_WRITE, 404, 409],
-          requestBody: jsonBody("The full record, with a client-generated `id`. Derived fields are refused."),
-          parameters: [idempotencyParam],
+          requestBody: schemaBody("The full record, with a client-generated `id`. Derived fields are refused.", {
+            oneOf: [
+              refSchema("CreateTradeInput"),
+              refSchema("AccountInput"),
+              refSchema("DailyReviewInput"),
+              refSchema("PlanInput"),
+              refSchema("PlaybookInput"),
+              refSchema("CollectionRecordInput"),
+            ],
+          }),
+          parameters: [idempotencyParam, reasonHeaderParam],
         }),
       },
       "/records/{type}/{id}": {
@@ -284,12 +240,15 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         patch: operation({
           operationId: "updateRecord", summary: "Change some fields of a record", scope: "write", description: writeRuleReminder(origin) + TRADE_WRITE_NOTE,
           success: { status: 200, description: "The stored record. Trades add `warnings` (possibly empty)." }, errors: [...ERROR_STATUSES_WRITE, 404, 409],
-          requestBody: jsonBody("The fields to change. Other fields keep their values."),
-          parameters: [ifMatchParam],
+          requestBody: schemaBody("The fields to change. Other fields keep their values.", {
+            oneOf: [refSchema("PatchTradeInput"), refSchema("CollectionPatchInput")],
+          }),
+          parameters: [ifMatchParam, reasonHeaderParam],
         }),
         delete: operation({
           operationId: "deleteRecord", summary: "Delete one record", scope: "write",
           success: { status: 200, description: "`null` once the record is removed." }, errors: [...ERROR_STATUSES_WRITE, 404],
+          parameters: [reasonHeaderParam],
         }),
       },
       "/vocabulary": {
@@ -337,7 +296,7 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         post: operation({
           operationId: "postStrategyLabContext", summary: "Context Card for one MES mark, every value computed by the server (read scope)", scope: "read",
           description: "Body: { symbol: \"MES\", time (ISO-8601 with zone, floored to the minute, not in the future), price (multiple of 0.25), side: long|short, account_id? }. R is the account's fixed R size. Facts after the mark are in after-mark rows only.",
-          requestBody: jsonBody("{ symbol, time, price, side, account_id? }"),
+          requestBody: schemaBody("{ symbol, time, price, side, account_id? }", refSchema("StrategyLabContextInput")),
           success: { status: 200, description: "state, card (header, basis, groups of rows, missing) and provenance." },
           errors: [...ERROR_STATUSES_READ, 422],
         }),
@@ -382,15 +341,49 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             "refusal is the message a save would be refused with, or null. derived gives risk_cents, risk_r, result_r, r_size_cents (standard $300 = 30000 cents; " +
             "whole-micro ceiling rounding up by <1 micro is expected, HR-6), r_size_source and stated_risk_r. The window is the trade's 1m bars from 10 minutes before the entry to 10 minutes after the exit (or the entry, when open).",
           scope: "read",
-          requestBody: jsonBody("A draft trade (the create shape), or { \"id\": \"…\" } for a stored trade."),
+          requestBody: schemaBody("A draft trade (the create shape), or { \"id\": \"…\" } for a stored trade.", refSchema("TradeCheckInput")),
           success: { status: 200, description: "fills, stop_moves, findings, warnings, refusal, derived and window." },
           errors: [...ERROR_STATUSES_READ, 404, 422],
+        }),
+      },
+      "/review-queue": {
+        get: operation({
+          operationId: "getReviewQueue", summary: "Read the canonical real-trade review queue", scope: "read",
+          parameters: [{ name: "includeReplay", in: "query", schema: { type: "boolean" } }, { name: "includeSamples", in: "query", schema: { type: "boolean" } }],
+          success: { status: 200, description: "Ordered review queue items matching the app badge and Review screen." }, errors: ERROR_STATUSES_READ,
+        }),
+      },
+      "/session": {
+        get: operation({
+          operationId: "getSession", summary: "Read one session package (plans, real trades, summary, moods, calls, daily review)", scope: "read",
+          parameters: [{ name: "date", in: "query", schema: { type: "string", format: "date" } }, { name: "account_id", in: "query", schema: { type: "string" } }],
+          success: { status: 200, description: "Canonical session read model matching lib/session-summary.ts." }, errors: ERROR_STATUSES_READ,
+        }),
+      },
+      "/market/top-up": {
+        post: operation({
+          operationId: "topUpMarketArchive", summary: "Fetch missing 1m MES candles into the market archive for a bounded date window",
+          description: "Bounded date-range request only (from/to or days); never accepts prices, OHLCV bars, or candle arrays. Requires write scope. Capped at 20 requests per minute.",
+          scope: "write", parameters: [reasonHeaderParam],
+          requestBody: schemaBody("Bounded date range or trailing days for MES 1m archive fill. Never send prices or bar arrays.", refSchema("MarketTopUpInput")),
+          success: { status: 200, description: "Top-up summary and coverage within the requested date window." }, errors: ERROR_STATUSES_WRITE,
+        }),
+      },
+      "/market/tradingview": {
+        post: operation({
+          operationId: "ingestTradingViewBar", summary: "Ingest one confirmed 1m MES or MNQ bar close from a TradingView alert webhook",
+          description: "Forward-only webhook for confirmed 1m bar closes. Authenticated with the TradingView webhook secret (Authorization: Bearer <secret> or ?secret=<secret>, never both), not an mmk_ agent key. Max body 4 KB.",
+          scope: "write", security: [{ tradingViewWebhookAuth: [] }],
+          requestBody: schemaBody("Confirmed 1m bar-close alert payload from TradingView.", refSchema("TradingViewBarInput")),
+          success: { status: 200, description: "Confirmed 1m bar accepted into the market archive.", schemaRef: "#/components/schemas/TradingViewAck" },
+          errors: [400, 401, 413, 500, 503], errorSchemaRef: "#/components/schemas/TradingViewError",
         }),
       },
       "/records/{type}/{id}/archive": {
         parameters: [typeParam, idParam],
         post: operation({
           operationId: "archiveRecord", summary: "Archive a record (accounts and playbooks only)", scope: "write",
+          parameters: [reasonHeaderParam],
           success: { status: 200, description: "The archived record." }, errors: [...ERROR_STATUSES_WRITE, 404],
         }),
       },
@@ -403,8 +396,14 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         put: operation({
           operationId: "putSingleton", summary: "Replace a singleton document", scope: "write",
           success: { status: 200, description: "The stored document." }, errors: [...ERROR_STATUSES_WRITE, 404, 409],
-          parameters: [ifMatchParam],
-          requestBody: jsonBody("The whole document. It replaces the saved one."),
+          parameters: [ifMatchParam, reasonHeaderParam],
+          requestBody: schemaBody("The whole document. It replaces the saved one.", {
+            oneOf: [
+              refSchema("SingletonPrefsInput"),
+              refSchema("SingletonTagRegistryInput"),
+              refSchema("SingletonMoodRegistryInput"),
+            ],
+          }),
         }),
       },
     },

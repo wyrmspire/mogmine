@@ -13,7 +13,7 @@ import { retryDailyReviews, updateDailyReview, upsertDailyReview, useDailyReview
 import { markLinkedTradesReviewed } from "@/lib/day-review-screen";
 import { buildDaySheetModel, daySheetFileName, encodeDaySheet } from "@/lib/day-sheet";
 import type { DaySheetSnapshots } from "@/lib/day-sheet";
-import { formatUsdAmount } from "@/lib/format";
+import { formatRateWithCount, formatUsdAmount } from "@/lib/format";
 import { isValidRSizeCents } from "@/lib/r-size";
 import { sessionDate } from "@/lib/session";
 import { parseSessionDateParam, stepRegularSessionDate } from "@/lib/selectors";
@@ -265,7 +265,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
       <DayReviewSaveStatus online={online} saveState={saveState} retryMessage={saveRetryMessage} onRetry={() => { void retrySave(); }} />
 
       <p className="day-review-summary num">
-        {totals.tradeCount} {totals.tradeCount === 1 ? "trade" : "trades"} · {totals.formattedNetR} net · rules {totals.rulesFollowed}/{totals.rulesTotal} · From your journal · gross
+        {totals.tradeCount} {totals.tradeCount === 1 ? "trade" : "trades"} · {totals.formattedNetR} net · rules {formatRateWithCount(totals.rulesFollowed, totals.rulesTotal)}{totals.closedTradeCount > 0 ? ` · win ${formatRateWithCount(totals.winCount, totals.closedTradeCount)}` : ""} · From your journal · gross
         {rBasisText ? ` · ${rBasisText}` : ""}
         {!prefs.shield && totals.formattedNetMoney ? ` · ${totals.formattedNetMoney}` : ""}
       </p>

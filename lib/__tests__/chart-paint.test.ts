@@ -22,7 +22,7 @@ const CLASSIC_TOKENS: Record<string, string> = {
   "--chart-grid-h": "rgba(255,255,255,0.045)",
   "--chart-grid-v": "rgba(255,255,255,0.025)",
   "--chart-border": "rgba(255,255,255,0.08)",
-  "--chart-axis-text": "#8b93a7",
+  "--chart-axis-text": "#aeb3c0",
   "--chart-crosshair": "rgba(163,171,189,0.55)",
   "--chart-crosshair-label": "#232838",
   "--candle-up": "#22b88f",
@@ -35,7 +35,7 @@ const CLASSIC_TOKENS: Record<string, string> = {
   "--chip-warn-bg": "#8a5a12",
   "--chip-ghost-bg": "rgba(18,22,33,0.92)",
   "--chart-entry-line": "#c9ced8",
-  "--chart-label-muted": "#a3abbd",
+  "--chart-label-muted": "#c1c5d0",
   "--indicator-vwap": "#e879c6",
 };
 const BLUE_ORANGE_TOKENS: Record<string, string> = {
@@ -59,7 +59,7 @@ test("CHART_TOKENS defaults match 08-visual-quality for both palettes", () => {
   assert.equal(t.surface.gridH, "rgba(255,255,255,0.045)");
   assert.equal(t.surface.gridV, "rgba(255,255,255,0.025)");
   assert.equal(t.surface.border, "rgba(255,255,255,0.08)");
-  assert.equal(t.surface.axisText, "#8B93A7");
+  assert.equal(t.surface.axisText, "#AEB3C0");
   assert.equal(t.surface.crosshair, "rgba(163,171,189,0.55)");
   assert.equal(t.surface.crosshairLabel, "#232838");
   assert.deepEqual(t.candle, { up: "#22B88F", down: "#EC5664" });
@@ -72,7 +72,7 @@ test("CHART_TOKENS defaults match 08-visual-quality for both palettes", () => {
   assert.equal(t.zone.archivedMaxAlpha, 0.08);
   assert.equal(t.zone.edgeActual, 0.9);
   assert.equal(t.zone.edgePlan, 0.55);
-  assert.deepEqual(t.line, { entry: "#C9CED8", labelMuted: "#A3ABBD", vwap: "#E879C6", vwapWidth: 1.5, bracketAlpha: 0.7 });
+  assert.deepEqual(t.line, { entry: "#C9CED8", labelMuted: "#C1C5D0", vwap: "#E879C6", vwapWidth: 1.5, bracketAlpha: 0.7 });
   assert.deepEqual(t.chip, {
     reward: "#0F7A5F", risk: "#B8323F", neutral: "#2A3142", warn: "#8A5A12", ghost: "rgba(18,22,33,0.92)",
     text: "#FFFFFF", neutralText: "#E9ECF2", ghostText: "#C9CED8", height: 16, padX: 6, radius: 3,

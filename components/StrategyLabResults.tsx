@@ -8,7 +8,7 @@ import type { BarSeries, RunResult, SkillOutputRef } from "@/lib/strategy-lab/ty
 import { rSizeBasis } from "@/lib/strategy-lab/context-card";
 import {
   comparisonNote, dataLines, defaultSliceLabel, edgeRows, HYPOTHETICAL_LABEL, HYPOTHETICAL_NOTE,
-  headerLine, slippageAssumptionText, statLines, type EdgeRow,
+  headerLine, sameBarPolicyText, slippageAssumptionText, statLines, type EdgeRow,
   researchGovernanceLines,
 } from "@/lib/strategy-lab/results-view";
 import { StrategyLabSplits, StrategyLabTimeOfDay } from "@/components/StrategyLabSplits";
@@ -90,6 +90,7 @@ export function StrategyLabResults({
           <p className="sl-hint" role="note">{HYPOTHETICAL_NOTE}</p>
           <p className="sl-basis">{basis}</p>
           <p className="sl-basis">{slippageAssumptionText(slippageTicks)}</p>
+          <p className="sl-basis">{sameBarPolicyText(result)}</p>
           {researchGovernanceLines(result.data).map((line) => <p key={line} className="sl-basis">{line}</p>)}
         </header>
         <p className="sl-basis" style={{ color: "var(--text-primary)", fontWeight: 700 }}>{headline}</p>

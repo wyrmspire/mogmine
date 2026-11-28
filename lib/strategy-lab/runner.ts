@@ -331,6 +331,8 @@ export function runRecipe(input: Recipe, series: BarSeries, context: RunContext)
     }).rows
     : [];
 
+  const ambiguousStopCount = matches.filter((m) => m.outcome.exitReason === "ambiguous-stop").length;
+
   return {
     recipe: { id: recipe.id, version: recipe.version },
     data: {
@@ -340,6 +342,8 @@ export function runRecipe(input: Recipe, series: BarSeries, context: RunContext)
       barsMissing: usedSessions.reduce((sum, s) => sum + Math.max(0, s.expectedBars - s.presentBars), 0),
       volumeMissing: usedSessions.reduce((sum, s) => sum + s.volumeMissing, 0),
       rSize: { usd: rSize, source: context.rSizeSource ?? "default" },
+      sameBarPolicy: "conservative-stop",
+      ambiguousStopCount,
       research: {
         mode: researchMode,
         conditionsSearched: conditionSearches(recipe.trigger),

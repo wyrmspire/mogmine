@@ -4,6 +4,17 @@ This document captures the architectural decisions behind **MogMine**, compares 
 
 ---
 
+## 0. Current Implementation State (2026-11-28)
+
+The stack selection below stands, with four operational updates reflecting what is live on `main`:
+
+1. **TopstepX Cloud Run listener is parked (`D-009`).** There is no broker account yet, so the Google Cloud Run SignalR listener is not built. Trades enter via manual price-first entry, fixtures, or the Agent API (`/api/v1`), and the broker remains strictly read-only when later enabled (`B-01`).
+2. **Live Supabase `mogmine_*` tables (`docs/26`, `D-012`).** MogMine shares Supabase project `showmob-dev` (`vsasmtsifuylhfrrsrso`) using `mogmine_`-prefixed tables (`mogmine_trades`, `mogmine_accounts`, `mogmine_balance_checks`, `mogmine_playbooks`, `mogmine_plans`, `mogmine_daily_reviews`, `mogmine_challenges`, `mogmine_drills`, `mogmine_calls`, `mogmine_mood_records`, `mogmine_mood_candidates`, `mogmine_mood_registries`, `mogmine_tag_registries`, `mogmine_user_prefs`, `mogmine_prompt_dismissals`, `mogmine_strategy_recipes`, `mogmine_strategy_runs`, `mogmine_allowed_users`). Every table enforces RLS (`user_id = auth.uid() AND mogmine_is_allowed()`), paired with `/login` magic-link auth and device-first `localStorage`/IndexedDB sync (`NEXT_PUBLIC_PERSISTENCE_ADAPTER=supabase`, `expectedUpdatedAt` concurrency).
+3. **Databento + Yahoo + TradingView candle archive (`#70`, `RM-A1`/`RM-A2`/`RM-A11`).** Shared `mogmine_market_candles` (with `mogmine_market_coverage`, `mogmine_market_archive_jobs`, `mogmine_market_rolls`) holds historical 1m Databento `MES=F` bars (`2026-08-25`–`2026-11-24`), daily server-side Yahoo Finance top-ups (`GET /api/cron/archive-topup`, `lib/market-data/top-up.ts`) plus bounded agent repair (`POST /api/v1/market/top-up`), and forward-only confirmed 1m TradingView webhook ingestion (`POST /api/v1/market/tradingview`). Databento bars have immutable DB-enforced precedence over Yahoo.
+4. **Agent API `/api/v1` with hashed bearer keys (`#185a`/`#185b`, `RM-A7`).** Routes under `app/api/v1/` (`me`, `guide`, `openapi.json`, `vocabulary`, `review-queue`, `records/[type]`, `singletons/[key]`, `market/top-up`, `market/tradingview`, `strategy-lab/*`, plus `/.well-known/mogmine.json`) authenticate `Authorization: Bearer mmk_…` keys via SHA-256 hashes in `mogmine_agent_tokens` (managed at `/settings/agent`), log to `mogmine_agent_audit`, enforce `Idempotency-Key` / `If-Match`, and quarantine user-authored prose (`OWASP LLM01`).
+
+---
+
 ## 1. Stack Brainstorming & Final Selection
 
 ### A. Frontend & Web Hosting Brainstorm
@@ -179,4 +190,4 @@ export interface ReviewContextPlugin {
 
 ## 5. Proposed external-assistant boundary
 
-The website and a future custom GPT should use the same application operations and validation. Assistants request bounded context and create draft plans/annotations with domain references; the app owns rendering, styling and navigation. Ownership checks, revocable client permissions, idempotency, revisions and activity records are required before external writes. See [11 §5](11-product-workflows-and-api-context.md#5-assistant-api-without-assistant-controlled-layout), proposal `OD-19`. This does not introduce endpoint paths, credentials or a broker trading capability.
+The website and external assistants use the same application validation and command layer (`lib/commands/journal-commands.ts`). Assistants request bounded context and create draft plans/annotations with domain references through `/api/v1` (live with SHA-256 hashed bearer tokens in `mogmine_agent_tokens`, `Idempotency-Key`, `If-Match`, and `mogmine_agent_audit` — see §0 and [26 §6](26-persistence-contract-and-db-readiness.md#6-for-the-next-issues)); the app owns rendering, styling, and navigation. See [11 §5](11-product-workflows-and-api-context.md#5-assistant-api-without-assistant-controlled-layout), proposal `OD-19`. This never introduces a broker trading capability (`B-01`).

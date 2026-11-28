@@ -24,6 +24,7 @@ import { hydratePlans } from "@/lib/plans-store";
 import { hydrateDrills } from "@/lib/drills-store";
 import { hydrateCalls } from "@/lib/calls-store";
 import { hydrateDailyReviews } from "@/lib/daily-review-store";
+import { hydrateStoragePersist } from "@/lib/storage-persist";
 import { dismissToast, useToast } from "@/lib/toast";
 import { useBarStoreAutoTopUp } from "@/lib/strategy-lab/use-lab-persistence";
 import { openAddTrade, useOnline, useUi } from "@/lib/ui";
@@ -54,7 +55,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const save = useHeaderSaveLabel(journal.saveState);
   useBarStoreAutoTopUp(journal.trades, journal.hydrated, online);
 
-  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); }, []);
+  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); void hydrateStoragePersist(); }, []);
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   const waiting = journal.hydrated

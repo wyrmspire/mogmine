@@ -1,11 +1,12 @@
 // Playbook Lab model (docs/design-2026-11-24/01 §6). Pure: no React, no DOM, no candles (B-42).
 // Every count is taken over the same eligible trades a Feed link returns, so each `n` equals
 // `applyFilters(eligible, parseFilters(feedHref))`. Open trades count in `n` only (OD-38).
+import type { TradingAccount } from "./accounts.ts";
 import { NO_SETUP_ID } from "./playbooks.ts";
 import type { Playbook } from "./playbooks.ts";
 import { PLAYBOOK_CARD_MIN_TRADES } from "./playbook-card.ts";
 import { resolveRSize, resultR } from "./r-size.ts";
-import { HAS_PLAYBOOK_FILTER, NO_PLAYBOOK_FILTER, NO_SETUP_TAG_FILTER, filtersToQuery } from "./selectors.ts";
+import { HAS_PLAYBOOK_FILTER, NO_PLAYBOOK_FILTER, NO_SETUP_TAG_FILTER, filterByAccountScope, filtersToQuery } from "./selectors.ts";
 import type { FeedFilters } from "./selectors.ts";
 import { adherence, isExitReason, isOpen, isScratch, tradePnl } from "./trades.ts";
 import type { TradeExitReason, TradeRecord } from "./trades.ts";
@@ -273,10 +274,17 @@ export function labView(
   playbooks: readonly Playbook[],
   tags: TagInput,
   trades: readonly TradeRecord[],
-  opts: { includeSamples: boolean; now: number; rOf?: (trade: TradeRecord) => number | null },
+  opts: {
+    includeSamples: boolean;
+    now: number;
+    rOf?: (trade: TradeRecord) => number | null;
+    accounts?: readonly TradingAccount[];
+    includeReplay?: boolean;
+  },
 ): LabView {
   const rOf = opts.rOf ?? defaultResultR;
-  const eligible = opts.includeSamples ? trades : trades.filter((trade) => !trade.is_sample);
+  const scoped = opts.accounts && !opts.includeReplay ? filterByAccountScope(trades, opts.accounts, "real") : trades;
+  const eligible = opts.includeSamples ? scoped : scoped.filter((trade) => !trade.is_sample);
   const setupSet = new Set(tags.setup);
   const knownSet = new Set([...tags.setup, ...tags.execution]);
   const names = new Map(playbooks.map((playbook) => [playbook.id, playbook.name]));

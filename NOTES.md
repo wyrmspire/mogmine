@@ -11,7 +11,8 @@ The volatile file. `AGENTS.md` says what never changes. This says where things s
 
 ## Integration state (2026-11-28)
 
-- The integrated candle-truth and recovery wave passes typecheck, lint, 1,902/1,902 executed tests, file-length reporting, build, and desktop plus 390×844 browser smoke. Verified seams include partial Yahoo persistence, TradingView receiver authorization and retry keys, Strategy Lab archive reads, recovery export and quota safeguards, separate fill and session evidence, inside-bar excursions, and focused replay isolation. Migrations and external setup remain pending. See the [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md).
+- **Wave `MM-W7` on `main` passes full gate:** `typecheck` (0 errors), `lint` (0 errors, 9 pre-existing warnings), `1,953/1,953` executed tests (`1,954` total, 1 skipped), `check:file-length` (zero new files >450), and `next build` (38 routes). Delivered: operation-specific OpenAPI 3.1 schemas + 20 v1 endpoints (`RM-A9`, `RM-A11`, `RM-C4` `/api/v1/session`, `/api/v1/review-queue`), browser storage persistence & iOS 7-day warning (`RM-A12`), merge-blocking APCA/WCAG `contrast.test.ts` + token lifts (`RM-B1`) & `canvas-primitives-audit.test.ts` (`RM-B6`), `formatRateWithCount` sweep (`RM-B5`) + `ReviewScreen` keyboard nav (`RM-F3`), `Account Guardrails` vs `Skill Challenges` + planned no-trade Clean Run (`RM-H1`/`H2`), PlaybookLab replay isolation, full `RM-E5`/`RM-G4` consumer matrices, Strategy Lab `ambiguous-stop` policy (`RM-J5`), and doc parity (`docs/01`, `06`, `20`). Pending: push `main`, apply 3 Supabase migrations, set `TRADINGVIEW_WEBHOOK_SECRET`, enable TV alert. See [Wave MM-W7 handoff](notes/handoffs/2026-11-28-wave7-integration.md).
+- Prior 2026-11-28 candle-truth & recovery wave (`3b27d9a`) is merged on `main` (see [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md)).
 
 ## Current state (2026-11-26)
 

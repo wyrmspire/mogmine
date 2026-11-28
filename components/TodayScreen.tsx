@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { KeyboardEvent, Suspense, useRef, useState } from "react";
 import { AccountCards } from "./AccountCard";
+import { AccountGuardrailsCard } from "./AccountGuardrailsCard";
 import { AccountSheet } from "./AccountSheet";
 import { ChallengeCard } from "./ChallengeCard";
 import { DayHeader } from "./DayHeader";
@@ -377,6 +378,7 @@ function TodayView() {
           ) : (
             <div role="tabpanel" id="today-panel-progress" aria-labelledby="today-tab-progress">
               <RunningStatsCard shield={prefs.shield} trades={journal.trades} now={now} />
+              <AccountGuardrailsCard shield={prefs.shield} sessionDate={viewedDate} accountId={activeAccount?.id ?? null} />
               <ChallengeCard shield={prefs.shield} />
               <div style={{ marginTop: 14 }}>
                 <AccountCards shield={prefs.shield} />

@@ -81,6 +81,23 @@ export function formatPercent(ratio: number | null) {
   return ratio == null || !Number.isFinite(ratio) ? "—" : `${Math.round(ratio * 100)}%`;
 }
 
+/** `4/5 · early` below `minN` (default 10), `8/10 (80%)` at or above, or `empty` (`—`) when `den <= 0`. */
+export function formatRateWithCount(
+  num: number,
+  den: number,
+  opts?: { minN?: number; empty?: string },
+): string {
+  const minN = opts?.minN ?? 10;
+  const empty = opts?.empty ?? "—";
+  if (!Number.isFinite(num) || !Number.isFinite(den) || den <= 0) return empty;
+  const safeDen = Math.round(den);
+  if (safeDen <= 0) return empty;
+  const safeNum = Math.max(0, Math.min(safeDen, Math.round(num)));
+  if (safeDen < minN) return `${safeNum}/${safeDen} · early`;
+  const pct = Math.round((safeNum / safeDen) * 100);
+  return `${safeNum}/${safeDen} (${pct}%)`;
+}
+
 /** An account balance from integer cents: `$50,150.00`, `−$120.00`. No plus sign: a balance is not a result. */
 export function formatBalance(cents: number | null) {
   if (cents == null || !Number.isFinite(cents)) return "—";
