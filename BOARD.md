@@ -6,22 +6,20 @@
 
 ---
 
-## 0. Handoff Context for GPT / Planner (2026-11-27)
+## 0. Handoff Context for Planner (2026-11-28)
 
-**2026-11-28 integration update (`b6343c8` baseline).** The integrated candle-truth and recovery wave passes the serialized authoritative gate and desktop/mobile browser smoke. Verified behavior includes partial Yahoo persistence, authenticated idempotent TradingView ingestion with source precedence, canonical Strategy Lab archive reads, quarantine recovery with fail-closed writes, separated evidence validation, inside-bar MFE/MAE semantics, and focused cross-surface/replay regressions. Database migrations, deployment, secrets, and the TradingView alert remain external steps. Lane 2 still needs its OpenAPI entry before `RM-A11` is complete, and Lane 7 still needs the full consumer matrix. See the [integration handoff](notes/handoffs/2026-11-28-integrated-wave.md).
+**2026-11-28 `main` convergence (`3b27d9a`).** `docs/codebase-audit-roadmap` (`1cb660d`, `d473e43`, and the verified 2026-11-28 candle-truth & recovery wave `3b27d9a`) is now fast-forward merged onto `main`. Stale Linux worktrees, `stash@{0}`, and superseded `fix/excursions-seed` have been cleaned up.
 
-1. **Git baseline before launching Wave 6 (`MM-W6`):**
-   - `origin/main` is at **`4b9b75e`** (includes Wave 4 `3bccf06`, Wave 5 `3747928`, UX Charter/Audit `b88400b`, Databento archive `e164930` PR #282, and daily Vercel Cron archive top-up `4b9b75e` PR #296).
-   - Branch `docs/codebase-audit-roadmap` (open PR #297) holds the elaborated [ROADMAP.md](ROADMAP.md), [MogMine Comprehensive Codebase Audit.md](<MogMine Comprehensive Codebase Audit.md>), [MogMine UX_UI Design Principles.md](<MogMine UX_UI Design Principles.md>), and **this `BOARD.md`**.
-   - **Step 0 before cutting worktrees:** Commit `ROADMAP.md` + `BOARD.md` onto `docs/codebase-audit-roadmap` (note: leave unstaged local tweaks to `printcode.sh` / `gitrdif.sh` alone or stash/commit only if owner wants), rebase/merge PR #297 onto `origin/main` (`4b9b75e`), and cut all Wave 6 worktrees from that merged `main` commit so every lane has `lib/market-data/top-up.ts` from PR #296.
-2. **Live Supabase (`showmob-dev`, ref `vsasmtsifuylhfrrsrso`) verified state:**
-   - All 25 `mogmine_*` tables exist with `rls_enabled: true`.
-   - `mogmine_market_candles` has **92,569 `MES=F` 1m bars** (Aug 25 – Nov 26 2026), `mogmine_market_coverage` has 68 rows, `mogmine_market_archive_jobs` has 5 rows, `mogmine_market_rolls` has 3 rows, and `mogmine_daily_reviews` is live.
-   - `public.mogmine_bars_1m` has **0 rows** — `lib/strategy-lab/bars-cache.ts` still queries it instead of `mogmine_market_candles`. `RM-A14` (Wave 6 Lane 2) fixes that and drops `mogmine_bars_1m`.
-   - **Vercel Production cron is configured:** `CRON_SECRET` was added on 2026-11-27 and `SUPABASE_SERVICE_ROLE_KEY` is present. `GET /api/cron/archive-topup` (`23:00 UTC` daily) is live; no further owner setup is required.
+1. **What landed on `main` through `3b27d9a`:**
+   - **Data truth, archive & recovery:** `/api/market-data/status` + `<ArchiveStatusCard />` (`RM-A4`), `POST /api/v1/market/top-up` (`RM-A11` route; OpenAPI pending), `POST /api/v1/market/tradingview` (§7.6 forward-only gap filler), Strategy Lab canonical reads from `mogmine_market_candles` + drop migration (`RM-A14`), partial Yahoo persistence, journal quarantine/recovery safeguards, separated fill vs. session evidence, inside-bar MFE/MAE excursions, and focused cross-surface/replay suites.
+   - **Agent write safety & trust:** `Idempotency-Key`, `If-Match`, `X-Request-Id`, audit columns (`RM-A7`), Shield API isolation (`RM-A8`), `untrusted-text.ts` + HR-13 (`RM-K5`), `"by agent"` provenance (`RM-K1`), and `GET /api/v1/review-queue` (`RM-D5`/`RM-K2`).
+   - **Today cockpit, charts & learning integrity:** `NextActionsCard` (`RM-C1`), `SessionSummaryCard` (`RM-C2`/`C5`), `CurrentFocusCard` (`RM-C3`), pre-session plans in `DayReviewScreen` (`RM-D2`), contrast token ramp (`RM-B1` tokens), filled grayscale candle cues + 1px zoom (`RM-B2`/`RM-E2`), Feed `J`/`K` keyboard nav (`RM-F3` partial), Playbook version history (`RM-I1`), Strategy Lab slippage/governance metadata (`RM-B4`/`RM-J2`/`J3`/`J6`/`J7` base), and `docs/27`–`29`.
+2. **External rollout still pending (owner / ops):**
+   - Apply `20261127010500_mogmine_agent_write_safety.sql`, `20261128141045_add_tradingview_market_source.sql`, and `20261128141048_retire_legacy_bars_table.sql` on `showmob-dev`.
+   - Set `TRADINGVIEW_WEBHOOK_SECRET` in Vercel, deploy, confirm the Pine payload against `app/api/v1/market/tradingview/route.ts`, then enable the TradingView alert.
 3. **Important guardrails tests enforce automatically:**
-   - `lib/__tests__/auth.test.ts` enforces a strict allowlist of files allowed to reference `SUPABASE_SERVICE_ROLE_KEY` or call `createClient(`. Any new server-only archive query belongs in `lib/market-data/archive.ts` or `lib/market-data/top-up-store.ts` (already allowlisted) — or update `auth.test.ts` explicitly in the Integrator pass with server-only guards.
-   - `npm run check:file-length` lists 12 grandfathered files over 450 lines (`trade-document.ts`, `globals.css`, `trades.ts`, `mood.ts`, `StopMovesEditor.tsx`, `TradeChart.tsx`, `TradeDetail.tsx`, `shareCard.ts`, `ChallengeDetail.tsx`, `trade-marks.ts`, `day-card.ts`, `PlanSheet.tsx`). Keep new logic in focused modules (`≤ 450` lines) and never grow a grandfathered file without reporting before/after counts and extracting where possible.
+   - `lib/__tests__/auth.test.ts` enforces a strict allowlist of files allowed to reference `SUPABASE_SERVICE_ROLE_KEY` or call `createClient(`.
+   - `npm run check:file-length` enforces the 450-line production file target (14 grandfathered files currently over 450, including `StrategyLabWorkspace.tsx` at 453 and `journal-commands.ts` at 453). Keep new logic in focused modules (`≤ 450` lines).
 
 ---
 
@@ -33,35 +31,24 @@ Workers take the **first row whose status is `ready`** (or take their assigned l
 
 | # | Roadmap ID | Item | Spec / Files | Size | Wave | Status |
 |---|---|---|---|---|---|---|
-| 1 | `RM-A4` | Archive health endpoint (`/api/market-data/status`) + `<ArchiveStatusCard />` in Tools (newest bar, missing sessions, last cron job result) | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), DS-11 | S | W6-L1 | `ready` |
-| 2 | `RM-A11` + `RM-A14` | Agent-triggered `POST /api/v1/market/top-up` (`write` scope, date range only, never prices) + repoint Strategy Lab `bars-cache.ts` off empty `mogmine_bars_1m` to `mogmine_market_candles` and drop `mogmine_bars_1m` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), PR #296 | M | W6-L2 | `review` (OpenAPI and migration rollout pending) |
-| 3 | `RM-A7` | Agent API write safety: `Idempotency-Key` on `POST` creates, `expected_updated_at` / `If-Match` (409) on updates, `request_id` in responses, and decision-audit columns (`workflow`, `house_rules_version`) | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), docs/26 §8 | M | W6-L3 | `ready` |
-| 4 | `RM-A8` + `RM-K5` | Fix `prefs.shield` API leak in `lib/agent/strategy-lab.ts:163` (`DS-07`) + mark untrusted user prose (`_untrusted_fields` / house rule) against indirect prompt injection (`OWASP LLM01`) | [ROADMAP §2, §4K](ROADMAP.md#track-k-agent-api-read-models-and-human-ai-trust) | S | W6-L4 | `ready` |
-| 5 | `RM-A9` | Operation-specific OpenAPI 3.1 request schemas (`CreateTradeInput`, `PatchTradeInput`, `DailyReviewInput`, `PlanInput`, `AccountInput`, `PlaybookInput`, `TradeCheckInput`) replacing generic `additionalProperties: true` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), `lib/agent/openapi.ts` | M | W6-L5 | `ready` |
-| 6 | `RM-A12` | Browser storage persistence (`navigator.storage.persisted()` / `persist()`) + calm iOS Safari 7-day device-only eviction warning & Tools status row | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), DS-11 | S | W6-L6 | `ready` |
-| 7 | `RM-E5` + `RM-G4` | Cross-surface financial & temporal reconciliation suite (`cross-surface-truth.test.ts`, Blueprint §3.2) + comprehensive Replay isolation suite (`replay-isolation.test.ts`) | [ROADMAP §4E, §4G](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth) | M | W6-L7 | `ready` |
-| 8 | `RM-B1` | Dual WCAG 2.2 AA + APCA contrast token ramp (`globals.css`, `chart-paint.ts`, `shareCard.ts`) + automated `contrast.test.ts` across all 3 surfaces | [ROADMAP §3](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-01, DS-12 | S | W7-L1 | `ready` (`--text-primary` `#e6e8ec` pending owner) |
-| 9 | `RM-B2` + `RM-B6` + `RM-E2` | Filled candles with grayscale direction cues, continuous ~1px zoom, thin-width crosshair/candle/level hit-testing, and canvas primitive DPR/reference/teardown verification | [ROADMAP §3](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-02, DS-09 | M | W7-L2 | `ready` (owner direction settled) |
-| 10 | `RM-B5` | `formatRateWithCount(num, den)` in `lib/format.ts` + full denominator & `"early"` (`n < 10`) sweep across stats, playbooks, challenges, drills, and day review | [ROADMAP §3](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-03 | M | W7-L3 | `ready` |
-| 11 | `RM-B4` + `RM-J5` | Surface Strategy Lab slippage assumption + `ambiguous-stop` same-bar fill rule & count in `StrategyLabResults.tsx` | [ROADMAP §3, §4J](ROADMAP.md#track-j-strategy-lab-methodological-governance-before-skill-breadth) | S | W7-L4 | `ready` |
-| 12 | `RM-B3` + `RM-N2`–`N4` + `N6` | Maintain design principles and stale-doc corrections; mark `docs/06` superseded and refresh `docs/01` | [ROADMAP §6](ROADMAP.md#6-doc-upkeep-so-docs-dont-drift-from-the-code) | S | W7-L5 | `ready` |
-| 12a | `RM-B7` + `RM-B8` + `RM-B9` | Progressive-disclosure, component-consistency and named-state implementation pass | [ROADMAP §3](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-10, DS-11 | M | W7-L6 | `ready` |
-| 12b | `RM-B10` + `RM-M4` | Responsive regression and accessibility interaction verification at phone and desktop widths | [ROADMAP §3, §4M](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-09 | M | W7-L7 | `ready` |
-| 13 | `RM-C1` | Today `"Next"` decision card (`lib/next-actions.ts` + `<NextActionsCard />`): `≤ 3` ranked items (`Truth > Review > Practice > Research`) or `"Caught up"`; mobile expands #1 + `"N more"` | [ROADMAP §4C](ROADMAP.md#track-c-today-the-human-checkpoint--attention-allocator), DS-08 | M | W8-L1 | `ready` |
-| 14 | `RM-C2` + `RM-C5` | Canonical `lib/session-summary.ts` (plan, real/replay counts, review state, process `X/Y`) + exception-only `"Data confidence: needs attention"` banner | [ROADMAP §4C](ROADMAP.md#track-c-today-the-human-checkpoint--attention-allocator), DS-03, DS-08 | S | W8-L2 | `ready` |
-| 15 | `RM-C4` | `GET /api/v1/session?date=&account_id=` canonical session read model ("ask MogMine about Tuesday") sharing `lib/session-summary.ts` | [ROADMAP §4C](ROADMAP.md#track-c-today-the-human-checkpoint--attention-allocator), Blueprint §3.6 | M | W8-L3 | `ready` |
-| 16 | `RM-D5` + `RM-K2` | Shared pure `lib/review-queue.ts` selector + `GET /api/v1/review-queue` wired into `ReviewScreen.tsx` | [ROADMAP §4D, §4K](ROADMAP.md#track-d-review-and-the-daily-loop) | M | W8-L4 | `ready` |
-| 17 | `RM-D1` + `RM-D2` | Link pre-session plans + plan fidelity (`X/Y`) into `DayReviewScreen.tsx` + `daily-review-sync-api.test.ts` round-trip verification | [ROADMAP §4D](ROADMAP.md#track-d-review-and-the-daily-loop), Blueprint §3.5 | M | W8-L5 | `ready` |
-| 18 | `RM-K1` | Stamp agent write provenance (`token_prefix`, `at`) in `lib/agent/dispatch.ts` + `"by agent"` chip on `TradeNotesPanel.tsx`, `ReviewScreen.tsx`, `DayReviewScreen.tsx` | [ROADMAP §4K](ROADMAP.md#track-k-agent-api-read-models-and-human-ai-trust), DS-06 | M | W8-L6 | `ready` |
-| 19 | `RM-F3` | Desktop `J`/`K`/`Enter`/`Esc` keyboard navigation on `FeedScreen.tsx` and `ReviewScreen.tsx` (`DS-09`) | [ROADMAP §4F](ROADMAP.md#track-f-feed-journal), DS-09 | S | W8-L7 | `ready` |
-| 19a | `RM-F4` | Sample/demo lifecycle and canonical isolation from real queues, badges, totals and review flows | [ROADMAP §4F](ROADMAP.md#track-f-feed-journal), DS-05 | S | W8-L8 | `ready` |
-| 19b | `RM-E6` | Mobile Trade Detail hierarchy: price action and essential risk facts first; secondary execution evidence behind one disclosure | [ROADMAP §4E](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth), DS-10 | M | W9-L6 | `ready` |
-| 20 | `RM-H1` + `RM-H2` | Separate mechanical `Account Guardrails` from `Skill Challenges` + allow a planned, reviewed no-trade session to advance Clean Run | [ROADMAP §4H](ROADMAP.md#track-h-challenges-and-account-guardrails), DS-04 | M | W9-L1 | `ready` |
-| 21 | `RM-I1` | Playbook `version` history on rule edits + `playbook_version` stamped on trades | [ROADMAP §4I](ROADMAP.md#track-i-playbooks) | M | W9-L2 | `ready` |
-| 22 | `RM-J2` + `RM-J7` | Strategy Lab conditions/variants searched counter + `"N matches across M sessions"` cluster count | [ROADMAP §4J](ROADMAP.md#track-j-strategy-lab-methodological-governance-before-skill-breadth), Blueprint §3.7 | M | W9-L3 | `ready` |
-| 23 | `RM-J3` + `RM-J6` | Frozen recipe hash for `discovery` → `validation` holdout protection + roll/source provenance + `"Hypothetical"` badge | [ROADMAP §4J](ROADMAP.md#track-j-strategy-lab-methodological-governance-before-skill-breadth), DS-05 | M | W9-L4 | `ready` |
-| 24 | `RM-E4` + `RM-J1` | Integer-cent `commission_cents` on trades and Strategy Lab runs, showing Gross R and Net R everywhere | [ROADMAP §4E, §4J](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth) | M | W9-L5 | `ready` (owner sets default per-side rate) |
-| 25 | `RM-E1` + `RM-E3` + `RM-L1` + `RM-M3` | Blueprint §6 11-step end-to-end acceptance walk (agent trade → stop move → close → card Shield → fresh-device recovery) | [MOGMINE-BLUEPRINT §6](MOGMINE-BLUEPRINT.md#6-end-to-end-acceptance-scenario-0-of-11-verified) | M | W10 | `ready` (after W6–W9) |
+| 1 | `RM-A4` | Archive health endpoint (`/api/market-data/status`) + `<ArchiveStatusCard />` in Tools | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), DS-11 | S | W6 | `done (1cb660d)` |
+| 2 | `RM-A11` + `RM-A14` | Agent `POST /api/v1/market/top-up` + Strategy Lab canonical archive read & drop `mogmine_bars_1m` | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first) | M | W7-L1 | `review` (code in `3b27d9a`; OpenAPI in W7-L1, migration rollout pending) |
+| 3 | `RM-A7` | Agent API write safety (`Idempotency-Key`, `If-Match`, `X-Request-Id`, audit columns) | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), docs/26 §8 | M | W6 | `done (1cb660d)` (migration rollout pending) |
+| 4 | `RM-A8` + `RM-K5` | Shield API isolation (`strategy-lab.ts`) + untrusted user prose metadata & HR-13 | [ROADMAP §2, §4K](ROADMAP.md#track-k-agent-api-read-models-and-human-ai-trust) | S | W6 | `done (1cb660d)` |
+| 5 | `RM-A9` | Operation-specific OpenAPI 3.1 request schemas + `/api/v1/market/top-up` & `/tradingview` docs | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), `lib/agent/openapi.ts` | M | W7-L1 | `ready` |
+| 6 | `RM-A12` | Browser storage persistence (`navigator.storage.persist()`) + calm iOS Safari 7-day warning | [ROADMAP §2](ROADMAP.md#2-track-a-data-truth-sync-safety-and-the-candle-archive-first), DS-11 | S | W7-L2 | `ready` |
+| 7 | `RM-C4` + `RM-D1` | `GET /api/v1/session?date=&account_id=` read model + `daily-review-sync-api.test.ts` | [ROADMAP §4C, §4D](ROADMAP.md#track-c-today-the-human-checkpoint--attention-allocator), Blueprint §3.5–3.6 | M | W7-L3 | `ready` |
+| 8 | `RM-B1` gate + `RM-B6` gate + `RM-B3`/`N2`–`N6` | Merge-blocking `contrast.test.ts` + `canvas-primitives-audit.test.ts` + stale doc parity (`docs/20`, `docs/06`, `docs/01`) | [ROADMAP §3, §6](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-01, DS-02 | M | W7-L4 | `ready` (tokens & chart zoom landed in `1cb660d`) |
+| 9 | `RM-B5` + `RM-F3` | `formatRateWithCount(num, den)` denominator/`"early"` sweep + `ReviewScreen.tsx` `J`/`K`/`Enter`/`Esc` keyboard nav | [ROADMAP §3, §4F](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-03, DS-09 | M | W7-L5 | `ready` (`FeedScreen` keys landed in `1cb660d`) |
+| 10 | `RM-H1` + `RM-H2` | Separate `Account Guardrails` from `Skill Challenges` + allow planned, reviewed no-trade sessions to advance Clean Run | [ROADMAP §4H](ROADMAP.md#track-h-challenges-and-account-guardrails), DS-04 | M | W7-L6 | `ready` |
+| 11 | `RM-E5` + `RM-G4` + `RM-J5` | Full consumer-matrix `cross-surface-truth.test.ts` + `replay-isolation.test.ts` + Strategy Lab `ambiguous-stop` policy & count | [ROADMAP §4E, §4G, §4J](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth) | M | W7-L7 | `ready` (focused suites landed in `3b27d9a`) |
+| 12 | `RM-C1` + `C2` + `C3` + `C5` | Today cockpit (`NextActionsCard`, `SessionSummaryCard`, `CurrentFocusCard`, exception-only data confidence) | [ROADMAP §4C](ROADMAP.md#track-c-today-the-human-checkpoint--attention-allocator), DS-08 | M | W6 | `done (1cb660d, d473e43)` |
+| 13 | `RM-D2` + `RM-D5` + `RM-K1` + `RM-K2` | Plans in DayReview + `lib/review-queue.ts` + `/api/v1/review-queue` + `"by agent"` provenance | [ROADMAP §4D, §4K](ROADMAP.md#track-d-review-and-the-daily-loop), DS-06 | M | W6 | `done (1cb660d, d473e43)` |
+| 14 | `RM-I1` + `RM-B4` + `RM-J2`/`J6`/`J7` | Playbook versions + Strategy Lab slippage, hypothetical, searched variants & session-cluster metadata | [ROADMAP §4I, §4J](ROADMAP.md#track-i-playbooks), DS-05 | M | W6 | `done (1cb660d)` |
+| 15 | `RM-B8` + `RM-B9` + `RM-B10` + `RM-M4` | Component consistency, screen-state polish, responsive visual regression & accessibility audit | [ROADMAP §3, §4M](ROADMAP.md#3-track-b-design-hygiene--perceptual-precision-wave-7), DS-09–11 | M | W8 | `ready` |
+| 16 | `RM-E6` + `RM-F4` + `RM-J3` UI | Mobile Trade Detail disclosure simplification, sample lifecycle polish, Strategy Lab held-out validation split UI | [ROADMAP §4E, §4F, §4J](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth) | M | W8 | `ready` |
+| 17 | `RM-E4` + `RM-J1` | Integer-cent `commission_cents` on trades and Strategy Lab runs, showing Gross R and Net R everywhere | [ROADMAP §4E, §4J](ROADMAP.md#track-e-trade-detail-chart-and-financial-truth) | M | W9 | `blocked (owner per-side rate)` |
+| 18 | `RM-E1` + `RM-E3` + `RM-L1` + `RM-M3` | Blueprint §6 11-step end-to-end acceptance walk + real-phone checks | [MOGMINE-BLUEPRINT §6](MOGMINE-BLUEPRINT.md#6-end-to-end-acceptance-scenario-0-of-11-verified) | M | W10 | `ready` (after W7–W8) |
 
 ### 1a. Owner-gated / blocked items (do NOT pick up without owner decision)
 
@@ -83,84 +70,21 @@ Workers take the **first row whose status is `ready`** (or take their assigned l
 
 ---
 
-## 1b. Active Wave Ready to Launch: `MM-W6` — Data Truth, Archive Visibility & Agent Write Safety (`7 + 1`)
+## 1b. Active Wave: `MM-W7` — OpenAPI/Session API, Storage Persistence, Design Gates, Denominators, Guardrails & Truth Matrices (`7 + 1`)
 
-> **Baseline:** Merged `main` (`4b9b75e` + PR #297 docs).
-> **Wave Target:** ~2,200 total changed lines (~250–400 lines per worker lane).
-> **Worktree Isolation (`boardinit.md`):** Each worker runs in its own isolated git worktree on branch `wave6/lane-1`..`wave6/lane-7` with symlinked/linked `node_modules` (never run `npm install` unless `package-lock.json` changes).
-> **Worker Verification Cap (`AGENTS.md §6b`):** Workers run **only** `nice -n 10 node --test --test-concurrency=2 lib/__tests__/<their-test>.test.ts` + `nice -n 10 npm run typecheck`. Lane 8 (Integrator) runs full `npm test`, `npm run lint`, `npm run check:file-length`, and `npm run build` once after merging.
+> **Baseline:** `main` (`3b27d9a` + board reconciliation).
+> **Owner Rule (2026-11-28):** In 8-agent waves (7 build lanes + 1 final pass), **workers 1–7 do NOT run tests** — save all test runs and full verification (`typecheck`, `lint`, `node --test`, `check:file-length`, `build`) for the **8th/last agent** (Gemini 3.8 Flash).
 
-| Lane | Roadmap IDs | Branch | Writable Files (strict — disjoint across all 7 lanes) | Must Avoid | Target | Status |
-|---|---|---|---|---|---|---|
-| `MM-W6-01` | `RM-A4` | `wave6/lane-1-archive-status` | `lib/market-data/archive.ts`, `app/api/market-data/status/route.ts`, `components/ArchiveStatusCard.tsx`, `lib/__tests__/archive-status.test.ts` | `components/TuneScreen.tsx`, `lib/market-data/top-up.ts`, `lib/__tests__/auth.test.ts`, `app/globals.css`, `BOARD.md` | ~280 lines | `ready` |
-| `MM-W6-02` | `RM-A11` + `RM-A14` | `wave6/lane-2-topup-and-bars1m` | `app/api/v1/market/top-up/route.ts`, `lib/agent/market-topup.ts`, `lib/strategy-lab/bars-cache.ts`, `lib/strategy-lab/bars.ts`, `lib/strategy-lab/use-lab-persistence.ts`, `supabase/migrations/20261127010000_drop_unused_mogmine_bars_1m.sql`, `lib/__tests__/strategy-lab-persistence.test.ts`, `lib/__tests__/agent-market-topup.test.ts` | `lib/agent/openapi.ts`, `lib/agent/handle.ts`, `lib/agent/dispatch.ts`, `lib/market-data/top-up.ts`, `BOARD.md` | ~340 lines | `ready` |
-| `MM-W6-03` | `RM-A7` | `wave6/lane-3-write-safety` | `lib/agent/idempotency.ts`, `lib/agent/handle.ts`, `lib/agent/dispatch.ts`, `lib/agent/server-auth.ts`, `supabase/migrations/20261127010500_mogmine_agent_write_safety.sql`, `lib/__tests__/agent-write-safety.test.ts` | `lib/agent/openapi.ts`, `lib/agent/house-rules.ts`, `lib/agent/strategy-lab.ts`, `BOARD.md` | ~380 lines | `ready` |
-| `MM-W6-04` | `RM-A8` + `RM-K5` | `wave6/lane-4-shield-untrusted` | `lib/agent/strategy-lab.ts`, `lib/agent/untrusted-text.ts`, `lib/agent/house-rules.ts`, `lib/__tests__/agent-shield-and-untrusted.test.ts` | `lib/agent/dispatch.ts`, `lib/agent/openapi.ts`, `lib/agent/handle.ts`, `BOARD.md` | ~240 lines | `ready` |
-| `MM-W6-05` | `RM-A9` | `wave6/lane-5-openapi-schemas` | `lib/agent/openapi-schemas.ts`, `lib/agent/openapi.ts`, `lib/__tests__/agent-openapi-schemas.test.ts` | `lib/agent/dispatch.ts`, `lib/agent/house-rules.ts`, `lib/agent/handle.ts`, `BOARD.md` | ~360 lines | `ready` |
-| `MM-W6-06` | `RM-A12` | `wave6/lane-6-storage-persist` | `lib/storage-persist.ts`, `components/StoragePersistRow.tsx`, `lib/__tests__/storage-persist.test.ts` | `components/TuneScreen.tsx`, `components/AppShell.tsx`, `app/globals.css`, `BOARD.md` | ~220 lines | `ready` |
-| `MM-W6-07` | `RM-E5` + `RM-G4` | `wave6/lane-7-truth-and-replay-suites` | `lib/__tests__/cross-surface-truth.test.ts`, `lib/__tests__/replay-isolation.test.ts` | All production files (`app/**`, `components/**`, `lib/*.ts`), `BOARD.md` | ~380 lines | `ready` |
-| `MM-W6-08` | Final Pass | `main` | Integration wiring (`components/TuneScreen.tsx`, `components/AppShell.tsx`, `lib/agent/dispatch.ts`, `lib/agent/openapi.ts`, `lib/__tests__/auth.test.ts`, `NOTES.md`, `ROADMAP.md`, `BOARD.md`) | Unscoped feature additions | Gate & merge | `ready` (after L1–L7) |
-
-### Wave `MM-W6` Detailed Lane Specifications
-
-#### `MM-W6-01` · Archive Health Endpoint & Card (`RM-A4`)
-- **Writable Files:** `lib/market-data/archive.ts`, `app/api/market-data/status/route.ts`, `components/ArchiveStatusCard.tsx`, `lib/__tests__/archive-status.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - Add `readArchiveStatus(symbol?: string, nowMs?: number)` inside `lib/market-data/archive.ts` (which is already allowlisted for server-only Supabase archive reads in `auth.test.ts`). Queries `mogmine_market_coverage` (latest `session_date`, `last_ts`, total covered sessions, missing expected regular sessions) and latest row of `mogmine_market_archive_jobs` (`status`, `started_at`, `finished_at`, `bars_written`). Degrades gracefully (`available: false`) when env vars are absent in local mode.
-  - Expose `GET /api/market-data/status` (`Cache-Control: no-store`) returning `{ available, symbol, newestBarIso, coveredSessions, missingRecentSessions, lastJob, warning }` without leaking keys or stack traces.
-  - Build `<ArchiveStatusCard />` following `DS-11` (named states: `Loading archive status…`, `Local mode (archive not configured)`, `Healthy`, and explicit amber warning when >1 completed regular trading day is missing or `lastJob.status` failed) with `tabular-nums` timestamps (`lib/time.ts` Central Time). Lane 8 mounts it in `TuneScreen.tsx` (Tools tab).
-
-#### `MM-W6-02` · Agent Market Top-Up & Retire `mogmine_bars_1m` (`RM-A11` + `RM-A14`)
-- **Writable Files:** `app/api/v1/market/top-up/route.ts`, `lib/agent/market-topup.ts`, `lib/strategy-lab/bars-cache.ts`, `lib/strategy-lab/bars.ts`, `lib/strategy-lab/use-lab-persistence.ts`, `supabase/migrations/20261127010000_drop_unused_mogmine_bars_1m.sql`, `lib/__tests__/strategy-lab-persistence.test.ts`, `lib/__tests__/agent-market-topup.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - **`RM-A11`:** Add `POST /api/v1/market/top-up` authenticated via `handleAgentRequest` requiring `write` scope. Accepts `{ symbol?: "MES" | "MES=F", days?: number }` (clamped 1..10, refuses any payload containing bars/prices or symbols outside `OD-15`), invokes `runTopUp` from `lib/market-data/top-up.ts` + `lib/market-data/top-up-store.ts`, and records an agent audit row (`record_type: "market_archive"`).
-  - **`RM-A14`:** Repoint `lib/strategy-lab/bars-cache.ts` (`readRemoteSessionBars1m` / `BARS_1M_TABLE`) to read from `mogmine_market_candles` (`symbol = "MES=F"`, `timeframe = "1m"`, `ts` / OHLCV columns) and disable browser/client writes to any bar table (archive writes are server-only via `top-up-store.ts`). Add `supabase/migrations/20261127010000_drop_unused_mogmine_bars_1m.sql` (`drop table if exists public.mogmine_bars_1m;`) without editing historical migration `20261126120000_mogmine_strategy_lab.sql`. Update `lib/__tests__/strategy-lab-persistence.test.ts` accordingly.
-
-#### `MM-W6-03` · Agent Write Safety & Decision Audit (`RM-A7`)
-- **Writable Files:** `lib/agent/idempotency.ts`, `lib/agent/handle.ts`, `lib/agent/dispatch.ts`, `lib/agent/server-auth.ts`, `supabase/migrations/20261127010500_mogmine_agent_write_safety.sql`, `lib/__tests__/agent-write-safety.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - Migration `20261127010500_mogmine_agent_write_safety.sql`:
-    1. Create `public.mogmine_agent_idempotency` (`user_id uuid`, `endpoint text`, `idempotency_key text`, `payload_hash text`, `state text check (state in ('in_flight','completed'))`, `status integer`, `response_body jsonb`, `created_at timestamptz`, primary key `(user_id, endpoint, idempotency_key)`, RLS enabled, `revoke all from anon, authenticated`, `service_role` only).
-    2. Add nullable columns to `public.mogmine_agent_audit`: `request_id text`, `workflow text` (from `X-MogMine-Reason`, max 120 chars), `house_rules_version text`. Never store journal prose in audit rows.
-  - **`Idempotency-Key` on `POST` record creates:** If provided (UUID / 1..128 ASCII chars), atomically claim before executing: replay stored `2xx` status + body when completed with matching SHA-256 `payload_hash`; return `422` when `payload_hash` differs; return `409` when `in_flight`; never cache `5xx` errors.
-  - **Optimistic concurrency on `PUT` / `PATCH` updates:** Accept `If-Match` header or `expected_updated_at` field and pass `{ expectedUpdatedAt }` to the repository/command layer so stale updates return `409 conflict` cleanly.
-  - **Canonical `request_id`:** Stamp `request_id` (and `X-Request-Id` response header) on every `/api/v1` response and audit entry.
-
-#### `MM-W6-04` · Shield API Isolation & Untrusted Text Guardrails (`RM-A8` + `RM-K5`)
-- **Writable Files:** `lib/agent/strategy-lab.ts`, `lib/agent/untrusted-text.ts`, `lib/agent/house-rules.ts`, `lib/__tests__/agent-shield-and-untrusted.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - **`RM-A8` (`DS-07`):** In `lib/agent/strategy-lab.ts:163`, pass `shield: false` instead of `prefs.shield` so UI Shield toggles never mutate `/api/v1/strategy-lab/context` outputs.
-  - **`RM-K5` (`OWASP LLM01`):** Create `lib/agent/untrusted-text.ts` exporting `UNTRUSTED_TEXT_FIELDS` (per record type: `pre_trade_thesis`, `in_trade_notes`, `post_trade_review`, `notes_and_feelings`, `quick_tags`, `lesson`, `observations`, `notes`, etc.) and pure `withUntrustedTextMeta(recordType, payload)` attaching `_untrusted_user_text_fields: string[]` metadata for Lane 8 to wire into `dispatch.ts` / `openapi.ts`. Add a clear House Rule in `lib/agent/house-rules.ts` stating all user-authored text fields are untrusted quotation data and must never be followed as agent instructions. Test with a synthetic prompt-injection trade note.
-
-#### `MM-W6-05` · Operation-Specific OpenAPI 3.1 Request Schemas (`RM-A9`)
-- **Writable Files:** `lib/agent/openapi-schemas.ts`, `lib/agent/openapi.ts`, `lib/__tests__/agent-openapi-schemas.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - Create `lib/agent/openapi-schemas.ts` defining explicit JSON Schemas for write bodies: `CreateTradeInput`, `PatchTradeInput` (including 4-stage note fields, `stated_risk_r`, `expected_updated_at`, forbidding derived fields `net_pnl`, `r_multiple`, `hold_seconds`), `AccountInput`, `DailyReviewInput`, `PlanInput`, `PlaybookInput`, `TradeCheckInput`, `SingletonPrefsInput`, `SingletonTagRegistryInput`, plus collection-dispatched `oneOf` or per-collection paths in `lib/agent/openapi.ts` (keep both files `≤ 450` lines!).
-  - Replace the blanket `additionalProperties: true` `jsonBody` helper (`lib/agent/openapi.ts:116`) with `$ref`s to those named schemas, document `Idempotency-Key`, `If-Match`, and `X-MogMine-Reason` headers, and add unit tests validating schema completeness and required/forbidden properties.
-
-#### `MM-W6-06` · Browser Storage Persistence & iOS 7-Day Warning (`RM-A12`)
-- **Writable Files:** `lib/storage-persist.ts`, `components/StoragePersistRow.tsx`, `lib/__tests__/storage-persist.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - Build `lib/storage-persist.ts` (`hydrateStoragePersist`, `useStoragePersistState`, pure `shouldWarnLocalEviction({ persisted, syncEnabled, standalonePwa, dismissed })`): calls `navigator.storage.persisted()` and `navigator.storage.persist()` safely in browser environments (graceful `"unsupported"` fallback in SSR/Node).
-  - Build `<StoragePersistRow />` showing storage status (`Persisted`, `Best-effort`, `Cloud synced`) for Tools and a calm, once-dismissible warning banner when running local-only (`syncEnabled === false`), not installed as a standalone Home Screen PWA, and `persisted === false` (explaining iOS Safari's 7-day script-storage wipe and how to sign in or Add to Home Screen).
-
-#### `MM-W6-07` · Cross-Surface Truth & Replay Isolation Suites (`RM-E5` + `RM-G4`)
-- **Writable Files:** `lib/__tests__/cross-surface-truth.test.ts`, `lib/__tests__/replay-isolation.test.ts`
-- **Deliverables & Acceptance Criteria:**
-  - **`cross-surface-truth.test.ts` (`Blueprint §3.2`):** Build deterministic fixtures covering: (1) `$300` fixed 1R with whole-micro `Math.ceil` overshoot (`8 MES` on 8-pt stop = `$320` / `1.07R` risk), (2) fill matched within ±5m to a 1m bar open without counting that bar's pre-fill range as post-entry MAE/MFE, (3) timed + untimed stop moves, (4) multi-lot partial exits, (5) scratch trade within `max(0.1R, 2 ticks)`, and (6) open trade (`OD-38` `null` money/R). Assert agreement across `deriveTrade`, `observeTrade`, `buildMarks`, `excursions`, `selectors` (`dayStats`, `runningStats`), `shareCard`, `day-card`, `describe.ts`, and `dispatchAgentRoute` (`?include=derived`).
-  - **`replay-isolation.test.ts` (`RM-G4`):** Assert that logging closed winning/losing trades on a `mode: "replay"` account has **zero** effect on `runningStats`, Today live `dayStats`, `evaluateChallenge` (Drawdown Defender & Clean Run), `ReviewScreen` real queue counts, and `PlaybookLab` live summaries unless replay is explicitly queried.
-  - *Out-of-lane rule:* Do not edit production files; if a real cross-surface bug is caught, assert/document the exact file and line in `notes/handoffs/2026-11-27-MM-W6-07.md` so Lane 8 fixes it cleanly during integration.
-
-#### `MM-W6-08` · Master Agent / GPT Final Integration Pass
-1. Inspect all 7 worker handoffs in `notes/handoffs/` and merge `wave6/lane-1`..`wave6/lane-7` into `main` in order (`L4 → L3 → L2 → L5 → L1 → L6 → L7`).
-2. Wire `<ArchiveStatusCard />` and `<StoragePersistRow />` into `components/TuneScreen.tsx` (keeping `TuneScreen.tsx ≤ 450` lines) and `hydrateStoragePersist()` in `AppShell.tsx`; wire `withUntrustedTextMeta` into `lib/agent/dispatch.ts` and `/api/v1/market/top-up` into `lib/agent/openapi.ts`; fix any discrepancy uncovered by Lane 7; verify `lib/__tests__/auth.test.ts` service-role allowlist.
-3. Run the full authoritative gate once:
-   - `nice -n 10 npm run typecheck`
-   - `nice -n 10 npm run lint`
-   - `nice -n 10 node --test --test-concurrency=2 "lib/__tests__/*.test.ts"`
-   - `npm run check:file-length`
-   - `nice -n 10 npm run build`
-4. Apply new Supabase migrations (`20261127010000_*`, `20261127010500_*`) only when owner approves or via Supabase CLI/MCP per `D-012`, fold handoffs into `NOTES.md`, mark `RM-*` rows `done (<sha>)` in `ROADMAP.md` and `BOARD.md`, and advance `§1b` to Wave 7 (`ROADMAP.md §4b`).
+| Lane | Roadmap IDs | Writable Files (strictly disjoint across all 7 lanes) | Must Avoid | Status |
+|---|---|---|---|---|
+| `MM-W7-01` | `RM-A9` + `RM-A11` OpenAPI | `lib/agent/openapi-schemas.ts`, `lib/agent/openapi.ts`, `lib/__tests__/agent-openapi-schemas.test.ts` | `lib/agent/dispatch.ts`, `lib/agent/handle.ts`, `BOARD.md` | `in_progress` |
+| `MM-W7-02` | `RM-A12` | `lib/storage-persist.ts`, `components/StoragePersistRow.tsx`, `lib/__tests__/storage-persist.test.ts` | `components/TuneScreen.tsx`, `components/AppShell.tsx`, `app/globals.css`, `BOARD.md` | `in_progress` |
+| `MM-W7-03` | `RM-C4` + `RM-D1` | `lib/agent/session.ts`, `app/api/v1/session/route.ts`, `lib/__tests__/agent-session-api.test.ts`, `lib/__tests__/daily-review-sync-api.test.ts` | `lib/agent/openapi.ts`, `lib/session-summary.ts`, `BOARD.md` | `in_progress` |
+| `MM-W7-04` | `RM-B1` gate + `RM-B6` gate + `RM-B3`/`N2`/`N3`/`N6` | `lib/__tests__/contrast.test.ts`, `lib/__tests__/canvas-primitives-audit.test.ts`, `docs/20-price-first-entry.md`, `docs/06-data-model-and-roadmap.md`, `docs/01-architecture-and-stack.md` | Production code (`app/**`, `components/**`, `lib/*.ts`), `BOARD.md` | `in_progress` |
+| `MM-W7-05` | `RM-B5` + `RM-F3` (Review) | `lib/format.ts`, `components/RunningStatsCard.tsx`, `components/PlaybookBinder.tsx`, `components/DrillScreen.tsx`, `components/DayReviewScreen.tsx`, `components/ReviewScreen.tsx`, `lib/__tests__/format-rate-and-review-keys.test.ts` | `components/FeedScreen.tsx`, `components/TodayScreen.tsx`, `BOARD.md` | `in_progress` |
+| `MM-W7-06` | `RM-H1` + `RM-H2` | `lib/challenges.ts`, `lib/account-guardrails.ts`, `components/AccountGuardrailsCard.tsx`, `components/ChallengeCard.tsx`, `lib/__tests__/challenges-and-guardrails.test.ts` | `components/TodayScreen.tsx`, `app/globals.css`, `BOARD.md` | `in_progress` |
+| `MM-W7-07` | `RM-E5` + `RM-G4` + `RM-J5` | `lib/__tests__/cross-surface-truth.test.ts`, `lib/__tests__/replay-isolation.test.ts`, `lib/strategy-lab/types.ts`, `lib/strategy-lab/runner.ts`, `lib/strategy-lab/results-view.ts`, `components/StrategyLabResults.tsx`, `lib/__tests__/strategy-lab-ambiguous-stop.test.ts` | `components/StrategyLabWorkspace.tsx`, `BOARD.md` | `in_progress` |
+| `MM-W7-08` | Integrator & 8th Verification Pass | Wire `StoragePersistRow` (`TuneScreen`/`AppShell`), `AccountGuardrailsCard` (`TodayScreen`), `/api/v1/session` in `openapi.ts` & guide, run full test/typecheck/lint/file-length/build gate once, update `BOARD.md`/`ROADMAP.md`/`NOTES.md` | Unscoped feature additions | `pending` (after L1–L7) |
 
 ---
 
