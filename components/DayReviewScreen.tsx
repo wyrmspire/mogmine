@@ -27,6 +27,7 @@ import type { TradeRecord } from "@/lib/trades";
 import type { LocalSave } from "@/lib/save-label";
 import { useInlineSaveText } from "./useSaveLabel";
 import { ReviewCard, ReviewCardStyles } from "./ReviewCard";
+import { DayReviewIndicatorBar } from "./DayReviewIndicatorBar";
 import { DayReviewHeader, DayReviewSaveStatus } from "./DayReviewChrome";
 const POINT_GROUPS: { kind: ReviewPointKind; title: string; placeholder: string }[] = [
   { kind: "went_well", title: "Went well", placeholder: "What worked in your process and why (commentary only — no prices or R)" },
@@ -96,6 +97,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
   const [saveRetryMessage, setSaveRetryMessage] = useState<string | null>(null);
   const saveText = useInlineSaveText(saveState);
   const [adding, setAdding] = useState<ReviewPointKind | null>(null);
+  const [showLevels, setShowLevels] = useState(true);
   // DR-3: chart snapshots keyed by trade and privacy. Cards behind the Share sheet render with the export's Shield.
   const [snapshots, setSnapshots] = useState<Record<string, HTMLCanvasElement>>({});
   const [shareOpen, setShareOpen] = useState(false);
@@ -278,12 +280,13 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
       )}
 
       {hasLinkedCards && (
-        <div className="day-review-orientation" role="group" aria-label="Review card orientation" style={{ display: "flex", flexWrap: "wrap", gap: 8, marginBottom: 12 }}>
-          {ORIENTATIONS.map(([value, label]) => (
-            <button key={value} type="button" aria-pressed={orientation === value} className={orientation === value ? "btn-primary" : "btn-secondary"} style={{ minHeight: 44 }} onClick={() => setPrefs({ reviewCardOrientation: value })}>
-              {label}
-            </button>
-          ))}
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", marginBottom: 12 }}>
+          <div className="day-review-orientation" role="group" aria-label="Review card orientation" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            {ORIENTATIONS.map(([value, label]) => (
+              <button key={value} type="button" aria-pressed={orientation === value} className={orientation === value ? "btn-primary" : "btn-secondary"} style={{ minHeight: 44 }} onClick={() => setPrefs({ reviewCardOrientation: value })}>{label}</button>
+            ))}
+          </div>
+          <DayReviewIndicatorBar prefs={prefs} showLevels={showLevels} onToggleLevels={() => setShowLevels((v) => !v)} />
         </div>
       )}
 
@@ -298,7 +301,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
                 <input type="checkbox" checked onChange={() => toggleLink(trade.id)} aria-label={`Unlink ${trade.symbol} ${formatListTime(trade.entry_time, prefs.timeZone)}`} />
                 <span className="muted">Linked to this day</span>
               </label>
-              <ReviewCard trade={trade} orientation={orientation} shield={cardShield} zone={prefs.timeZone} onSnapshotReady={onSnapshotReady} />
+              <ReviewCard trade={trade} orientation={orientation} shield={cardShield} zone={prefs.timeZone} showLevels={showLevels} onSnapshotReady={onSnapshotReady} />
             </div>
           ))}
         </div>

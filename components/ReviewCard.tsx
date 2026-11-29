@@ -25,6 +25,7 @@ interface ReviewCardProps {
   orientation: ReviewCardOrientation;
   shield: boolean;
   zone: string;
+  showLevels?: boolean;
   onSnapshotReady?: ReviewCardSnapshotHandler;
 }
 
@@ -54,7 +55,7 @@ export function captureChartCanvas(container: HTMLElement): HTMLCanvasElement | 
   return drawn > 0 ? out : null;
 }
 
-export function ReviewCard({ trade, orientation, shield, zone, onSnapshotReady }: ReviewCardProps) {
+export function ReviewCard({ trade, orientation, shield, zone, showLevels = true, onSnapshotReady }: ReviewCardProps) {
   const accounts = useAccounts();
   const prefs = usePrefs();
   const candles = useCandles(trade.id);
@@ -83,7 +84,7 @@ export function ReviewCard({ trade, orientation, shield, zone, onSnapshotReady }
     };
     timer = setTimeout(attempt, 300);
     return () => clearTimeout(timer);
-  }, [trade, shield, orientation, candleStatus, unavailable]);
+  }, [trade, shield, orientation, candleStatus, unavailable, showLevels, prefs.vwapAnchor, prefs.vwapBands, prefs.ema200, prefs.showVolume, prefs.levelLabels]);
 
   const lines = [copy.fills, `Stop ${copy.stop}`, `Target ${copy.target}`, `Result ${copy.result}`, `Risk ${copy.risk}`, copy.holdAndRules];
   return (
@@ -96,7 +97,7 @@ export function ReviewCard({ trade, orientation, shield, zone, onSnapshotReady }
         <div className="review-card-chart" ref={frameRef}>
           {unavailable
             ? <p className="review-chart-none">Candles unavailable for this trade, so the card has no chart.</p>
-            : <ReviewChart trade={trade} sealed={false} zone={zone} privacy={shield} />}
+            : <ReviewChart trade={trade} sealed={false} zone={zone} privacy={shield} showIndicators showLevels={showLevels} />}
         </div>
         <ul className="review-card-lines num">
           {lines.map((line, index) => <li key={index}>{line}</li>)}

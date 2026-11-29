@@ -6,8 +6,13 @@
 // result away. Candles load through the same cache as Trade Detail (`ensureCandles`, invariant 2).
 import { useEffect, useMemo } from "react";
 import { TradeChart } from "./TradeChart";
+import { useTradeLevels } from "./useTradeLevels";
 import { ensureCandles, useCandles } from "@/lib/candles";
+import { joinSessionBars, tradeSessionVwapReport, vwapBandsOnBars, vwapOnBars } from "@/lib/chart-indicators";
+import type { VwapBandPoint, VwapPoint } from "@/lib/chart-indicators";
 import { cutAtEntry } from "@/lib/drills";
+import { emaOnBars } from "@/lib/ema";
+import type { EmaPoint } from "@/lib/ema";
 import { useAccounts } from "@/lib/accounts-store";
 import { usePrefs } from "@/lib/prefs";
 import { resolveRSize, riskR } from "@/lib/r-size";
@@ -16,8 +21,27 @@ import { deriveTrade, fromLegacy } from "@/lib/trade-document";
 import { buildMarks } from "@/lib/trade-marks";
 import { TIMEFRAME_MINUTES } from "@/lib/trades";
 import type { TradeRecord } from "@/lib/trades";
+import { hasRealVolume } from "@/lib/volume";
 
-export function ReviewChart({ trade, sealed, zone, privacy }: { trade: TradeRecord; sealed: boolean; zone: string; privacy: boolean }) {
+const NO_VWAP: readonly VwapPoint[] = [];
+const NO_BANDS: readonly VwapBandPoint[] = [];
+const NO_EMA: readonly EmaPoint[] = [];
+
+export function ReviewChart({
+  trade,
+  sealed,
+  zone,
+  privacy,
+  showIndicators = false,
+  showLevels = false,
+}: {
+  trade: TradeRecord;
+  sealed: boolean;
+  zone: string;
+  privacy: boolean;
+  showIndicators?: boolean;
+  showLevels?: boolean;
+}) {
   const candles = useCandles(trade.id);
   const accounts = useAccounts();
   const prefs = usePrefs();
@@ -38,6 +62,33 @@ export function ReviewChart({ trade, sealed, zone, privacy }: { trade: TradeReco
     return buildMarks(derived, observed, timeframe, "low", privacy, { candleTimes: bars.map(({ time }) => time), accountRiskR });
   }, [sealed, bars, trade, timeframe, privacy, accounts.accounts, prefs]);
 
+  const indicatorsOn = showIndicators && !sealed;
+  const levelsOn = indicatorsOn && showLevels;
+  const vwapAnchor = indicatorsOn ? prefs.vwapAnchor : "off";
+  const emaTf = indicatorsOn && prefs.ema200 ? timeframe : null;
+  const levels = useTradeLevels(trade, levelsOn, vwapAnchor !== "off", emaTf);
+  const sessionVwapReport = useMemo(() => (ready && vwapAnchor !== "off"
+    ? tradeSessionVwapReport(
+      trade,
+      joinSessionBars(levels.sessionCandles, levels.sessionTimeframe, candles.candles, candles.baseTimeframe),
+      candles.baseTimeframe,
+      vwapAnchor,
+    )
+    : null), [ready, candles, trade, vwapAnchor, levels.sessionCandles, levels.sessionTimeframe]);
+  const vwapLine = useMemo(
+    () => (sessionVwapReport?.points && bars.length ? vwapOnBars(sessionVwapReport.points, bars, timeframe) : NO_VWAP),
+    [sessionVwapReport, bars, timeframe],
+  );
+  const vwapBandsLine = useMemo(
+    () => (sessionVwapReport?.bands && bars.length ? vwapBandsOnBars(sessionVwapReport.bands, bars, timeframe) : NO_BANDS),
+    [sessionVwapReport, bars, timeframe],
+  );
+  const emaLine = useMemo(
+    () => (emaTf && levels.ema200 && bars.length ? emaOnBars(levels.ema200.points, bars) : NO_EMA),
+    [emaTf, levels.ema200, bars],
+  );
+  const volumeReal = useMemo(() => (indicatorsOn && bars.length ? hasRealVolume(bars) : false), [indicatorsOn, bars]);
+
   if (!candles || candles.status === "loading") {
     return <div className="chart-frame review-chart" aria-busy="true"><div className="chart-skeleton"><div className="skeleton" /><span>Loading the chart…</span></div></div>;
   }
@@ -56,6 +107,14 @@ export function ReviewChart({ trade, sealed, zone, privacy }: { trade: TradeReco
         bars={bars}
         timeframe={timeframe}
         marks={marks}
+        levels={levelsOn ? levels.lines : undefined}
+        vwap={indicatorsOn ? vwapLine : undefined}
+        vwapBands={indicatorsOn ? vwapBandsLine : undefined}
+        vwapBandsMode={indicatorsOn ? prefs.vwapBands : undefined}
+        vwapApproximate={indicatorsOn ? sessionVwapReport?.approximate : undefined}
+        ema={indicatorsOn ? emaLine : undefined}
+        emaApproximate={indicatorsOn ? levels.ema200?.approximate : undefined}
+        showVolume={indicatorsOn && prefs.showVolume !== false && volumeReal}
         zone={zone}
         privacy={privacy}
       />

@@ -40,14 +40,11 @@ const OFF: TradeLevelsState = {
   status: "off", lines: EMPTY, withheld: [], planned: 0, summary: "", sessionCandles: EMPTY_BARS, sessionTimeframe: null, ema200: null,
 };
 const MINUTE_MS = 60_000;
-const DAY_MS = 24 * 60 * MINUTE_MS;
-/** Yahoo keeps 1m bars for about 30 days (docs/design-2026-11-24/03 §6). */
-const ONE_MINUTE_MAX_AGE_MS = 30 * DAY_MS;
 /** One Globex session is 23 hours of 1m bars. */
 const SESSION_MINUTES = 23 * 60;
 /** More prior sessions than this is not worth fetching (1h needs about 31): the EMA then reports its short warm-up. */
 const EMA_MAX_PRIOR_SESSIONS = 10;
-const TOO_OLD_1M = "1m bars older than 30 days are unavailable from Yahoo";
+const NO_1M_HISTORY = "1m bars are unavailable for this session window";
 
 /** Prior regular sessions to load so the displayed timeframe has 700 bars of warm-up (Globex sessions, 23 h each). */
 function priorSessionsForEma(timeframe: Timeframe): number {
@@ -61,8 +58,8 @@ function priorSessionsForEma(timeframe: Timeframe): number {
 export function useTradeLevels(trade: TradeRecord, enabled: boolean, sessionWanted = false, emaTimeframe: Timeframe | null = null): TradeLevelsState {
   const key = `${trade.symbol}|${trade.entry_time}`;
   const [computed, setComputed] = useState<{ key: string; levels: readonly ComputedLevel[]; withheld: readonly WithheldLevel[]; session: DayCandles | null } | null>(null);
-  // IN-3: earlier sessions for the 200 EMA, keyed by trade and timeframe. `tooOld` marks a 1m request past Yahoo's keep.
-  const [priors, setPriors] = useState<{ key: string; days: readonly (DayCandles | null)[]; tooOld: boolean } | null>(null);
+  // IN-3: earlier sessions for the 200 EMA, keyed by trade and timeframe (archive-first, works past 30 days on Databento).
+  const [priors, setPriors] = useState<{ key: string; days: readonly (DayCandles | null)[] } | null>(null);
   const { plans } = usePlansStore();
   // Demo trades never touch the network (issue #89), so they have no computed levels.
   const fetches = (enabled || sessionWanted || emaTimeframe !== null) && !trade.is_sample && Number.isFinite(Date.parse(trade.entry_time));
@@ -105,10 +102,9 @@ export function useTradeLevels(trade: TradeRecord, enabled: boolean, sessionWant
     if (!emaTimeframe || !emaId || trade.is_sample || !Number.isFinite(Date.parse(trade.entry_time))) return;
     let alive = true;
     const entryMs = Date.parse(trade.entry_time);
-    const tooOld = emaTimeframe === "1m" && Date.now() - entryMs > ONE_MINUTE_MAX_AGE_MS;
     const dates: string[] = [];
     let date = sessionDate(entryMs);
-    for (let i = 0; !tooOld && i < priorSessionsForEma(emaTimeframe); i += 1) {
+    for (let i = 0; i < priorSessionsForEma(emaTimeframe); i += 1) {
       date = previousRegularSessionDate(date);
       dates.push(date);
     }
@@ -116,7 +112,7 @@ export function useTradeLevels(trade: TradeRecord, enabled: boolean, sessionWant
     void Promise.all(dates.reverse().map((day) => {
       const bounds = equityIndexSessionBounds(day);
       return loadDayCandles(trade.symbol, bounds.open, bounds.close).catch(() => null);
-    })).then((days) => { if (alive) setPriors({ key: emaId, days, tooOld }); });
+    })).then((days) => { if (alive) setPriors({ key: emaId, days }); });
     return () => { alive = false; };
     // The key holds every trade field the warm-up depends on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -126,12 +122,12 @@ export function useTradeLevels(trade: TradeRecord, enabled: boolean, sessionWant
   const session = fetches && computed?.key === key ? computed.session : null;
   const ema200 = useMemo<Ema200Result | null>(() => {
     if (!emaTimeframe || !emaId || !fetches || computed?.key !== key || priors?.key !== emaId) return null;
-    if (priors.tooOld) return emaUnavailable(emaTimeframe, TOO_OLD_1M);
     // A 1m chart reads only 1m history: 5m bars there would be drawn as if they were 1m. Coarser charts aggregate either.
     const days = priors.days.filter((day): day is DayCandles => day !== null);
-    const base = computed.session?.baseTimeframe ?? days.at(-1)?.baseTimeframe;
-    const history = days.filter((day) => emaTimeframe !== "1m" || day.baseTimeframe === base).flatMap((day) => day.candles);
-    return computeEma200([...history, ...(computed.session?.candles ?? [])], emaTimeframe);
+    const sessionBars = emaTimeframe === "1m" && computed.session?.baseTimeframe !== "1m" ? [] : (computed.session?.candles ?? []);
+    const history = days.filter((day) => emaTimeframe !== "1m" || day.baseTimeframe === "1m").flatMap((day) => day.candles);
+    if (emaTimeframe === "1m" && history.length === 0 && sessionBars.length === 0) return emaUnavailable(emaTimeframe, NO_1M_HISTORY);
+    return computeEma200([...history, ...sessionBars], emaTimeframe);
   }, [emaTimeframe, emaId, fetches, key, computed, priors]);
 
   const planned = useMemo(() => (enabled ? plannedLineSources(plans, trade) : []), [enabled, plans, trade]);
