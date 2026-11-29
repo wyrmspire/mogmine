@@ -120,7 +120,7 @@ export function PartialsCard({ trade, rSize, shield, zone }: { trade: TradeRecor
   return (
     <section className="partials-card" aria-label="Partial exits" style={CARD_STYLE}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-        <span className="eyebrow" style={{ fontSize: 10, letterSpacing: "0.08em", color: "var(--gold-mid, #d4af37)" }}>PARTIALS · {view.status}</span>
+        <span className="eyebrow" style={{ fontSize: 10, letterSpacing: "0.08em", color: "var(--gold-mid)" }}>PARTIALS · {view.status}</span>
         <span style={{ fontSize: 12, fontVariantNumeric: "tabular-nums" }}>{view.resultLabel} {view.result}{view.riskMultiple ? ` · ${view.riskMultiple}` : ""}</span>
       </div>
 
@@ -189,7 +189,7 @@ export function PlanVsActualSection({ comparison }: { comparison: PlanVsActualCo
   return (
     <div className="plan-vs-actual-card" style={CARD_STYLE}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-        <span className="eyebrow" style={{ fontSize: 10, letterSpacing: "0.08em", color: "var(--gold-mid, #d4af37)" }}>PLAN VS ACTUAL</span>
+        <span className="eyebrow" style={{ fontSize: 10, letterSpacing: "0.08em", color: "var(--gold-mid)" }}>PLAN VS ACTUAL</span>
         <span style={{ fontSize: 11, fontWeight: 600, color: fidelityColor }}>{comparison.fidelity}</span>
       </div>
       <table style={{ ...TABLE_STYLE, fontSize: 12, tableLayout: "auto", borderCollapse: "collapse" }}>

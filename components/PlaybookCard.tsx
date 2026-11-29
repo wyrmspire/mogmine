@@ -124,6 +124,7 @@ export function PlaybookCard({ data, example, shield, zone }: {
                 </button>
                 {choices.length > 0 && (
                   <select
+                    className="num"
                     aria-label="Choose the pinned teaching example"
                     value={pinSelect}
                     onChange={(event) => setPlaybookPinnedExample(data.playbook_id, event.target.value || null)}
@@ -142,7 +143,13 @@ export function PlaybookCard({ data, example, shield, zone }: {
                 {cells.map((cell) => (
                   <div className="stat" key={cell.label}>
                     <small id={`stat-${data.playbook_id}-${cell.label}`}>{cell.label}</small>
-                    <b aria-labelledby={`stat-${data.playbook_id}-${cell.label}`} className={cell.value.length > 8 ? "playbook-stat-text" : undefined}>{cell.value}</b>
+                    <b
+                      aria-labelledby={`stat-${data.playbook_id}-${cell.label}`}
+                      className={cell.value.length > 8 ? "playbook-stat-text" : "num"}
+                      style={{ fontVariantNumeric: "tabular-nums" }}
+                    >
+                      {cell.value}
+                    </b>
                   </div>
                 ))}
               </div>
@@ -219,7 +226,19 @@ function ExampleChart({ ref, example, shield, zone, onRendered }: {
       ) : bars.state === "loading" ? (
         <div className="chart-skeleton"><div className="skeleton" /></div>
       ) : (
-        <div className="chart-skeleton"><span>Example chart unavailable. <Link href={`/trades/${example.id}`} aria-label={`Open trade ${example.symbol} to load candles`}>Open the trade</Link> to load candles.</span></div>
+        <div className="chart-skeleton">
+          <span>
+            Example chart unavailable.{" "}
+            <Link
+              href={`/trades/${example.id}`}
+              aria-label={`Open trade ${example.symbol} to load candles`}
+              style={{ minHeight: 44, display: "inline-flex", alignItems: "center", textDecoration: "underline" }}
+            >
+              Open the trade
+            </Link>{" "}
+            to load candles.
+          </span>
+        </div>
       )}
     </div>
   );

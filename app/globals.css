@@ -117,7 +117,7 @@
 
 /* ───────────────────────── Base ───────────────────────── */
 * { box-sizing: border-box; }
-html { background: var(--bg-obsidian); overscroll-behavior: contain; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html { background: var(--bg-obsidian); overflow-x: clip; overscroll-behavior: contain; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   margin: 0;
   min-height: 100dvh;
@@ -782,6 +782,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
 .chip.outlined { background: none; border-style: dashed; color: var(--text-muted); }
 .inline-form { display: flex; gap: 8px; flex-wrap: wrap; }
 .inline-form input { flex: 1; min-width: 8rem; min-height: 46px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-inset); padding: 9px 10px; font-size: max(16px, 1rem); outline: none; }
+.stage-panel textarea:focus-visible, .add-notes-section textarea:focus-visible, .field input:focus-visible, .field select:focus-visible, .price-row input:focus-visible, .inline-form input:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 
 /* Full-screen chart (UX-25): the button in portrait, automatically in phone landscape. */
 .chart-card.fullscreen { position: fixed; inset: 0; z-index: 50; margin: 0; border-radius: 0; border: 0; display: flex; flex-direction: column; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); background: var(--bg-surface); }

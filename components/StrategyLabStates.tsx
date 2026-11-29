@@ -1,32 +1,87 @@
-export function StrategyLabOfflineNotice() {
-  return <p className="sl-notice" role="status" aria-live="polite">Offline mode: local recipes and cached bars remain available; archive and history refreshes will recover when you reconnect.</p>;
+"use client";
+
+import { NamedScreenState } from "./NamedScreenState";
+
+export function StrategyLabOfflineNotice({ onRetry }: { onRetry?: () => void } = {}) {
+  return (
+    <NamedScreenState
+      kind="offline"
+      variant="banner"
+      title="Offline mode"
+      body="Local recipes and cached bars remain available; archive and history refreshes will recover when you reconnect."
+      actionKind={onRetry ? "retry" : "open_tools"}
+      actionHref={onRetry ? undefined : "/tune"}
+      onAction={onRetry}
+    />
+  );
 }
 
 export function StrategyLabEmptyArchive({ onLoad }: { onLoad: () => void }) {
-  return <section className="sl-card" aria-label="Empty MES archive" role="status">
-    <h3 className="sl-card-title">MES archive is empty</h3>
-    <p className="sl-hint">No sessions are cached yet. Load the archive to add history for Strategy Lab runs.</p>
-    <button type="button" className="sl-btn sl-btn--primary" onClick={onLoad}>Load MES Archive</button>
-  </section>;
+  return (
+    <NamedScreenState
+      kind="empty"
+      title="MES archive is empty"
+      body="No sessions are cached yet. Load the archive to add history for Strategy Lab runs."
+      actionKind="retry"
+      actionLabel="Load MES Archive"
+      actionVariant="primary"
+      onAction={onLoad}
+      className="sl-card"
+    />
+  );
 }
 
-export function StrategyLabEmptyRecipes() {
-  return <section className="sl-card" aria-label="Empty recipe list" role="status">
-    <h3 className="sl-card-title">No recipes yet</h3>
-    <p className="sl-hint">Create a recipe, load the starter recipe, or import a backup to begin.</p>
-  </section>;
+export function StrategyLabEmptyRecipes({ onLoadStarter }: { onLoadStarter?: () => void } = {}) {
+  return (
+    <NamedScreenState
+      kind="empty"
+      title="No recipes yet"
+      body="Create a recipe, load the starter recipe, or import a backup to begin."
+      actionKind={onLoadStarter ? "add_trade" : "open_tools"}
+      actionLabel={onLoadStarter ? "Load starter recipe" : "Open Tools"}
+      actionHref={onLoadStarter ? undefined : "/tune"}
+      onAction={onLoadStarter}
+      className="sl-card"
+    />
+  );
+}
+
+export function StrategyLabFilteredEmpty({ onReset }: { onReset: () => void }) {
+  return (
+    <NamedScreenState
+      kind="filtered_empty"
+      title="No recipes match this playbook"
+      body="Switch back to All recipes or create a recipe for this playbook."
+      actionKind="reset_filters"
+      actionLabel="Show all recipes"
+      onAction={onReset}
+      className="sl-card"
+    />
+  );
 }
 
 export function StrategyLabRunLoading({ done, total }: { done: number; total: number }) {
-  return <div className="sl-status" aria-busy="true" role="status" aria-label="Loading run history">
-    <p role="status" aria-live="polite" style={{ margin: 0 }}>Loading bars · {done} of {total} sessions</p>
-  </div>;
+  return (
+    <NamedScreenState
+      kind="loading"
+      title="Loading run history"
+      body={`Loading bars · ${done} of ${total} sessions`}
+      skeletonCount={1}
+      className="sl-status"
+    />
+  );
 }
 
 export function StrategyLabRunError({ message, onRetry }: { message: string; onRetry: () => void }) {
-  return <div className="sl-status sl-status--error" role="alert" aria-label="Run history error">
-    <p role="alert" style={{ margin: 0 }}>{message}</p>
-    <button type="button" className="sl-btn" onClick={onRetry}>Retry</button>
-  </div>;
+  return (
+    <NamedScreenState
+      kind="error"
+      variant="banner"
+      title="Run history error"
+      body={`${message} Your saved recipes were not changed.`}
+      actionKind="retry"
+      actionLabel="Retry"
+      onAction={onRetry}
+    />
+  );
 }
-

@@ -5,6 +5,7 @@
 // fetches (invariant 2). Answers go to `mogmine-drills-v1` (CD-2b), never to `take_again`.
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { NamedScreenState } from "./NamedScreenState";
 import { TradeChart } from "./TradeChart";
 import type { StoredCandles } from "@/lib/candles";
 import { DRILL_HIDDEN, DRILL_SCORE_MIN_ANSWERS, cutAtEntry, drillRevealRuleNote, drillSkipReason, isMiss, missesDeck, playbookDeck, takeVsPass, warmupDeck } from "@/lib/drills";
@@ -22,6 +23,7 @@ import { buildMarks } from "@/lib/trade-marks";
 import { TIMEFRAME_MINUTES, candleCacheKey, processRead } from "@/lib/trades";
 import { resolveRSize, resultR, riskR } from "@/lib/r-size";
 import { useAccounts } from "@/lib/accounts-store";
+import { openAddTrade, useOnline } from "@/lib/ui";
 import type { RSizeOptions, TradeRecord } from "@/lib/trades";
 
 const SKIP_TEXT: Record<DrillSkip, string> = {
@@ -31,11 +33,14 @@ const ANSWERS: readonly [DrillAnswer, string][] = [["take", "Take it"], ["smalle
 
 export function DrillScreen() {
   const journal = useJournal();
-  const { records } = useDrills();
+  const { records, saved } = useDrills();
   const prefs = usePrefs();
   const accounts = useAccounts();
+  const online = useOnline();
   const rSize = useMemo(() => ({ accounts: accounts.accounts, prefs }), [accounts.accounts, prefs]);
   const [bars, setBars] = useState<Map<string, StoredCandles> | null>(null);
+  const [barLoadError, setBarLoadError] = useState<string | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
   const [deck, setDeck] = useState<(Deck & { name: string; playbook: string | null }) | null>(null);
   const [position, setPosition] = useState(0);
   const [answered, setAnswered] = useState<Map<string, DrillAnswer>>(new Map());
@@ -48,13 +53,24 @@ export function DrillScreen() {
     if (!journal.hydrated) return;
     let alive = true;
     const candidates = journal.trades.filter((trade) => drillSkipReason(trade, now, true) === null);
-    void Promise.all(candidates.map(async (trade) => [trade.id, await idbGet<StoredCandles>(candleCacheKey(trade)).catch(() => undefined)] as const))
+    void Promise.all(candidates.map(async (trade) => [trade.id, await idbGet<StoredCandles>(candleCacheKey(trade))] as const))
       .then((entries) => {
         if (!alive) return;
+        setBarLoadError(null);
         setBars(new Map(entries.flatMap(([id, stored]) => (stored?.candles?.length ? [[id, stored] as const] : []))));
+      })
+      .catch(() => {
+        if (!alive) return;
+        setBarLoadError("Could not read cached bars on this device.");
       });
     return () => { alive = false; };
-  }, [journal.hydrated, journal.trades, now]);
+  }, [journal.hydrated, journal.trades, now, reloadNonce]);
+
+  const retryBars = () => {
+    setBarLoadError(null);
+    setBars(null);
+    setReloadNonce((n) => n + 1);
+  };
 
   const hasBars = useMemo(() => (id: string) => Boolean(bars?.has(id)), [bars]);
   const byId = useMemo(() => new Map(journal.trades.map((trade) => [trade.id, trade])), [journal.trades]);
@@ -63,11 +79,32 @@ export function DrillScreen() {
   const score = useMemo(() => takeVsPass(records, journal.trades, rSize), [records, journal.trades, rSize]);
   const accuracy = useMemo(() => drillAccuracy(records, journal.trades, rSize), [records, journal.trades, rSize]);
 
+  if (barLoadError) {
+    return (
+      <div className="page drill-page">
+        <div className="page-head"><div><span className="eyebrow">Drills</span><h1>Take it?</h1></div></div>
+        <NamedScreenState
+          kind="error"
+          title="Could not load drill bars"
+          body={`${barLoadError} Your saved trades and drill answers were not changed.`}
+          actionKind="retry"
+          onAction={retryBars}
+          secondaryAction={{ label: "Open Tools", href: "/tune", variant: "secondary" }}
+        />
+      </div>
+    );
+  }
+
   if (!journal.hydrated || !bars) {
     return (
-      <div className="page drill-page" role="status" aria-label="Loading drills…">
+      <div className="page drill-page">
         <div className="page-head"><div><span className="eyebrow">Drills</span><h1>Loading…</h1></div></div>
-        <div className="skeleton" style={{ height: 320 }} aria-hidden="true" />
+        <NamedScreenState
+          kind="loading"
+          title="Loading drills…"
+          body="Checking saved trades and cached bars on this device."
+          skeletonCount={1}
+        />
       </div>
     );
   }
@@ -77,9 +114,11 @@ export function DrillScreen() {
 
   if (!deck) {
     const warm = warmupDeck(journal.trades, now, hasBars, now);
+    const hasReadyDeck = warm.trade_ids.length > 0 || Boolean(misses?.trade_ids.length);
     return (
       <div className="page drill-page">
         <div className="page-head"><div><span className="eyebrow">Drills</span><h1>Take it?</h1><p>Judge your own older trades from the chart at entry. The result shows after you answer.</p></div></div>
+        <DrillStatusBanners online={online} saved={saved} quarantinedCount={journal.quarantined.length} onRetry={retryBars} />
         <div className="specular-card card-pad drill-decks">
           <button type="button" className="btn-primary" disabled={!warm.trade_ids.length} onClick={() => start(warm, "Warm-up")} aria-label={`Start Warm-up drill, ${warm.trade_ids.length} ${warm.trade_ids.length === 1 ? "trade" : "trades"}`}>
             Warm-up · {warm.trade_ids.length} {warm.trade_ids.length === 1 ? "trade" : "trades"}
@@ -96,20 +135,41 @@ export function DrillScreen() {
           </div>
           <SkipLine skipped={warm.skipped} />
         </div>
+        {!hasReadyDeck && (
+          <NamedScreenState
+            kind="empty"
+            title="No trades ready to drill yet"
+            body="Closed real trades older than 7 days with saved bars appear here. Open trades in your feed to cache bars, or log a trade."
+            actionKind="add_trade"
+            actionLabel="＋ Add a trade"
+            onAction={openAddTrade}
+            secondaryAction={{ label: "Open the feed", href: "/feed", variant: "secondary" }}
+            style={{ marginTop: 14 }}
+          />
+        )}
         <ScoreCard score={score} accuracy={accuracy} />
       </div>
     );
   }
 
   if (!trade) {
+    const isDone = deck.trade_ids.length > 0;
     return (
       <div className="page drill-page">
-        <div className="page-head"><div><span className="eyebrow">Drills · {deck.name}</span><h1>{deck.trade_ids.length ? "Deck done" : "Nothing to drill"}</h1></div></div>
-        <div className="specular-card card-pad drill-decks">
-          <p className="num">{answered.size} answered this round.</p>
+        <div className="page-head"><div><span className="eyebrow">Drills · {deck.name}</span><h1>{isDone ? "Deck done" : "Nothing to drill"}</h1></div></div>
+        <DrillStatusBanners online={online} saved={saved} quarantinedCount={journal.quarantined.length} onRetry={retryBars} />
+        <NamedScreenState
+          kind={isDone ? "caught_up" : "empty"}
+          title={isDone ? "Deck done" : "Nothing to drill"}
+          body={isDone ? `${answered.size} answered this round.` : "No eligible trades with saved bars matched this deck."}
+          actionLabel="Choose another deck"
+          actionAriaLabel="Choose another drill deck"
+          actionVariant="primary"
+          onAction={() => setDeck(null)}
+          secondaryAction={!isDone ? { label: "Open the feed", href: "/feed", variant: "secondary" } : undefined}
+        >
           <SkipLine skipped={deck.skipped} />
-          <button type="button" className="btn-primary" onClick={() => setDeck(null)} aria-label="Choose another drill deck">Choose another deck</button>
-        </div>
+        </NamedScreenState>
         <ScoreCard score={score} accuracy={accuracy} />
       </div>
     );
@@ -120,6 +180,7 @@ export function DrillScreen() {
   return (
     <div className="page drill-page">
       <div className="page-head"><div><span className="eyebrow num">Drills · {deck.name} · {position + 1} of {deck.trade_ids.length}</span><h1>Take it?</h1></div></div>
+      <DrillStatusBanners online={online} saved={saved} quarantinedCount={journal.quarantined.length} onRetry={retryBars} />
       <DrillCard
         key={trade.id}
         trade={trade}
@@ -174,7 +235,7 @@ function DrillCard({ trade, stored, answer, showPlaybook, zone, privacy, onAnswe
           ? <TradeChart trade={trade} bars={stored.candles} timeframe={timeframe} marks={marks} zone={zone} privacy={privacy} />
           : frontBars.length
             ? <TradeChart trade={sealedTrade} bars={frontBars} timeframe={timeframe} marks={[]} zone={zone} privacy={privacy} />
-            : <div className="chart-skeleton"><span>No bars before the entry were saved.</span></div>}
+            : <div className="chart-skeleton" role="status" aria-live="polite" data-screen-state="empty"><span>No bars before the entry were saved.</span></div>}
       </div>
       <div className="card-pad">
         {!answer ? (
@@ -236,6 +297,48 @@ function DrillCard({ trade, stored, answer, showPlaybook, zone, privacy, onAnswe
         )}
       </div>
     </div>
+  );
+}
+
+function DrillStatusBanners({ online, saved, quarantinedCount, onRetry }: {
+  online: boolean;
+  saved: boolean;
+  quarantinedCount: number;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      {!online && (
+        <NamedScreenState
+          kind="offline"
+          variant="banner"
+          title="Offline mode"
+          body="Drills use trades and bars already cached on this device. Reconnect and open newer trades to cache bars."
+          actionKind="retry"
+          onAction={onRetry}
+        />
+      )}
+      {!saved && (
+        <NamedScreenState
+          kind="error"
+          variant="banner"
+          title="Could not save drill answer"
+          body="Device storage rejected the latest write. Open Tools to export a backup and free space."
+          actionKind="open_tools"
+          actionHref="/tune"
+        />
+      )}
+      {quarantinedCount > 0 && (
+        <NamedScreenState
+          kind="recovery"
+          variant="banner"
+          title="Recovery needed"
+          body={`${quarantinedCount} malformed journal ${quarantinedCount === 1 ? "record needs" : "records need"} recovery. Open Tools to export them.`}
+          actionKind="open_tools"
+          actionHref="/tune"
+        />
+      )}
+    </>
   );
 }
 

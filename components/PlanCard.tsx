@@ -14,6 +14,13 @@ interface PlanCardProps {
   zone: string;
 }
 
+const QUICK_STARTS: ReadonlyArray<{ preset: PlanPreset; label: string; time: string }> = [
+  { preset: "pre_globex", label: "Pre-Globex", time: "17:00 CT" },
+  { preset: "pre_market", label: "Pre-market", time: "08:30 CT" },
+  { preset: "pre_power_hour", label: "Pre-power hour", time: "14:00 CT" },
+  { preset: "pre_moc", label: "Pre-MOC", time: "14:50 CT" },
+];
+
 export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
   const { plans, saved } = usePlansStore();
   const sessionPlans = plans.filter((p) => p.session_date === sessionDate && !p.archived);
@@ -37,15 +44,13 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
 
   return (
     <>
-      <div className="specular-card plan-card" style={{ margin: "14px 0" }}>
+      <section className="specular-card plan-card" style={{ margin: "14px 0" }} aria-label="Planning sessions">
         <div className="card-pad">
-          <div className="plan-card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: sessionPlans.length ? 10 : 0 }}>
+          <div className="plan-card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: sessionPlans.length ? 10 : 0 }}>
             <div>
-              <span className="eyebrow" style={{ fontSize: "0.6875rem", letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--text-muted)", fontWeight: 700 }}>
-                Planning Sessions
-              </span>
+              <span className="eyebrow">Planning Sessions</span>
               <h3 style={{ margin: "2px 0 0", fontSize: "0.9375rem", fontWeight: 750 }}>
-                {sessionPlans.length ? `${sessionPlans.length} ${sessionPlans.length === 1 ? "plan" : "plans"} for this session` : "No session plan"}
+                {sessionPlans.length ? <><span className="num">{sessionPlans.length}</span> {sessionPlans.length === 1 ? "plan" : "plans"} for this session</> : "No session plan"}
               </h3>
             </div>
             <button
@@ -71,6 +76,7 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
                   key={plan.id}
                   className="plan-item-row"
                   style={{
+                    minHeight: 44,
                     background: "var(--bg-inset)",
                     border: "1px solid var(--border-subtle)",
                     borderRadius: 8,
@@ -90,25 +96,18 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
                   }}
                 >
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                       <b style={{ fontSize: "0.8125rem", color: "var(--text-primary)" }}>{plan.name}</b>
                       {plan.bias && (
-                        <span
-                          className={`seal ${plan.bias === "bullish" ? "full" : ""}`}
-                          style={{
-                            fontSize: "0.6875rem",
-                            padding: "1px 6px",
-                            textTransform: "capitalize",
-                          }}
-                        >
+                        <span className="tag-chip" style={{ textTransform: "capitalize" }}>
                           {plan.bias}
                         </span>
                       )}
                     </div>
                     <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2, display: "flex", gap: 10, flexWrap: "wrap" }}>
-                      <span>{plan.levels.length} {plan.levels.length === 1 ? "level" : "levels"}</span>
+                      <span className="num">{plan.levels.length} {plan.levels.length === 1 ? "level" : "levels"}</span>
                       {plan.watch_playbook_ids.length > 0 && (
-                        <span>{plan.watch_playbook_ids.length} setups watched</span>
+                        <span className="num">{plan.watch_playbook_ids.length} {plan.watch_playbook_ids.length === 1 ? "setup" : "setups"} watched</span>
                       )}
                       {plan.observations && (
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: 160 }}>
@@ -138,42 +137,21 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
               <span style={{ fontSize: "0.75rem", color: "var(--text-muted)", width: "100%", marginBottom: 2 }}>
                 Quick start before trading:
               </span>
-              <button
-                type="button"
-                className="chip"
-                style={{ minHeight: 44, minWidth: 44 }}
-                onClick={() => openNew("pre_globex")}
-              >
-                Pre-Globex (17:00 CT)
-              </button>
-              <button
-                type="button"
-                className="chip"
-                style={{ minHeight: 44, minWidth: 44 }}
-                onClick={() => openNew("pre_market")}
-              >
-                Pre-market (08:30 CT)
-              </button>
-              <button
-                type="button"
-                className="chip"
-                style={{ minHeight: 44, minWidth: 44 }}
-                onClick={() => openNew("pre_power_hour")}
-              >
-                Pre-power hour (14:00 CT)
-              </button>
-              <button
-                type="button"
-                className="chip"
-                style={{ minHeight: 44, minWidth: 44 }}
-                onClick={() => openNew("pre_moc")}
-              >
-                Pre-MOC (14:50 CT)
-              </button>
+              {QUICK_STARTS.map(({ preset, label, time }) => (
+                <button
+                  key={preset}
+                  type="button"
+                  className="chip"
+                  style={{ minHeight: 44, minWidth: 44 }}
+                  onClick={() => openNew(preset)}
+                >
+                  {label} <span className="num">({time})</span>
+                </button>
+              ))}
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {reviewPlan && (
         <SessionReview plan={reviewPlan} trades={trades} zone={zone} onClose={() => setReviewId(null)} />

@@ -25,11 +25,25 @@ Every screen change names the trader decision it supports, keeps price action an
 
 ## Invariants and historical incidents
 
-Current invariants: no hollow candles; continuous candle shrinking down to approximately 1px when zoomed out; hit-testing remains accurate at thin widths; review queues exclude replay/sample trades; Shield is display-only; agent provenance is visible; and design regression checks are merge-blocking.
+Current invariants (enforced by Wave 7–9 gates):
+- **Contrast & palette parity (`DS-01`, `DS-12`)**: All dark-surface tokens (`--text-primary` at APCA `Lc >= 75`; `--text-muted`, `--text-faint`, `--chart-axis-text`, `--loss-text`, `--profit-text` at `Lc >= 60` and WCAG 2.2 AA `>= 4.5`) and `lib/shareCard.ts` / `lib/chart-paint.ts` fallbacks are checked in `lib/__tests__/contrast.test.ts`.
+- **Chart rendering & canvas hygiene (`DS-02`)**: Filled candles keep grayscale luminance separation (`contrast.test.ts`); continuous candle shrinking down to ~1px when zoomed out; hit-testing remains accurate at thin widths; `PositionBoxPrimitive` and `SessionLevelsPrimitive` use DPR-safe snapping, keep `paneViews()` reference-stable, enforce `vertTouchDrag: false` and `takeScreenshot(true)`, and never call `getComputedStyle()` per frame (`lib/__tests__/canvas-primitives-audit.test.ts`).
+- **Honest rates (`DS-03`)**: `formatRateWithCount` renders `num/den` with `early` below `n = 10` (`n >= 10` includes percentage) across stats, playbooks, and review summaries.
+- **Process vs. risk separation (`DS-04`)**: `Account Guardrails` (drawdown/account limits) and `Skill Challenges` (process streaks and rule-following) stay separate; gold and encouragement describe process, never dollars won.
+- **Facts, replay & sample isolation (`DS-05`, `RM-F4`, `RM-J3`)**: Review queues and live totals exclude replay/sample trades; `SampleDataControls` keeps demo trades isolated with explicit count/toggle/confirm-remove controls; `StrategyLabHoldoutCard` labels simulated runs `Hypothetical` and enforces chronological discovery vs. frozen held-out validation splits.
+- **Disclosure & provenance (`DS-06`, `DS-07`, `DS-10`, `RM-E6`)**: Shield is display-only; agent provenance is visible; Trade Detail keeps chart and essential facts at level one while gating secondary evidence behind `TradeDetailSecondaryDisclosure`.
 
-Historical defects that must not return: the `MIN_BAR_SPACING_PX = 3` zoom floor, hiding editable quantity behind Shield, bare percentages without denominators, replay trades entering live totals, and relying on color alone for direction.
+Historical incidents (must not return):
+- The `MIN_BAR_SPACING_PX = 3` zoom floor.
+- Hiding editable quantity behind Shield.
+- Bare percentages without `num/den` denominators or `early` small-sample markers.
+- Replay or sample trades entering live stats, review queues, or challenges.
+- Relying on color alone for direction or hollow-candle styling.
+- Low-contrast muted/faint text tokens (`< APCA Lc 60`) on obsidian/surface/elevated dark grounds.
+- Calling `getComputedStyle()` inside Canvas primitive render paths.
+- Mixing account drawdown guardrails with skill-challenge encouragement or presenting Strategy Lab discovery runs as realized or held-out validation.
 
 ## Verification gate
 
-The Integrator gate includes applicable design checks for every screen touched: contrast, grayscale candle direction, responsive visual regression at `390×844` and desktop width, named-state coverage, and touch/keyboard interaction. A check may be marked not applicable only with a written reason in the handoff.
+The Integrator gate includes applicable design checks for every screen touched: `lib/__tests__/contrast.test.ts` (WCAG 2.2 AA + APCA `Lc >= 60` / `>= 75` + grayscale candle direction), `lib/__tests__/canvas-primitives-audit.test.ts` (DPR snapping, `vertTouchDrag: false`, `takeScreenshot(true)`, no `getComputedStyle()`), `DS-03` `formatRateWithCount` coverage, responsive visual regression at `390×844` and desktop width, named-state coverage (`RM-F4`, `RM-J3`, `RM-E6`), and touch/keyboard interaction (`>= 44px`). A check may be marked not applicable only with a written reason in the handoff.
 

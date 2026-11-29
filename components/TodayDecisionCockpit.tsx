@@ -50,15 +50,17 @@ export function TodayDecisionCockpit(props: {
     },
   });
 
-  return <>
-    <NextActionsCard result={selectNextActions(actionSignals)} unverified={summary.dataConfidence.unverified} />
-    <CurrentFocusCard
-      reviews={props.reviews}
-      sessionDate={props.sessionDate}
-      accountId={props.activeAccountId}
-      accountName={props.activeAccountName}
-      accounts={props.accounts}
-    />
-    <SessionSummaryCard summary={summary} />
-  </>;
+  return (
+    <div role="region" aria-label="Today decision cockpit">
+      <NextActionsCard result={selectNextActions(actionSignals)} unverified={summary.dataConfidence.unverified} />
+      <CurrentFocusCard
+        reviews={props.reviews}
+        sessionDate={props.sessionDate}
+        accountId={props.activeAccountId}
+        accountName={props.activeAccountName}
+        accounts={props.accounts}
+      />
+      <SessionSummaryCard summary={summary} />
+    </div>
+  );
 }

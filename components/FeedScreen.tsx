@@ -4,13 +4,14 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useRef, type KeyboardEvent } from "react";
 import { DayHeader } from "./DayHeader";
 import { MoodStatsCard } from "./MoodCard";
+import { NamedScreenState } from "./NamedScreenState";
 import { TradeRow } from "./TradeRow";
 import { usePrefs } from "@/lib/prefs";
 import { useAccounts } from "@/lib/accounts-store";
 import { applyFilters, describeFilterParts, describeFilters, filterByAccountScope, filtersToQuery, groupByDay, hasActiveFilters, isReplayTrade, parseFilters } from "@/lib/selectors";
 import type { AccountScopeFilter, FeedFilters, FilterLookup, StatusFilter } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
-import { openAddTrade, rememberList } from "@/lib/ui";
+import { openAddTrade, rememberList, useOnline } from "@/lib/ui";
 
 const SCOPE_TABS: Array<{ value: AccountScopeFilter; label: string }> = [
   { value: "real", label: "Real" },
@@ -38,6 +39,7 @@ export function FeedScreen() {
   const router = useRouter();
   const pathname = usePathname();
   const accounts = useAccounts();
+  const online = useOnline();
   const searchParams = useSearchParams();
   const filters = parseFilters(searchParams);
   const rawScope = searchParams.get("scope");
@@ -71,7 +73,17 @@ export function FeedScreen() {
   };
 
   if (!journal.hydrated) {
-    return <div className="page" role="status" aria-label="Loading your journal…"><div className="page-head"><div><span className="eyebrow">Feed</span><h1>Loading your journal…</h1></div></div>{[0, 1, 2].map((key) => <div key={key} className="skeleton skeleton-row" />)}</div>;
+    return (
+      <div className="page">
+        <div className="page-head"><div><span className="eyebrow">Feed</span><h1>Loading your journal…</h1></div></div>
+        <NamedScreenState
+          kind="loading"
+          title="Loading your journal…"
+          body="Reading your saved trades and accounts on this device."
+          skeletonCount={3}
+        />
+      </div>
+    );
   }
 
   const nonSamples = journal.trades.filter((trade) => !trade.is_sample);
@@ -91,8 +103,39 @@ export function FeedScreen() {
   const open = () => rememberList({ ids: shown.map((trade) => trade.id), label: describeFilters(filters, lookup), href: buildFeedUrl("/feed", filters, scope) });
 
   return (
-    <div className="page">
+    <div className="page" data-screen-state={groups.length === 0 ? (filtered ? "filtered_empty" : "empty") : "ready"}>
       <div className="page-head"><div><span className="eyebrow">Feed</span><h1>Every trading day</h1></div></div>
+
+      {!online && (
+        <NamedScreenState
+          kind="offline"
+          variant="banner"
+          title="Offline mode"
+          body="Feed shows trades saved on this device. Remote sync and missing candles will recover when you reconnect."
+          actionKind="retry"
+          onAction={() => router.refresh()}
+        />
+      )}
+      {journal.saveState === "error" && (
+        <NamedScreenState
+          kind="error"
+          variant="banner"
+          title="Could not save journal changes"
+          body="Device storage could not save your latest edit. Open Tools to export a backup before clearing space."
+          actionKind="open_tools"
+          actionHref="/tune"
+        />
+      )}
+      {journal.quarantined.length > 0 && (
+        <NamedScreenState
+          kind="recovery"
+          variant="banner"
+          title="Recovery needed"
+          body={`${journal.quarantined.length} malformed journal ${journal.quarantined.length === 1 ? "record needs" : "records need"} recovery. Open Tools to export them.`}
+          actionKind="open_tools"
+          actionHref="/tune"
+        />
+      )}
 
       <div className="seg-tabs" role="tablist" aria-label="Account scope" style={{ marginBottom: 12 }}>
         {SCOPE_TABS.map((tab) => (
@@ -145,27 +188,38 @@ export function FeedScreen() {
       )}
 
       {groups.length === 0 ? (
-        <div className="specular-card empty-state">
-          {filtered ? (
-            <>
-              <h3>Nothing matches “{describeFilters(filters, lookup)}”</h3>
-              <p>{filters.status === "unreviewed" ? "Every trade in this view is reviewed." : "No trades fit these filters yet."}</p>
-              <div className="actions"><button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={clearFilters}>Clear filters</button></div>
-            </>
-          ) : scope === "replay" ? (
-            <>
-              <h3>No replay sessions yet</h3>
-              <p>Log pretend/bar-replay sessions to a Replay account (via + or your agent) so they stay out of your live stats.</p>
-              <div className="actions"><button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade}>＋ Add a trade</button></div>
-            </>
-          ) : (
-            <>
-              <h3>No trades yet</h3>
-              <p>Log your first trade to start the journal.</p>
-              <div className="actions"><button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade}>＋ Add a trade</button></div>
-            </>
-          )}
-        </div>
+        filtered ? (
+          <NamedScreenState
+            kind="filtered_empty"
+            title={`Nothing matches “${describeFilters(filters, lookup)}”`}
+            body={filters.status === "unreviewed" ? "Every trade in this view is reviewed." : "No trades fit these filters yet."}
+            actionKind="reset_filters"
+            actionLabel="Clear filters"
+            actionVariant="secondary"
+            onAction={clearFilters}
+          />
+        ) : scope === "replay" ? (
+          <NamedScreenState
+            kind="empty"
+            title="No replay sessions yet"
+            body="Log pretend/bar-replay sessions to a Replay account (via + or your agent) so they stay out of your live stats."
+            actionKind="add_trade"
+            actionLabel="＋ Add a trade"
+            actionVariant="primary"
+            onAction={openAddTrade}
+            secondaryAction={hasRealTrades ? { label: "View Real trades", onClick: () => setScope("real"), variant: "secondary" } : undefined}
+          />
+        ) : (
+          <NamedScreenState
+            kind="empty"
+            title="No trades yet"
+            body="Log your first trade to start the journal."
+            actionKind="add_trade"
+            actionLabel="＋ Add a trade"
+            actionVariant="primary"
+            onAction={openAddTrade}
+          />
+        )
       ) : (
         <div ref={tradeListRef} onKeyDown={handleTradeListKeyDown} aria-describedby="feed-keyboard-hint">
           <p className="eyebrow" id="feed-keyboard-hint">J/K navigate · Enter open · Esc clear focus</p>

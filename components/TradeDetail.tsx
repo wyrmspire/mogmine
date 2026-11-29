@@ -14,7 +14,7 @@ import { RiskChips } from "./RiskChips";
 import { RiskLine } from "./RiskLine";
 import { useAccounts } from "@/lib/accounts-store";
 import { resolveRSize, resultR, riskR } from "@/lib/r-size";
-import { StopMovesEditor } from "./StopMovesEditor";
+import { TradeDetailSecondaryDisclosure } from "./TradeDetailSecondaryDisclosure";
 import { TradeCardSheet } from "./TradeCardSheet";
 import { RStrip } from "./RStrip";
 import { TradeChart } from "./TradeChart";
@@ -34,7 +34,7 @@ import { stopHistoryText } from "@/lib/risk-text";
 import { noCandlesMessage } from "@/lib/market-data/outcome";
 import { findNeighbourTrades } from "@/lib/neighbour-trades";
 import { derivePlanVsActual } from "@/lib/plan-vs-actual";
-import { approx, formatDuration, formatMoney, formatPoints, formatPrice, formatR } from "@/lib/format";
+import { formatDuration, formatMoney, formatPoints, formatPrice, formatR } from "@/lib/format";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import { withSamples } from "@/lib/selectors";
 import { formatSessionDate, sessionDate } from "@/lib/session";
@@ -53,7 +53,7 @@ import type { Timeframe, TradeRecord } from "@/lib/trades";
 import { useListContext, useOnline } from "@/lib/ui";
 import { getCandleFreshness } from "@/lib/freshness";
 import { DataNotesChip } from "./DataNotesChip";
-import { PartialsCard, PlanVsActualSection } from "./PartialsCard";
+import { PartialsCard } from "./PartialsCard";
 import { collectDataNotes } from "@/lib/data-notes";
 import { checkExitStopConsistency } from "@/lib/stop-facts";
 import { StopFacts } from "./StopFacts";
@@ -576,9 +576,7 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
             <TradeLevelEditor trade={trade} field="stop_loss_price" />
             <TradeLevelEditor trade={trade} field="planned_target_price" />
             <TradeLevelEditor trade={trade} field="key_level_price" />
-            <div title={ex?.coverage === "partial" ? "Partial estimate from the available candles inside the hold" : "Worst price against you during the hold, estimated from bars"}><small>HEAT (MAE){ex?.coverage === "partial" ? " · partial" : ""}</small><b className={mae == null ? "empty" : ""}>{mae == null ? "—" : approx(formatPoints(Math.min(0, mae), trade.symbol))}</b></div>
-            <div title={ex?.coverage === "partial" ? "Partial estimate from the available candles inside the hold" : "Best price in your favour during the hold, estimated from bars"}><small>BEST (MFE){ex?.coverage === "partial" ? " · partial" : ""}</small><b className={mfe == null ? "empty" : ""}>{mfe == null ? "—" : approx(formatPoints(Math.max(0, mfe), trade.symbol))}</b></div>
-            <div title={exitEff ? exitEff.summary : "Ratio of realized gain to the best gain available during the hold"}><small>EFFICIENCY{ex?.coverage === "partial" ? " · partial" : ""}</small><b className={exitEff?.efficiencyPercent == null ? "empty" : ""}>{exitEff?.efficiencyPercent != null ? `${exitEff.efficiencyPercent}%` : "—"}</b></div>
+            <div><small>RESULT R</small><b className={!open && r == null ? "empty" : tone}>{open ? "Open" : formatR(r)}</b></div>
           </div>
           {!open && (
             <div className="exit-reason-detail-row">
@@ -602,20 +600,17 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
           {trade.stop_loss_price == null && <RiskChips trade={trade} budgetUsd={rSize.cents / 100} shield={prefs.shield} />}
           {/* Stop facts stay at level one; history and execution detail are progressive disclosure (RM-E6). */}
           <StopFacts trade={trade} rSize={rSize} initialStopText={stopHistory} />
-          <details className="trade-secondary-disclosure">
-            <summary>More trade evidence</summary>
-            <div className="trade-secondary-content">
-              {/* The frozen first stop once the working stop has moved, or why R is blank (R-10). */}
-              {/* G2 (#36): Interactive stop-move editor & widening suggestion (UX-33) */}
-              <StopMovesEditor
-                trade={trade}
-                onChange={(moves) => updateTrade(trade.id, { stop_moves: moves })}
-                onSuggestMovedStop={!trade.quick_tags.includes("Moved Stop") ? () => updateTrade(trade.id, { quick_tags: [...trade.quick_tags, "Moved Stop"] }) : undefined}
-              />
-              <PartialsCard trade={trade} rSize={rSize} shield={prefs.shield} zone={zone} />
-              <PlanVsActualSection comparison={planVsActual} />
-            </div>
-          </details>
+          <TradeDetailSecondaryDisclosure
+            trade={trade}
+            mae={mae}
+            mfe={mfe}
+            exCoverage={ex?.coverage ?? null}
+            exitEff={exitEff}
+            planVsActual={planVsActual}
+            onStopMovesChange={(moves) => updateTrade(trade.id, { stop_moves: moves })}
+            onSuggestMovedStop={!trade.quick_tags.includes("Moved Stop") ? () => updateTrade(trade.id, { quick_tags: [...trade.quick_tags, "Moved Stop"] }) : undefined}
+            partials={<PartialsCard trade={trade} rSize={rSize} shield={prefs.shield} zone={zone} />}
+          />
         </div>
 
         {/* Mobile Pit Stop / Quick Takeaway sits right below the levels ribbon before secondary cards */}

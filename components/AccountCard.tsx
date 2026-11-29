@@ -72,9 +72,13 @@ function Limits({ account, summary, shield }: { account: TradingAccount; summary
     const share = limit.room_cents / account.rules.max_loss_cents;
     lines.push(
       <div key="limit" className={`account-limit ${limit.breached_at ? "reached" : ""}`}>
-        <span>{limit.breached_at
-          ? `Reached the loss limit on ${formatSessionDate(summary.rows.find((row) => row.at === limit.breached_at?.at)?.session ?? "")}`
-          : shield ? `Room before the loss limit · ${pct(share)}` : `Room before the loss limit · ${formatBalance(Math.max(0, limit.room_cents))}`}</span>
+        <span>
+          {limit.breached_at
+            ? <>Reached the loss limit on <span className="num">{formatSessionDate(summary.rows.find((row) => row.at === limit.breached_at?.at)?.session ?? "")}</span></>
+            : shield
+              ? <>Room before the loss limit · <span className="num">{pct(share)}</span></>
+              : <>Room before the loss limit · <span className="num">{formatBalance(Math.max(0, limit.room_cents))} / {formatBalance(account.rules.max_loss_cents)}</span></>}
+        </span>
         <Meter value={share} label={`${pct(Math.max(0, share))} of the loss limit left`} />
       </div>,
     );
@@ -83,7 +87,13 @@ function Limits({ account, summary, shield }: { account: TradingAccount; summary
     const share = daily.today_room_cents / daily.limit_cents;
     lines.push(
       <div key="daily" className={`account-limit ${daily.today_room_cents <= 0 ? "reached" : ""}`}>
-        <span>{daily.today_room_cents <= 0 ? "Reached today's loss limit" : shield ? `Room today · ${pct(share)}` : `Room today · ${formatBalance(daily.today_room_cents)}`}</span>
+        <span>
+          {daily.today_room_cents <= 0
+            ? "Reached today's loss limit"
+            : shield
+              ? <>Room today · <span className="num">{pct(share)}</span></>
+              : <>Room today · <span className="num">{formatBalance(daily.today_room_cents)} / {formatBalance(daily.limit_cents)}</span></>}
+        </span>
         <Meter value={share} label={`${pct(Math.max(0, share))} of today's loss limit left`} />
       </div>,
     );
@@ -92,7 +102,13 @@ function Limits({ account, summary, shield }: { account: TradingAccount; summary
     const share = (summary.balance_cents - summary.starting_cents) / account.rules.profit_target_cents;
     lines.push(
       <div key="target" className="account-limit">
-        <span>{target.reached_at ? "Target reached" : shield ? `Toward the target · ${pct(Math.max(0, share))}` : `${formatBalance(target.remaining_cents)} to the target`}</span>
+        <span>
+          {target.reached_at
+            ? "Target reached"
+            : shield
+              ? <>Toward the target · <span className="num">{pct(Math.max(0, share))}</span></>
+              : <><span className="num">{formatBalance(target.remaining_cents)}</span> left / <span className="num">{formatBalance(account.rules.profit_target_cents)}</span> target</>}
+        </span>
         <Meter value={share} label={`${pct(Math.max(0, share))} of the profit target`} />
       </div>,
     );
@@ -168,6 +184,7 @@ function OneAccount({ account, shield }: { account: TradingAccount; shield: bool
         <button
           type="button"
           className="account-r-nudge num"
+          style={{ minHeight: 44 }}
           onClick={() => setEditing(true)}
           aria-label={shield ? "Using default R — set account R" : `Using ${defaultRText} default — set account R`}
         >
@@ -204,7 +221,7 @@ function OneAccount({ account, shield }: { account: TradingAccount; shield: bool
           <Limits account={account} summary={summary} shield={shield} />
         </>
       )}
-      {notes.length > 0 && <p className="account-notes">{notes.join(" · ")}</p>}
+      {notes.length > 0 && <p className="account-notes num">{notes.join(" · ")}</p>}
 
       {!calmReplay && checking && (
         <form
@@ -219,30 +236,30 @@ function OneAccount({ account, shield }: { account: TradingAccount; shield: bool
           aria-label={`Match broker balance for ${account.name}`}
         >
           <label className="field"><span>Balance your broker shows ($)</span>
-            <input inputMode="decimal" autoFocus value={actual} placeholder={(summary.balance_cents / 100).toFixed(2)} onChange={(event) => setActual(event.target.value)} />
+            <input className="num" inputMode="decimal" autoFocus value={actual} placeholder={(summary.balance_cents / 100).toFixed(2)} onChange={(event) => setActual(event.target.value)} />
           </label>
-          <p className="muted">{actualCents == null ? "The difference is kept as an adjustment, for fees or trades not logged. Old trades are not changed." : `Adjustment: ${formatCents(actualCents - summary.balance_cents)}`}</p>
+          <p className="muted num">{actualCents == null ? "The difference is kept as an adjustment, for fees or trades not logged. Old trades are not changed." : `Adjustment: ${formatCents(actualCents - summary.balance_cents)}`}</p>
           <div className="actions">
-            <button type="submit" className="btn-secondary" disabled={actualCents == null} aria-label="Save broker balance check">Save</button>
-            <button type="button" className="btn-ghost" onClick={() => setChecking(false)} aria-label="Cancel broker balance check">Cancel</button>
+            <button type="submit" className="btn-secondary" style={{ minHeight: 44 }} disabled={actualCents == null} aria-label="Save broker balance check">Save</button>
+            <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={() => setChecking(false)} aria-label="Cancel broker balance check">Cancel</button>
           </div>
         </form>
       )}
 
       <div className="actions account-actions">
-        {!replay && !checking && !shield && <button type="button" className="btn-secondary" onClick={() => setChecking(true)} aria-label={`Match broker balance for ${account.name}`}>Match broker balance</button>}
-        <button type="button" className="btn-secondary" onClick={() => setEditing(true)} aria-label={`Edit ${account.name}`}>Edit</button>
+        {!replay && !checking && !shield && <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={() => setChecking(true)} aria-label={`Match broker balance for ${account.name}`}>Match broker balance</button>}
+        <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={() => setEditing(true)} aria-label={`Edit ${account.name}`}>Edit</button>
       </div>
 
       {summary.rows.length > 0 && !shield && (
         <details className="account-history">
-          <summary aria-label={`Show history for ${account.name}: ${summary.closedTrades} ${summary.closedTrades === 1 ? "trade" : "trades"} across ${summary.sessions} ${summary.sessions === 1 ? "day" : "days"}`}>History <span>{summary.closedTrades} {summary.closedTrades === 1 ? "trade" : "trades"} · {summary.sessions} {summary.sessions === 1 ? "day" : "days"}</span></summary>
+          <summary style={{ minHeight: 44 }} aria-label={`Show history for ${account.name}: ${summary.closedTrades} ${summary.closedTrades === 1 ? "trade" : "trades"} across ${summary.sessions} ${summary.sessions === 1 ? "day" : "days"}`}>History <span className="num">{summary.closedTrades} {summary.closedTrades === 1 ? "trade" : "trades"} · {summary.sessions} {summary.sessions === 1 ? "day" : "days"}</span></summary>
           <ol>
             {[...summary.rows].reverse().slice(0, 30).map((row) => {
               const trade = row.kind === "trade" ? byId.get(row.trade_id) : null;
               return (
                 <li key={row.kind === "trade" ? row.trade_id : row.check_id}>
-                  {trade ? <Link href={`/trades/${trade.id}`}>{formatSessionDate(row.session)} · {trade.symbol} {trade.direction === "LONG" ? "▲" : "▼"}</Link> : <span>{formatSessionDate(row.session)} · Balance check</span>}
+                  {trade ? <Link href={`/trades/${trade.id}`} className="num" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>{formatSessionDate(row.session)} · {trade.symbol} {trade.direction === "LONG" ? "▲" : "▼"}</Link> : <span className="num">{formatSessionDate(row.session)} · Balance check</span>}
                   <span className="num">{formatCents(row.delta_cents)}</span>
                   <span className="num muted">{formatBalance(row.balance_cents)}</span>
                 </li>
