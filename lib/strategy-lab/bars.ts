@@ -7,13 +7,15 @@ import { idbGet, idbSet } from "../idb.ts";
 import { equityIndexSessionBounds, previousRegularSessionDate } from "../session.ts";
 import {
   cleanCandles, computeMissingRanges, defaultCoverageStorage, mergeBars1m, mergeCoveredRanges, recordSessionCoverage,
-  type CleanStats, type CoveredRange,
+  type BarWindow, type CleanStats, type CoveredRange,
 } from "./bar-coverage.ts";
-import { readRemoteSessionBars1m } from "./bars-cache.ts";
+import {
+  formatSourceProvenance, readRemoteSessionBars1m, recordSeriesSources, summarizeBarSources, type SourcedBar,
+} from "./bars-cache.ts";
 import { buildBarSeries } from "./series.ts";
 import type { BarSeries, SourceBar } from "./types.ts";
 
-export { cleanCandles, type CleanStats };
+export { cleanCandles, type CleanStats, type SourcedBar };
 export const LAB_SYMBOL = "MES";
 export const SESSION_CONCURRENCY = 3;
 /** A session is cached only once its 17:00 ET close is at least this far in the past. */
@@ -31,7 +33,7 @@ export type LoadSource = "cache" | "supabase" | "network";
 export interface SessionWindow { date: string; from: number; to: number }
 
 export type SessionLoad =
-  | { date: string; status: "loaded"; source: LoadSource; bars: SourceBar[]; clean: CleanStats }
+  | { date: string; status: "loaded"; source: LoadSource; bars: SourcedBar[]; clean: CleanStats; dataSource?: string | null }
   | { date: string; status: "excluded"; reason: ExclusionReason; detail: string; baseTimeframe: string | null };
 
 export interface HttpResponseLike {
@@ -51,7 +53,7 @@ export interface BarLoaderDeps {
   /** Defaults to the IndexedDB helper, which is a miss outside a browser. */
   cache?: SessionCache;
   /** Server bars for one session. Defaults to the canonical archive read. Null when unavailable. */
-  remoteBars?: (window: SessionWindow) => Promise<SourceBar[] | null>;
+  remoteBars?: (window: SessionWindow) => Promise<SourcedBar[] | null>;
   now?: () => number;
   /** Prefix for the relative `/api/market-data` URL. Empty in the browser. */
   origin?: string;
@@ -74,13 +76,14 @@ export interface LabBarData {
   series: BarSeries;
   loads: SessionLoad[];
   volume: VolumeIntegrity[];
+  dataSource?: string | null;
 }
 
 export interface CachedSession {
   schema: typeof CACHE_SCHEMA;
   date: string;
   baseTimeframe: "1m";
-  bars: SourceBar[];
+  bars: SourcedBar[];
   /** Minutes known to be complete, as half-open ranges. Legacy entries without it cover the whole session. */
   coveredRanges?: CoveredRange[];
 }
@@ -118,8 +121,44 @@ function excluded(date: string, reason: ExclusionReason, detail: string, baseTim
   return { date, status: "excluded", reason, detail, baseTimeframe };
 }
 
+/** Re-attach canonical per-candle `source` values stripped by `cleanCandles`. */
+function attachBarSources(cleaned: SourceBar[], raw: unknown, fallbackSource?: string | null): SourcedBar[] {
+  const byTime = new Map<number, string>();
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (!item || typeof item !== "object") continue;
+      const row = item as Record<string, unknown>;
+      if (typeof row.time !== "number" || !Number.isFinite(row.time)) continue;
+      const src = formatSourceProvenance(typeof row.source === "string" ? [row.source] : []);
+      if (src) byTime.set(row.time, src);
+    }
+  }
+  const fallback = fallbackSource ?? undefined;
+  return cleaned.map((bar) => {
+    const source = byTime.get(bar.time) ?? fallback;
+    return source ? { ...bar, source } : bar;
+  });
+}
+
+/** Merge 1m bars while preserving per-candle `source` (incoming wins on shared minutes when present). */
+function mergeBars1mWithSource(existing: readonly SourcedBar[], incoming: readonly SourcedBar[], window?: BarWindow): SourcedBar[] {
+  const merged = mergeBars1m(existing, incoming, window);
+  const byTime = new Map<number, string>();
+  for (const bar of existing) {
+    if (bar.source) byTime.set(bar.time, bar.source);
+  }
+  for (const bar of incoming) {
+    if (window && (bar.time < window.from || bar.time >= window.to)) continue;
+    if (bar.source) byTime.set(bar.time, bar.source);
+  }
+  return merged.map((bar) => {
+    const source = byTime.get(bar.time);
+    return source ? { ...bar, source } : bar;
+  });
+}
+
 /** The server read: bars when the canonical archive has any for the window, else null. Never throws. */
-export async function defaultRemoteBars(window: SessionWindow): Promise<SourceBar[] | null> {
+export async function defaultRemoteBars(window: SessionWindow): Promise<SourcedBar[] | null> {
   try {
     const result = await readRemoteSessionBars1m(LAB_SYMBOL, window);
     return result.ok && result.value?.length ? result.value : null;
@@ -129,14 +168,15 @@ export async function defaultRemoteBars(window: SessionWindow): Promise<SourceBa
 }
 
 /** The device entry: cleaned bars and covered minutes. Null on a miss or a corrupt entry. */
-export async function readSessionEntry(cache: SessionCache, window: SessionWindow): Promise<{ bars: SourceBar[]; covered: CoveredRange[] } | null> {
+export async function readSessionEntry(cache: SessionCache, window: SessionWindow): Promise<{ bars: SourcedBar[]; covered: CoveredRange[] } | null> {
   try {
     const value = await cache.get(cacheKey(window.date)) as Partial<CachedSession> | undefined;
     if (!value || value.schema !== CACHE_SCHEMA || value.date !== window.date || value.baseTimeframe !== "1m") return null;
     const { bars } = cleanCandles(value.bars, window);
+    const sourced = attachBarSources(bars, value.bars);
     // Legacy entries (no coveredRanges) cover the whole session; an entry with no bars covers nothing.
-    const covered = bars.length === 0 ? [] : Array.isArray(value.coveredRanges) ? mergeCoveredRanges(value.coveredRanges) : [[window.from, window.to] as CoveredRange];
-    return { bars, covered };
+    const covered = sourced.length === 0 ? [] : Array.isArray(value.coveredRanges) ? mergeCoveredRanges(value.coveredRanges) : [[window.from, window.to] as CoveredRange];
+    return { bars: sourced, covered };
   } catch {
     return null;
   }
@@ -146,7 +186,7 @@ export async function readSessionEntry(cache: SessionCache, window: SessionWindo
 export async function writeSessionEntry(
   cache: SessionCache,
   window: SessionWindow,
-  bars: SourceBar[],
+  bars: SourcedBar[],
   covered: readonly CoveredRange[],
   now: number,
 ): Promise<void> {
@@ -156,7 +196,7 @@ export async function writeSessionEntry(
   recordSessionCoverage(defaultCoverageStorage(), LAB_SYMBOL, window.date, merged, bars.length, now);
 }
 
-type RangeFetch = { ok: true; bars: SourceBar[]; clean: CleanStats } | { ok: false; load: SessionLoad };
+type RangeFetch = { ok: true; bars: SourcedBar[]; clean: CleanStats } | { ok: false; load: SessionLoad };
 
 /**
  * One `/api/market-data` call for `[from, to)` of a session. Only 1m answers are usable; a 5m or 1h answer, an empty
@@ -174,9 +214,9 @@ export async function fetchRangeBars(window: SessionWindow, range: CoveredRange,
   if (response.status === 404) return { ok: false, load: excluded(window.date, "no-data", "nothing served for this window") };
   if (!response.ok) return { ok: false, load: excluded(window.date, "upstream", `HTTP ${response.status}`) };
 
-  let body: { candles?: unknown; baseTimeframe?: unknown } | null;
+  let body: { candles?: unknown; baseTimeframe?: unknown; source?: unknown } | null;
   try {
-    body = await response.json() as { candles?: unknown; baseTimeframe?: unknown } | null;
+    body = await response.json() as { candles?: unknown; baseTimeframe?: unknown; source?: unknown } | null;
   } catch {
     return { ok: false, load: excluded(window.date, "bad-response", "body is not JSON") };
   }
@@ -194,11 +234,12 @@ export async function fetchRangeBars(window: SessionWindow, range: CoveredRange,
   }
   const { bars, clean } = cleanCandles(body.candles, sub);
   if (!bars.length) return { ok: false, load: excluded(window.date, "no-data", "empty window", timeframe) };
-  return { ok: true, bars, clean };
+  const fallbackSource = typeof body.source === "string" ? formatSourceProvenance([body.source]) : null;
+  return { ok: true, bars: attachBarSources(bars, body.candles, fallbackSource), clean };
 }
 
 export interface FillOutcome {
-  bars: SourceBar[];
+  bars: SourcedBar[];
   covered: CoveredRange[];
   source: LoadSource;
   /** Why the first missing range could not be filled, if one could not. */
@@ -228,9 +269,9 @@ export async function fillSessionBars(
 
   if (isCacheable(window.date, now) && computeMissingRanges({ from: window.from, to }, covered).length > 0) {
     const remote = await (deps.remoteBars ?? defaultRemoteBars)(window);
-    const cleanRemote = remote ? cleanCandles(remote, window).bars : [];
+    const cleanRemote = remote ? attachBarSources(cleanCandles(remote, window).bars, remote) : [];
     if (cleanRemote.length) {
-      bars = mergeBars1m(bars, cleanRemote, window);
+      bars = mergeBars1mWithSource(bars, cleanRemote, window);
       covered = mergeCoveredRanges([...covered, [window.from, window.to]]);
       source = "supabase";
       changed = true;
@@ -247,7 +288,7 @@ export async function fillSessionBars(
       failure ??= fetched.load;
       continue;
     }
-    bars = mergeBars1m(bars, fetched.bars, window);
+    bars = mergeBars1mWithSource(bars, fetched.bars, window);
     clean = { droppedRows: clean.droppedRows + fetched.clean.droppedRows, outsideWindow: clean.outsideWindow + fetched.clean.outsideWindow };
     // Settled ranges are complete. A range still open is covered only up to its last fetched minute.
     const lastBar = fetched.bars[fetched.bars.length - 1].time;
@@ -270,13 +311,20 @@ export async function loadSession(date: string, deps: BarLoaderDeps = {}): Promi
   if (!isCacheable(date, now)) {
     const fetched = await fetchRangeBars(window, [window.from, window.to], deps);
     return fetched.ok
-      ? { date, status: "loaded", source: "network", bars: fetched.bars, clean: fetched.clean }
+      ? { date, status: "loaded", source: "network", bars: fetched.bars, clean: fetched.clean, dataSource: summarizeBarSources(fetched.bars) }
       : fetched.load;
   }
 
   const outcome = await fillSessionBars(window, window.to, deps, deps.cache ?? defaultSessionCache, now);
   if (!outcome.bars.length) return outcome.failure ?? excluded(date, "no-data", "empty window");
-  return { date, status: "loaded", source: outcome.source, bars: outcome.bars, clean: outcome.clean };
+  return {
+    date,
+    status: "loaded",
+    source: outcome.source,
+    bars: outcome.bars,
+    clean: outcome.clean,
+    dataSource: summarizeBarSources(outcome.bars),
+  };
 }
 
 /** Run `task` over `items` with at most `limit` in flight. Results keep input order. */
@@ -331,8 +379,10 @@ export async function loadBarSeries(dates: readonly string[], deps: BarLoaderDep
   const loads = await loadSessions(dates, deps);
   const bars = loads.flatMap((load) => (load.status === "loaded" ? load.bars : []));
   const series = buildBarSeries(LAB_SYMBOL, bars);
+  recordSeriesSources(series, bars);
+  const dataSource = summarizeBarSources(bars);
   const volume = loads
     .filter((load) => load.status === "loaded")
     .map((load) => volumeIntegrity(series, load.date));
-  return { series, loads, volume };
+  return { series, loads, volume, dataSource };
 }

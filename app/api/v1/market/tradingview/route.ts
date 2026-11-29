@@ -6,5 +6,9 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
-  return handleTradingViewWebhook(request, createTopUpStore);
+  try {
+    return await handleTradingViewWebhook(request, createTopUpStore);
+  } catch {
+    return Response.json({ error: "Market bar could not be stored" }, { status: 500, headers: { "Cache-Control": "no-store" } });
+  }
 }

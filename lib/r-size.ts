@@ -78,7 +78,7 @@ export function isValidStatedRiskR(value: unknown): value is number {
  */
 export function resolveRSize(
   trade: Pick<TradeRecord, "account_id"> & Partial<Pick<TradeRecord, "r_size_cents">>,
-  accounts: readonly Pick<TradingAccount, "id" | "r_size_cents">[] = [],
+  accounts: readonly (Pick<TradingAccount, "id"> & Partial<Pick<TradingAccount, "r_size_cents">>)[] = [],
   prefs?: Partial<Pick<Prefs, "riskBudgetUsd">> | null,
 ): ResolvedRSize {
   const accountId = trade.account_id ?? null;

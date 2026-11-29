@@ -14,7 +14,7 @@ export type TradeDirection = "LONG" | "SHORT";
 
 /** Optional account R sizes and prefs for account-R consumers (RS-3a). Omit both to use the default R size. */
 export interface RSizeOptions {
-  accounts?: readonly Pick<TradingAccount, "id" | "r_size_cents">[];
+  accounts?: readonly (Pick<TradingAccount, "id"> & Partial<Pick<TradingAccount, "r_size_cents">>)[];
   prefs?: Partial<Pick<Prefs, "riskBudgetUsd">> | null;
 }
 export type TradeStyle = "scalp" | "session_90m" | "investment";

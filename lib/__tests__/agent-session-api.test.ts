@@ -9,8 +9,11 @@ import { buildAgentSessionModel, handleAgentSessionRoute } from "../agent/sessio
 import { generateAgentToken, hashAgentToken } from "../agent/tokens.ts";
 import { reasonChipsFor } from "../calls.ts";
 import { sanitizeCall } from "../calls-sanitize.ts";
+import { createJournalCommands } from "../commands/journal-commands.ts";
+import type { AgentListFilters, JournalCommands } from "../commands/journal-commands.ts";
 import { makeDailyReview } from "../daily-review.ts";
 import { DEFAULT_MOOD_REGISTRY, userMoodRecord } from "../mood.ts";
+import type { CollectionKey, ListQuery } from "../persistence/contract.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import { newPlanningSession } from "../plans.ts";
@@ -429,4 +432,254 @@ test("handleAgentSessionRoute enforces read scope, returns 200 session payload, 
   const replayJson = (await replayRes.json()) as { ok: boolean; data: { trades: Array<{ id: string }>; replay_count: number } };
   assert.deepEqual(replayJson.data.trades.map((t) => t.id), ["t-replay-1"]);
   assert.equal(replayJson.data.replay_count, 1);
+});
+
+test("handleAgentSessionRoute scopes repository/command queries and safely post-filters when an adapter ignores filters", async () => {
+  const fakeDb = createFakeSupabase(OWNER);
+  const fx = fixtureWorld();
+  const repos = createSupabaseAdapter({ client: fakeDb, candles: createMemoryCandleStore() }).repositories;
+  for (const a of fx.accounts) await repos.accounts.put(OWNER, a);
+  for (const t of fx.trades) await repos.trades.put(OWNER, t);
+  for (const p of fx.plans) await repos.plans.put(OWNER, p);
+  for (const r of fx.dailyReviews) await repos.daily_reviews.put(OWNER, r);
+  for (const m of fx.moods) await repos.mood_records.put(OWNER, m);
+  for (const c of fx.calls) await repos.calls.put(OWNER, c);
+
+  const repoListCalls: Array<{ key: CollectionKey; query: ListQuery | undefined }> = [];
+  const wrappedRepos = {
+    ...repos,
+    mood_records: {
+      ...repos.mood_records,
+      list: (who: string, query?: ListQuery) => {
+        repoListCalls.push({ key: "mood_records", query });
+        return repos.mood_records.list(who, query);
+      },
+    },
+  };
+  const baseCommands = createJournalCommands(wrappedRepos, OWNER);
+  const listCalls: Array<{ key: CollectionKey; query: ListQuery | undefined }> = [];
+  const filteredCalls: Array<{ key: CollectionKey; query: ListQuery | undefined; filters: AgentListFilters | undefined }> = [];
+  const spyCommands: JournalCommands = {
+    ...baseCommands,
+    list(key, query) {
+      listCalls.push({ key, query });
+      return baseCommands.list(key, query);
+    },
+    listFiltered(key, query, filters) {
+      filteredCalls.push({ key, query, filters });
+      return baseCommands.listFiltered(key, query, filters);
+    },
+  };
+
+  const { deps, tokens, limiter } = makeDeps(fakeDb);
+  const readTok = generateAgentToken().token;
+  tokens.set(await hashAgentToken(readTok), { id: "tok-spy", user_id: OWNER, scopes: ["read"], revoked_at: null });
+
+  const res = await handleAgentSessionRoute(
+    new Request(`https://mogmine.test/api/v1/session?date=${TUESDAY}&account_id=acct-eval`, { headers: { authorization: `Bearer ${readTok}` } }),
+    { deps, limiter, commands: spyCommands, archiveStatus: fx.archiveStatus },
+  );
+  assert.equal(res.status, 200);
+
+  assert.deepEqual(filteredCalls, [
+    { key: "trades", query: { includeArchived: false, includeSamples: true }, filters: { session_date: TUESDAY, account_id: "acct-eval" } },
+    { key: "plans", query: { includeArchived: true, includeSamples: false }, filters: { session_date: TUESDAY } },
+    { key: "daily_reviews", query: { includeArchived: false, includeSamples: false }, filters: { session_date: TUESDAY } },
+  ]);
+  assert.deepEqual(
+    listCalls.filter((c) => c.key === "mood_records"),
+    [{ key: "mood_records", query: { includeArchived: false, includeSamples: false, parentId: "t-real-1" } }],
+  );
+  assert.deepEqual(repoListCalls, [
+    { key: "mood_records", query: { includeArchived: false, includeSamples: false, parentId: "t-real-1" } },
+  ]);
+
+  // Empty session date must not issue any mood_records queries.
+  listCalls.length = 0;
+  filteredCalls.length = 0;
+  const emptyRes = await handleAgentSessionRoute(
+    new Request("https://mogmine.test/api/v1/session?date=2026-11-10", { headers: { authorization: `Bearer ${readTok}` } }),
+    { deps, limiter, commands: spyCommands, archiveStatus: fx.archiveStatus },
+  );
+  assert.equal(emptyRes.status, 200);
+  assert.equal(listCalls.filter((c) => c.key === "mood_records").length, 0);
+
+  // Invalid date fails fast before touching repository queries.
+  listCalls.length = 0;
+  filteredCalls.length = 0;
+  const badRes = await handleAgentSessionRoute(
+    new Request("https://mogmine.test/api/v1/session?date=2026-02-30", { headers: { authorization: `Bearer ${readTok}` } }),
+    { deps, limiter, commands: spyCommands, archiveStatus: fx.archiveStatus },
+  );
+  assert.equal(badRes.status, 400);
+  assert.equal(listCalls.length, 0);
+  assert.equal(filteredCalls.length, 0);
+
+  // An adapter/command double that ignores filters and returns all records is safely post-filtered without duplicating moods.
+  const unfilteredCommands: JournalCommands = {
+    ...baseCommands,
+    list: (key) => baseCommands.list(key),
+    listFiltered: (key) => baseCommands.list(key),
+  };
+  const fallbackRes = await handleAgentSessionRoute(
+    new Request(`https://mogmine.test/api/v1/session?date=${TUESDAY}&account_id=acct-eval`, { headers: { authorization: `Bearer ${readTok}` } }),
+    { deps, limiter, commands: unfilteredCommands, archiveStatus: fx.archiveStatus },
+  );
+  assert.equal(fallbackRes.status, 200);
+  const fallbackJson = (await fallbackRes.json()) as {
+    data: { trades: Array<{ id: string }>; plans: Array<{ id: string }>; moods: Array<{ id: string }>; daily_review: { id: string } };
+  };
+  assert.deepEqual(fallbackJson.data.trades.map((t) => t.id), ["t-real-1"]);
+  assert.deepEqual(fallbackJson.data.plans.map((p) => p.id), ["plan-tue"]);
+  assert.deepEqual(fallbackJson.data.moods.map((m) => m.id), ["m-real"]);
+  assert.equal(fallbackJson.data.daily_review.id, "review-2026-11-24-acct-eval");
+});
+
+test("CME Globex 18:00 ET evening rollover assigns prior-UTC-day evening trades to the next session_date", async () => {
+  const fakeDb = createFakeSupabase(OWNER);
+  const fx = fixtureWorld();
+  // Monday 2026-11-23 18:30 EST = 2026-11-23T23:30:00Z -> belongs to Tuesday 2026-11-24 session.
+  const monEveGlobex = trade("t-globex-mon-eve", {
+    account_id: "acct-eval",
+    entry_time: "2026-11-23T23:30:00.000Z",
+    exit_time: "2026-11-23T23:45:00.000Z",
+  });
+  // Sunday 2026-11-22 18:30 EST = 2026-11-22T23:30:00Z -> belongs to Monday 2026-11-23 session (must not appear on Tuesday).
+  const sunEveGlobex = trade("t-globex-sun-eve", {
+    account_id: "acct-eval",
+    entry_time: "2026-11-22T23:30:00.000Z",
+    exit_time: "2026-11-22T23:45:00.000Z",
+  });
+  // Tuesday 2026-11-24 18:30 EST = 2026-11-24T23:30:00Z -> belongs to Wednesday 2026-11-25 session (must not appear on Tuesday).
+  const tueEveGlobex = trade("t-globex-tue-eve", {
+    account_id: "acct-eval",
+    entry_time: "2026-11-24T23:30:00.000Z",
+    exit_time: "2026-11-24T23:45:00.000Z",
+  });
+
+  const repo = createSupabaseAdapter({ client: fakeDb, candles: createMemoryCandleStore() }).repositories;
+  for (const a of fx.accounts) await repo.accounts.put(OWNER, a);
+  for (const t of [monEveGlobex, sunEveGlobex, tueEveGlobex]) await repo.trades.put(OWNER, t);
+
+  const { deps, tokens, limiter } = makeDeps(fakeDb);
+  const readTok = generateAgentToken().token;
+  tokens.set(await hashAgentToken(readTok), { id: "tok-globex", user_id: OWNER, scopes: ["read"], revoked_at: null });
+
+  const tueRes = await handleAgentSessionRoute(
+    new Request(`https://mogmine.test/api/v1/session?date=${TUESDAY}&account_id=acct-eval`, { headers: { authorization: `Bearer ${readTok}` } }),
+    { deps, limiter, archiveStatus: fx.archiveStatus },
+  );
+  assert.equal(tueRes.status, 200);
+  const tueJson = (await tueRes.json()) as { data: { trades: Array<{ id: string; derived: { session_date: string } }> } };
+  assert.deepEqual(tueJson.data.trades.map((t) => t.id), ["t-globex-mon-eve"]);
+  assert.equal(tueJson.data.trades[0].derived.session_date, TUESDAY);
+});
+
+test("historical session data_quality isolates past session coverage, explicit account_id scope, and whole-day daily_review fallback", () => {
+  const fx = fixtureWorld();
+  const LAST_TUESDAY = "2026-11-17";
+  const TWO_WEEKS_AGO = "2026-11-10";
+
+  const histEvalTrade = trade("t-hist-eval", {
+    account_id: "acct-eval",
+    entry_time: "2026-11-10T14:30:00.000Z",
+    exit_time: "2026-11-10T14:40:00.000Z",
+    initial_stop_price: null,
+    stop_loss_price: null,
+    review_status: "new",
+  });
+  const histEvalSample = trade("t-hist-sample", {
+    account_id: "acct-eval",
+    entry_time: "2026-11-10T15:00:00.000Z",
+    exit_time: "2026-11-10T15:10:00.000Z",
+    is_sample: true,
+  });
+  const histLiveTrade = trade("t-hist-live", {
+    account_id: "acct-live",
+    entry_time: "2026-11-10T16:00:00.000Z",
+    exit_time: "2026-11-10T16:15:00.000Z",
+    initial_stop_price: 5995,
+    stop_loss_price: 5995,
+    review_status: "reviewed",
+  });
+  const histWholeReview = makeDailyReview({
+    id: "review-2026-11-10",
+    session_date: TWO_WEEKS_AGO,
+    account_id: null,
+    trade_ids: [histEvalTrade.id, histLiveTrade.id],
+    lesson: "Patience",
+    status: "done",
+    recorded_at: "2026-11-10T21:30:00.000Z",
+  });
+
+  // Today has 2 missing recent sessions: must NOT pollute an older historical date.
+  const degradedTodayArchive = { ...fx.archiveStatus, state: "attention" as const, missingRecentSessions: 2 };
+  const histLiveRes = buildAgentSessionModel({
+    ...fx,
+    trades: [...fx.trades, histEvalTrade, histEvalSample, histLiveTrade],
+    dailyReviews: [...fx.dailyReviews, histWholeReview],
+    date: TWO_WEEKS_AGO,
+    accountId: "acct-live",
+    archiveStatus: degradedTodayArchive,
+    nowMs: NOW_MS,
+  });
+  assert.equal(histLiveRes.ok, true);
+  if (histLiveRes.ok) {
+    assert.equal(histLiveRes.value.daily_review?.id, "review-2026-11-10");
+    assert.equal(histLiveRes.value.summary.review.state, "done");
+    assert.equal(histLiveRes.value.data_quality.missing_archive_sessions, null);
+    assert.equal(histLiveRes.value.data_quality.needs_attention, false);
+    assert.equal(histLiveRes.value.data_quality.unverified, true);
+    assert.equal(histLiveRes.value.data_quality.excluded_sample_count, 0);
+    assert.equal(histLiveRes.value.data_quality.trades_missing_initial_stop, 0);
+    assert.equal(histLiveRes.value.data_quality.unreviewed_trades, 0);
+  }
+
+  // Explicit per-session coverage makes historical data_quality exact (complete vs missing).
+  const completeCovered = buildAgentSessionModel({
+    ...fx,
+    trades: [],
+    dailyReviews: [histWholeReview],
+    date: TWO_WEEKS_AGO,
+    accountId: "acct-live",
+    archiveStatus: degradedTodayArchive,
+    sessionCoverage: { session_date: TWO_WEEKS_AGO, status: "complete" },
+    nowMs: NOW_MS,
+  });
+  assert.equal(completeCovered.ok, true);
+  if (completeCovered.ok) {
+    assert.equal(completeCovered.value.data_quality.missing_archive_sessions, 0);
+    assert.equal(completeCovered.value.data_quality.unverified_fill_times, 0);
+    assert.equal(completeCovered.value.data_quality.unverified, false);
+    assert.equal(completeCovered.value.data_quality.needs_attention, false);
+  }
+
+  const partialCovered = buildAgentSessionModel({
+    ...fx,
+    trades: [histLiveTrade],
+    dailyReviews: [histWholeReview],
+    date: TWO_WEEKS_AGO,
+    archiveStatus: fx.archiveStatus,
+    sessionCoverage: { session_date: TWO_WEEKS_AGO, status: "partial" },
+    nowMs: NOW_MS,
+  });
+  assert.equal(partialCovered.ok, true);
+  if (partialCovered.ok) {
+    assert.equal(partialCovered.value.data_quality.missing_archive_sessions, 1);
+    assert.equal(partialCovered.value.data_quality.needs_attention, true);
+  }
+
+  // Recent 5-session window (last Tuesday) with 0 missing recent sessions stays verified 0.
+  const recentTue = buildAgentSessionModel({
+    ...fx,
+    trades: [],
+    date: LAST_TUESDAY,
+    archiveStatus: fx.archiveStatus,
+    nowMs: NOW_MS,
+  });
+  assert.equal(recentTue.ok, true);
+  if (recentTue.ok) {
+    assert.equal(recentTue.value.data_quality.missing_archive_sessions, 0);
+    assert.equal(recentTue.value.data_quality.unverified, false);
+  }
 });

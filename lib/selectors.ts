@@ -55,7 +55,7 @@ export interface DayStats {
   openCount: number;
 }
 
-export function dayStats(trades: TradeRecord[], opts?: RSizeOptions): DayStats {
+export function dayStats(trades: readonly TradeRecord[], opts?: RSizeOptions): DayStats {
   let wins = 0, gross = 0, pricedCount = 0, unpriceableCount = 0, netR = 0, withR = 0, processFollowed = 0, processGraded = 0, needsReview = 0, openCount = 0;
   for (const trade of trades) {
     // An open trade has no result yet: counted apart, never in P&L, win rate or R (OD-38).
@@ -104,7 +104,7 @@ export interface DayGroup {
 }
 
 /** Trades grouped by trading day, newest day first. Statistics never count sample trades next to real ones. */
-export function groupByDay(trades: TradeRecord[], opts?: RSizeOptions): DayGroup[] {
+export function groupByDay(trades: readonly TradeRecord[], opts?: RSizeOptions): DayGroup[] {
   const groups = new Map<string, TradeRecord[]>();
   for (const trade of trades) {
     const date = sessionDate(trade.entry_time);

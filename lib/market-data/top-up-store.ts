@@ -1,9 +1,13 @@
 // Server only. The Supabase side of the archive top-up. Uses the service-role key, which never leaves the server.
 import { createClient } from "@supabase/supabase-js";
-import { calculateMissingRanges, TOP_UP_SYMBOL, type TopUpStore } from "./top-up.ts";
-import type { TradingViewWriter } from "./tradingview.ts";
+import {
+  calculateMissingRanges, sessionWindow, TOP_UP_SYMBOL,
+  type StoredSessionBar, type TopUpStore,
+} from "./top-up.ts";
+import type { TradingViewCoverageRow, TradingViewWriter } from "./tradingview.ts";
 
 const BATCH = 1000;
+const MAX_SESSION_PAGES = 10;
 
 function check<T>(response: { data: T; error: { message: string } | null }, what: string): T {
   if (response.error) throw new Error(`Archive ${what} failed: ${response.error.message}`);
@@ -39,6 +43,27 @@ export function createTopUpStore(): (TopUpStore & TradingViewWriter) | null {
         .eq("source", "databento").gte("ts", fromIso).order("ts", { ascending: true }).limit(BATCH), "seam read");
       return (rows ?? []).map((row) => ({ ts: String(row.ts), close: Number(row.close) }));
     },
+    async readStoredSessionBars(symbol, timeframe, sessionDate) {
+      const { start, end } = sessionWindow(sessionDate);
+      const fromIso = new Date(start).toISOString();
+      const toIso = new Date(end).toISOString();
+      const stored: StoredSessionBar[] = [];
+      for (let page = 0; page < MAX_SESSION_PAGES; page += 1) {
+        const offset = page * BATCH;
+        const rows = check(await candles().select("ts,source")
+          .eq("symbol", symbol).eq("timeframe", timeframe)
+          .gte("ts", fromIso).lt("ts", toIso)
+          .order("ts", { ascending: true }).range(offset, offset + BATCH - 1), "session-bars read");
+        for (const row of rows ?? []) {
+          const source = row.source;
+          if (source === "databento" || source === "tradingview" || source === "yahoo_finance") {
+            stored.push({ ts: String(row.ts), source });
+          }
+        }
+        if (!rows || rows.length < BATCH) break;
+      }
+      return stored;
+    },
     async upsertCandles(rows) {
       // The database trigger preserves higher-precedence rows, including concurrent writes.
       for (let i = 0; i < rows.length; i += BATCH) {
@@ -48,13 +73,33 @@ export function createTopUpStore(): (TopUpStore & TradingViewWriter) | null {
     async upsertTradingViewBar(bar) {
       check(await candles().upsert(bar, { onConflict: "symbol,timeframe,ts" }), "TradingView bar write");
     },
-    async upsertCoverage(sessionDate, expectedTimestamps, receivedTimestamps) {
+    async readSessionCoverageContext(symbol, sessionDate, bounds) {
+      const candleTimestamps: string[] = [];
+      for (let page = 0; page < MAX_SESSION_PAGES; page += 1) {
+        const offset = page * BATCH;
+        const rows = check(await candles().select("ts")
+          .eq("symbol", symbol).eq("timeframe", "1m")
+          .gte("ts", bounds.fromIso).lt("ts", bounds.toIso)
+          .order("ts", { ascending: true }).range(offset, offset + BATCH - 1), "TradingView coverage bars read");
+        for (const row of rows ?? []) candleTimestamps.push(String(row.ts));
+        if (!rows || rows.length < BATCH) break;
+      }
+      const existingRows = check(await db.from("mogmine_market_coverage")
+        .select("symbol,timeframe,session_date,expected_bars,received_bars,missing_ranges,status,source,updated_at")
+        .eq("symbol", symbol).eq("timeframe", "1m").eq("session_date", sessionDate).limit(1), "TradingView coverage read");
+      const existing = existingRows?.[0] as TradingViewCoverageRow | undefined;
+      return { candleTimestamps, existingCoverage: existing ?? null };
+    },
+    async upsertSessionCoverage(row) {
+      check(await db.from("mogmine_market_coverage").upsert(row, { onConflict: "symbol,timeframe,session_date" }), "TradingView coverage write");
+    },
+    async upsertCoverage(sessionDate, expectedTimestamps, receivedTimestamps, source = "yahoo_finance") {
       const timestamps = [...new Set(receivedTimestamps)].sort((a, b) => a - b);
       const missingRanges = calculateMissingRanges(expectedTimestamps, timestamps);
       check(await db.from("mogmine_market_coverage").upsert({
         symbol: TOP_UP_SYMBOL, timeframe: "1m", session_date: sessionDate, expected_bars: expectedTimestamps.length,
         received_bars: timestamps.length, missing_ranges: missingRanges,
-        status: missingRanges.length ? (timestamps.length > 0 ? "partial" : "missing") : "complete", source: "yahoo_finance",
+        status: missingRanges.length ? (timestamps.length > 0 ? "partial" : "missing") : "complete", source,
         updated_at: new Date().toISOString(),
       }, { onConflict: "symbol,timeframe,session_date" }), "coverage write");
     },

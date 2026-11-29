@@ -16,14 +16,17 @@ import {
   type SessionWindow,
 } from "../strategy-lab/bars.ts";
 import { buildBarSeries } from "../strategy-lab/series.ts";
-import type { SourceBar } from "../strategy-lab/types.ts";
+import { recipeFingerprint, runRecipe } from "../strategy-lab/runner.ts";
+import type { Recipe, SourceBar } from "../strategy-lab/types.ts";
 import { equityIndexSessionBounds } from "../session.ts";
 import {
   COVERAGE_INDEX_KEY, computeMissingRanges, loadCoverageIndex, mergeBars1m, mergeCoveredRanges, recordSessionCoverage,
   sessionMissingRanges, sessionsForTrade, type CoverageStorage,
 } from "../strategy-lab/bar-coverage.ts";
 import { topUpSessionBars } from "../strategy-lab/use-lab-persistence.ts";
-import { readRemoteSessionBars1m, topUpArchiveSessionBars1m, type ServiceBarsClientLike } from "../strategy-lab/bars-cache.ts";
+import {
+  readRemoteSessionBars1m, summarizeBarSources, topUpArchiveSessionBars1m, type ServiceBarsClientLike, type SourcedBar,
+} from "../strategy-lab/bars-cache.ts";
 
 const HOUR_MS = 3_600_000;
 const MINUTE_MS = 60_000;
@@ -536,4 +539,116 @@ test("with the adapter off, the server read is empty and the loader falls back t
   const net = routeFetch((url) => okFor(url));
   const load = await loadSession("2026-11-25", { fetch: net.fetch, cache: memoryCache().cache, now: () => NOW });
   assert.equal(load.status === "loaded" && load.source, "network");
+});
+
+const PROVENANCE_RECIPE = {
+  schema: "mogmine.strategy-recipe.v1",
+  id: "rcp-prov", version: 1, name: "Provenance check", side: "long",
+  window: { startEt: "09:30", endEt: "10:29" },
+  trigger: { all: [{ skill: "sessionClock", out: "minutesFromRthOpen", op: "==", value: 30 }] },
+  entry: { at: "trigger-close" },
+  stop: { type: "points", points: 2 },
+  target: { type: "rr", multiple: 2 },
+  maxHoldMinutes: 60, flatAtEt: "16:59",
+  sizing: { mode: "risk-r", riskR: 0.25 },
+  account: { accountId: null },
+  slippageTicks: { stop: 1, market: 1 },
+  dedupe: { maxPerSession: 1, cooldownMinutes: 30, oneAtATime: true },
+  sliceBy: [],
+  measure: {},
+  symbol: "MES", playbookId: null,
+} as unknown as Recipe;
+
+function sourcedBars(from: number, count: number, source: string | undefined): SourcedBar[] {
+  return Array.from({ length: count }, (_, i) => {
+    const bar: SourcedBar = {
+      time: from + i * MINUTE_MS, open: 5900, high: 5901, low: 5899, close: 5900.5, volume: 100,
+    };
+    if (source !== undefined) bar.source = source;
+    return bar;
+  });
+}
+
+test("per-candle source provenance survives cache, additive merge, and loadBarSeries", async () => {
+  const win = sessionWindow("2026-11-25");
+  const mid = win.from + HALF;
+  const cached = sourcedBars(win.from, 30, "databento");
+  const memory = memoryCache(seeded(win, cached, [[win.from, mid]]));
+  const net = routeFetch((url) => ({
+    body: {
+      candles: oneMinuteBars({ date: "", from: Date.parse(url.searchParams.get("from") ?? ""), to: Date.parse(url.searchParams.get("to") ?? "") }, 10),
+      source: "Yahoo Finance",
+      baseTimeframe: "1m",
+    },
+  }));
+
+  const data = await loadBarSeries(["2026-11-25"], { fetch: net.fetch, cache: memory.cache, now: () => NOW });
+  assert.equal(data.loads[0].status, "loaded");
+  if (data.loads[0].status !== "loaded") return;
+  assert.equal(data.loads[0].bars[0].source, "databento");
+  assert.equal(data.loads[0].bars.at(-1)?.source, "yahoo_finance");
+  assert.equal(data.loads[0].dataSource, "mixed (databento, yahoo_finance)");
+  assert.equal(data.dataSource, "mixed (databento, yahoo_finance)");
+
+  // Re-reading from device cache preserves per-candle source provenance without calling network.
+  const second = await loadBarSeries(["2026-11-25"], {
+    fetch: routeFetch(() => ({ status: 500 })).fetch,
+    cache: memory.cache,
+    now: () => NOW,
+  });
+  assert.equal(second.dataSource, "mixed (databento, yahoo_finance)");
+});
+
+test("runRecipe reports pure Databento, TradingView, Yahoo, mixed-source, and legacy runs honestly", async () => {
+  const w1 = sessionWindow("2026-11-24");
+  const w2 = sessionWindow("2026-11-25");
+
+  for (const expected of ["databento", "tradingview", "yahoo_finance"] as const) {
+    const loaded = await loadBarSeries(["2026-11-24"], {
+      fetch: routeFetch(() => ({ status: 500 })).fetch,
+      cache: memoryCache().cache,
+      now: () => NOW,
+      remoteBars: async () => sourcedBars(w1.from, 60, expected),
+    });
+    const res = runRecipe(PROVENANCE_RECIPE, loaded.series, { rSizeUsd: 300, now: () => 0 });
+    assert.equal(res.data.research?.source, expected);
+  }
+
+  // Combined sessions across Databento + TradingView + Yahoo report mixed provenance in deterministic order.
+  const combined = await loadBarSeries(["2026-11-24", "2026-11-25"], {
+    fetch: routeFetch(() => ({ status: 500 })).fetch,
+    cache: memoryCache().cache,
+    now: () => NOW,
+    remoteBars: async (w) => (w.date === "2026-11-24"
+      ? [...sourcedBars(w.from, 20, "tradingview"), ...sourcedBars(w.from + 20 * MINUTE_MS, 20, "yahoo")]
+      : sourcedBars(w.from, 30, "databento")),
+  });
+  assert.equal(combined.dataSource, "mixed (databento, tradingview, yahoo_finance)");
+  const mixedRes = runRecipe(PROVENANCE_RECIPE, combined.series, { rSizeUsd: 300, now: () => 0 });
+  assert.equal(mixedRes.data.research?.source, "mixed (databento, tradingview, yahoo_finance)");
+
+  // Validation boundary only uses 2026-11-25 (databento), so excluded 2026-11-24 sources do not leak.
+  const validationRes = runRecipe(PROVENANCE_RECIPE, combined.series, {
+    rSizeUsd: 300,
+    now: () => 0,
+    research: {
+      mode: "validation",
+      frozenRecipeHash: recipeFingerprint(PROVENANCE_RECIPE),
+      discoverySessions: ["2026-11-24"],
+      validationSessions: ["2026-11-25"],
+    },
+  });
+  assert.equal(validationRes.data.research?.source, "databento");
+
+  // Legacy bars without a source field stay backward-compatible and direct context.bars also works.
+  const legacyBars = barsFrom(w2.from, 30);
+  const legacySeries = buildBarSeries("MES", legacyBars);
+  const legacyRes = runRecipe(PROVENANCE_RECIPE, legacySeries, { rSizeUsd: 300, now: () => 0 });
+  assert.equal(legacyRes.data.research?.source, "MES");
+  assert.equal(summarizeBarSources(legacyBars), null);
+
+  const directMixedBars = [...sourcedBars(w1.from, 10, "databento"), ...sourcedBars(w2.from, 10, "tradingview")];
+  const directSeries = buildBarSeries("MES", directMixedBars);
+  const directRes = runRecipe(PROVENANCE_RECIPE, directSeries, { rSizeUsd: 300, now: () => 0, bars: directMixedBars });
+  assert.equal(directRes.data.research?.source, "mixed (databento, tradingview)");
 });

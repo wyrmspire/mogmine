@@ -8,6 +8,9 @@
 
 import type { TradeRecord } from "../trades.ts";
 import { attribute, featureKey } from "./attribution.ts";
+import {
+  collectSeriesSources, readSeriesSourceProvenance, summarizeSessionSources, type SourcedBar,
+} from "./bars-cache.ts";
 import { evaluateCondition } from "./conditions.ts";
 import { createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
 import { overlayRecipe } from "./overlay.ts";
@@ -44,6 +47,8 @@ export interface RunContext {
   /** Wall clock for `ms`. Injected by tests; defaults to performance.now(). */
   now?: () => number;
   research?: ResearchRunPlan;
+  /** Optional source bars matching `series` when callers pass a `BarSeries` built outside `loadBarSeries`. */
+  bars?: readonly SourcedBar[];
 }
 
 /** The caller selects a research boundary; the runner derives all claims about the executed run. */
@@ -60,9 +65,11 @@ export interface ResearchRunPlan {
   roll?: string | null;
 }
 
-export function recipeFingerprint(recipe: Recipe): string {
+export function recipeFingerprint(recipe: Recipe, registry: SkillRegistry = SKILLS): string {
+  const checked = validateRecipe(recipe, registry);
+  const canonical = checked.ok ? checked.recipe : recipe;
   let hash = 2166136261;
-  for (const char of JSON.stringify(recipe)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  for (const char of JSON.stringify(canonical)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
@@ -332,12 +339,19 @@ export function runRecipe(input: Recipe, series: BarSeries, context: RunContext)
     : [];
 
   const ambiguousStopCount = matches.filter((m) => m.outcome.exitReason === "ambiguous-stop").length;
+  const usedSessionDates = usedSessions.map((s) => s.date);
+  const barProvenance = context.bars
+    ? summarizeSessionSources(collectSeriesSources(series, context.bars), usedSessionDates)
+    : readSeriesSourceProvenance(series, usedSessionDates);
+  const resolvedSource = context.research?.source !== undefined
+    ? context.research.source
+    : (barProvenance ?? series.symbol);
 
   return {
     recipe: { id: recipe.id, version: recipe.version },
     data: {
       sessionsRequested: series.sessions.length,
-      sessionsUsed: usedSessions.map((s) => s.date),
+      sessionsUsed: usedSessionDates,
       excluded,
       barsMissing: usedSessions.reduce((sum, s) => sum + Math.max(0, s.expectedBars - s.presentBars), 0),
       volumeMissing: usedSessions.reduce((sum, s) => sum + s.volumeMissing, 0),
@@ -350,7 +364,7 @@ export function runRecipe(input: Recipe, series: BarSeries, context: RunContext)
         variantsSearched: [recipeHash],
         independentSessionCount: usedSessions.length,
         recipeHash,
-        source: context.research?.source ?? series.symbol,
+        source: resolvedSource,
         roll: context.research?.roll ?? null,
         heldOut: researchMode === "validation",
         trialCount: Math.max(0, Math.trunc(context.research?.priorTrialCount ?? 0)) + 1,

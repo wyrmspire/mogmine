@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { isAuthorizedCron } from "../market-data/cron-auth.ts";
 import { parseMarketTopUpBody, runMarketTopUp } from "../agent/market-topup.ts";
 import {
-  matchContract, nextContract, runArchiveTopUp, sessionDateOf, sessionWindow, yahooContractTicker,
-  type ArchiveRow, type FetchBars, type JobResult, type RollRow, type TopUpStore,
+  calculateMissingRanges, matchContract, nextContract, runArchiveTopUp, sessionDateOf, sessionWindow, yahooContractTicker,
+  type ArchiveRow, type ArchiveSource, type FetchBars, type JobResult, type RollRow, type TopUpStore,
 } from "../market-data/top-up.ts";
 import type { Candle } from "../trades.ts";
 
@@ -14,19 +14,57 @@ const bars = (fromIso: string, count: number, price: number): Candle[] =>
     time: at(fromIso) + i * 60_000, open: price, high: price, low: price, close: price, volume: 1,
   }));
 
-/** In-memory archive. Like the real table, it is keyed by timestamp. */
-function fakeStore(options: { last?: string; databento?: string[] } = {}) {
-  const rows = new Map<string, ArchiveRow>();
+const SOURCE_RANK: Record<ArchiveSource, number> = { yahoo_finance: 1, tradingview: 2, databento: 3 };
+
+/** In-memory archive. Like the real table, it is keyed by timestamp and preserves higher-rank sources. */
+function fakeStore(options: {
+  last?: string;
+  databento?: string[];
+  stored?: Array<{ ts: string; source: ArchiveSource }>;
+  omitReadStored?: boolean;
+} = {}) {
+  const rows = new Map<string, Omit<ArchiveRow, "source"> & { source: ArchiveSource }>();
+  for (const item of options.stored ?? []) {
+    rows.set(item.ts, {
+      symbol: "MES=F", timeframe: "1m", ts: item.ts,
+      open: 7000, high: 7000, low: 7000, close: 7000, volume: 1, source: item.source,
+    });
+  }
   const jobs: JobResult[] = [];
   const rolls: RollRow[] = [];
-  const coverages: Array<{ date: string; expected: number[]; received: number[] }> = [];
+  const coverages: Array<{
+    date: string; expected: number[]; received: number[]; source: ArchiveSource; status: "complete" | "partial" | "missing";
+  }> = [];
   const store: TopUpStore = {
     lastCandleTs: async () => [...rows.keys()].sort().at(-1) ?? options.last ?? "2026-11-30T20:00:00.000Z",
     contractAsOf: async () => "MESZ6",
     databentoSessions: async () => new Set(options.databento ?? []),
     databentoCloses: async () => [],
-    upsertCandles: async (batch) => { for (const row of batch) rows.set(row.ts, row); },
-    upsertCoverage: async (date, expected, received) => { coverages.push({ date, expected, received }); },
+    ...(options.omitReadStored ? {} : {
+      readStoredSessionBars: async (_symbol, _timeframe, sessionDate) => {
+        const { start, end } = sessionWindow(sessionDate);
+        return [...rows.values()]
+          .filter((row) => {
+            const ms = Date.parse(row.ts);
+            return ms >= start && ms < end;
+          })
+          .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+          .map((row) => ({ ts: row.ts, source: row.source }));
+      },
+    }),
+    upsertCandles: async (batch) => {
+      for (const row of batch) {
+        const existing = rows.get(row.ts);
+        if (existing && SOURCE_RANK[row.source] < SOURCE_RANK[existing.source]) continue;
+        rows.set(row.ts, row);
+      }
+    },
+    upsertCoverage: async (date, expected, received, source = "yahoo_finance") => {
+      const timestamps = [...new Set(received)].sort((a, b) => a - b);
+      const missing = calculateMissingRanges(expected, timestamps);
+      const status = missing.length ? (timestamps.length > 0 ? "partial" : "missing") : "complete";
+      coverages.push({ date, expected, received: timestamps, source, status });
+    },
     upsertRoll: async (row) => { rolls.push(row); },
     startJob: async () => "job",
     finishJob: async (_id, result) => { jobs.push(result); },
@@ -59,7 +97,7 @@ test("contract codes roll over the year", () => {
 });
 
 test("writes a full session, and a rerun adds no rows", async () => {
-  const { store, rows, jobs } = fakeStore();
+  const { store, rows, jobs } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
   const full = bars("2026-11-30T23:00:00Z", 1380, 7000);
   const fullFeed = feed({ "MES=F": full, "MESZ26.CME": full, "MESH27.CME": full.map((bar) => ({ ...bar, close: 7060 })) });
   const first = await runArchiveTopUp(store, fullFeed, NOW);
@@ -74,7 +112,7 @@ test("writes a full session, and a rerun adds no rows", async () => {
 test("never writes the session that is still trading", async () => {
   const live = bars("2026-12-01T23:30:00Z", 40, 7001);
   const all = [...DEC1, ...live];
-  const { store, rows } = fakeStore();
+  const { store, rows } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
   await runArchiveTopUp(store, feed({ ...normal, "MES=F": all, "MESZ26.CME": all }), new Date("2026-12-02T01:00:00Z"));
   assert.equal(rows.size, 60);
 });
@@ -87,7 +125,7 @@ test("leaves Databento sessions alone", async () => {
 
 test("persists a thin session when its bars corroborate the known contract", async () => {
   const thin = DEC1.slice(0, 10);
-  const { store, rows } = fakeStore();
+  const { store, rows } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
   const summary = await runArchiveTopUp(store, feed({ "MES=F": thin, "MESZ26.CME": thin }), NOW);
   assert.equal(summary.status, "partial");
   assert.equal(summary.sessions[0].session_date, "2026-12-01");
@@ -96,7 +134,7 @@ test("persists a thin session when its bars corroborate the known contract", asy
 
 test("persists a corroborated partial session and records exact missing minute ranges", async () => {
   const partial = DEC1.slice(10, 15);
-  const { store, rows, coverages } = fakeStore();
+  const { store, rows, coverages } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
   const summary = await runArchiveTopUp(store, feed({ "MES=F": partial, "MESZ26.CME": partial }), NOW);
   assert.equal(summary.bars, 5);
   assert.equal(summary.status, "partial");
@@ -156,7 +194,7 @@ test("agent repair writes through the injected archive and preserves whole-sessi
 
 test("records a roll when the continuous series moves to the next contract", async () => {
   const next = bars("2026-12-01T15:00:00Z", 60, 7060);
-  const { store, rolls } = fakeStore();
+  const { store, rolls } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
   const summary = await runArchiveTopUp(store, feed({ "MES=F": next, "MESZ26.CME": DEC1, "MESH27.CME": next }), NOW);
   assert.equal(summary.sessions[0].contract, "MESH7");
   assert.equal(rolls[0].from_contract, "MESZ6");
@@ -194,4 +232,121 @@ test("cron auth fails closed", () => {
   assert.equal(isAuthorizedCron(null, "s3cret"), false);
   assert.equal(isAuthorizedCron("Bearer ", undefined), false);
   assert.equal(isAuthorizedCron("Bearer ", "  "), false);
+});
+
+test("mixed TradingView + Yahoo session reconciles bar count, timestamps, and keeps tradingview source", async () => {
+  const tvBars = [
+    ...bars("2026-11-30T23:00:00Z", 510, 7000),
+    ...bars("2026-12-01T15:00:00Z", 1, 7000),
+  ].map((bar) => ({ ts: new Date(bar.time).toISOString(), source: "tradingview" as const }));
+  const { store, rows, coverages } = fakeStore({ databento: ["2026-11-27", "2026-11-30"], stored: tvBars });
+  const summary = await runArchiveTopUp(store, feed(normal), NOW);
+  assert.equal(summary.status, "partial");
+  assert.equal(summary.bars, 60);
+  assert.equal(summary.sessions.length, 1);
+  assert.equal(summary.sessions[0].bars, 570);
+  assert.equal(summary.sessions[0].first_ts, "2026-11-30T23:00:00.000Z");
+  assert.equal(summary.sessions[0].last_ts, "2026-12-01T15:59:00.000Z");
+  assert.equal(summary.sessions[0].source, "tradingview");
+  assert.equal(summary.sessions[0].status, "partial");
+  assert.deepEqual(summary.sessions[0].missing_ranges, [
+    "2026-12-01T07:30:00.000Z/2026-12-01T15:00:00.000Z",
+    "2026-12-01T16:00:00.000Z/2026-12-01T22:00:00.000Z",
+  ]);
+  assert.equal(coverages[0].received.length, 570);
+  assert.equal(coverages[0].source, "tradingview");
+  assert.equal(coverages[0].status, "partial");
+  assert.equal(rows.get("2026-12-01T15:00:00.000Z")?.source, "tradingview");
+});
+
+test("mixed TradingView + Yahoo union completes a full session with tradingview source", async () => {
+  const tvBars = bars("2026-11-30T23:00:00Z", 510, 7000)
+    .map((bar) => ({ ts: new Date(bar.time).toISOString(), source: "tradingview" as const }));
+  const yahooRest = bars("2026-12-01T07:30:00Z", 870, 7000);
+  const { store, coverages } = fakeStore({ databento: ["2026-11-27", "2026-11-30"], stored: tvBars });
+  const summary = await runArchiveTopUp(store, feed({
+    "MES=F": yahooRest,
+    "MESZ26.CME": yahooRest,
+    "MESH27.CME": yahooRest.map((bar) => ({ ...bar, close: 7060 })),
+  }), NOW);
+  assert.equal(summary.status, "success");
+  assert.equal(summary.bars, 870);
+  assert.equal(summary.sessions[0].bars, 1380);
+  assert.equal(summary.sessions[0].status, "complete");
+  assert.deepEqual(summary.sessions[0].missing_ranges, []);
+  assert.equal(summary.sessions[0].source, "tradingview");
+  assert.equal(coverages[0].status, "complete");
+  assert.equal(coverages[0].source, "tradingview");
+});
+
+test("absent Yahoo regular session records explicit missing coverage without failing or writing weekends", async () => {
+  const dec1Full = bars("2026-11-30T23:00:00Z", 1380, 7000);
+  const { store, jobs, coverages } = fakeStore({ databento: ["2026-11-27"] });
+  const summary = await runArchiveTopUp(store, feed({
+    "MES=F": dec1Full,
+    "MESZ26.CME": dec1Full,
+    "MESH27.CME": dec1Full.map((bar) => ({ ...bar, close: 7060 })),
+  }), NOW);
+  assert.equal(summary.status, "partial");
+  assert.equal(jobs[0].status, "partial");
+  assert.deepEqual(coverages.map((c) => c.date), ["2026-11-30", "2026-12-01"]);
+  assert.equal(coverages[0].expected.length, 1380);
+  assert.deepEqual(coverages[0].received, []);
+  assert.equal(coverages[0].status, "missing");
+  assert.equal(coverages[0].source, "yahoo_finance");
+  assert.equal(summary.sessions[0].session_date, "2026-11-30");
+  assert.equal(summary.sessions[0].bars, 0);
+  assert.equal(summary.sessions[0].first_ts, null);
+  assert.equal(summary.sessions[0].last_ts, null);
+  assert.equal(summary.sessions[0].status, "missing");
+  assert.deepEqual(summary.sessions[0].missing_ranges, ["2026-11-29T23:00:00.000Z/2026-11-30T22:00:00.000Z"]);
+});
+
+test("absent Yahoo regular session preserves existing TradingView bars", async () => {
+  const tvMon = bars("2026-11-29T23:00:00Z", 120, 7000)
+    .map((bar) => ({ ts: new Date(bar.time).toISOString(), source: "tradingview" as const }));
+  const { store, coverages } = fakeStore({ databento: ["2026-11-27"], stored: tvMon });
+  const summary = await runArchiveTopUp(store, feed(normal), NOW);
+  assert.equal(summary.sessions[0].session_date, "2026-11-30");
+  assert.equal(summary.sessions[0].bars, 120);
+  assert.equal(summary.sessions[0].first_ts, "2026-11-29T23:00:00.000Z");
+  assert.equal(summary.sessions[0].last_ts, "2026-11-30T00:59:00.000Z");
+  assert.equal(summary.sessions[0].source, "tradingview");
+  assert.equal(summary.sessions[0].status, "partial");
+  assert.equal(coverages[0].received.length, 120);
+  assert.equal(coverages[0].source, "tradingview");
+  assert.equal(coverages[0].status, "partial");
+});
+
+test("Databento-covered session is never overwritten or downgraded", async () => {
+  const monBars = bars("2026-11-30T15:00:00Z", 60, 7000);
+  const { store, rows, coverages } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
+  await runArchiveTopUp(store, feed({
+    "MES=F": [...monBars, ...DEC1],
+    "MESZ26.CME": [...monBars, ...DEC1],
+    "MESH27.CME": [...monBars, ...DEC1].map((bar) => ({ ...bar, close: 7060 })),
+  }), NOW);
+  assert.deepEqual(coverages.map((c) => c.date), ["2026-12-01"]);
+  assert.equal(rows.has("2026-11-30T15:00:00.000Z"), false);
+
+  const dbStored = bars("2026-11-29T23:00:00Z", 100, 7000)
+    .map((bar) => ({ ts: new Date(bar.time).toISOString(), source: "databento" as const }));
+  const second = fakeStore({ databento: ["2026-11-27"], stored: dbStored });
+  const summary = await runArchiveTopUp(second.store, feed({
+    "MES=F": [...monBars, ...DEC1],
+    "MESZ26.CME": [...monBars, ...DEC1],
+    "MESH27.CME": [...monBars, ...DEC1].map((bar) => ({ ...bar, close: 7060 })),
+  }), NOW);
+  assert.equal(summary.sessions[0].session_date, "2026-11-30");
+  assert.equal(summary.sessions[0].source, "databento");
+  assert.equal(summary.sessions[0].bars, 160);
+  assert.equal(second.coverages[0].source, "databento");
+});
+
+test("custom TopUpStore omitting readStoredSessionBars keeps working", async () => {
+  const { store, coverages } = fakeStore({ databento: ["2026-11-27", "2026-11-30"], omitReadStored: true });
+  const summary = await runArchiveTopUp(store, feed(normal), NOW);
+  assert.equal(summary.bars, 60);
+  assert.equal(coverages[0].received.length, 60);
+  assert.equal(coverages[0].source, "yahoo_finance");
 });

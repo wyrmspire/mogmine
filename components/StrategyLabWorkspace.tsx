@@ -4,12 +4,13 @@
 // Connects Mark + Context Card -> Find similar -> Recipe list & editor -> Run over 1m history -> Results + Overlay.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
+import { StrategyLabHeader, StrategyLabLibraryBar, type ArchiveJob, type LabTab } from "@/components/StrategyLabHeader";
+import { StrategyLabHoldoutCard } from "@/components/StrategyLabHoldoutCard";
 import { StrategyLabMark, seedFromTrade, type MarkSeed } from "@/components/StrategyLabMark";
-import { StrategyLabRecipes } from "@/components/StrategyLabRecipes";
 import { StrategyLabRecipeEditor } from "@/components/StrategyLabRecipeEditor";
 import { StrategyLabResults } from "@/components/StrategyLabResults";
 import { StrategyLabOverlay } from "@/components/StrategyLabOverlay";
-import { StrategyLabEmptyArchive, StrategyLabEmptyRecipes, StrategyLabOfflineNotice, StrategyLabRunError, StrategyLabRunLoading } from "@/components/StrategyLabStates";
+import { StrategyLabRunError, StrategyLabRunLoading } from "@/components/StrategyLabStates";
 import { hydrateAccounts, useAccounts } from "@/lib/accounts-store";
 import { activePlaybooks, hydratePlaybooks, usePlaybooks } from "@/lib/playbooks-store";
 import { hydratePrefs, usePrefs } from "@/lib/prefs";
@@ -22,13 +23,13 @@ import { markTimeUtc, rSizeBasis, type CardMark, type CardRSize } from "@/lib/st
 import { overlayRecipe } from "@/lib/strategy-lab/overlay";
 import { labRSize } from "@/lib/strategy-lab/r";
 import { draftFromRecipe, type Draft } from "@/lib/strategy-lab/recipe-draft";
-import {
-  exportRecipesJson, findRecipe, importRecipesJson, latestRecipes, loadRecipeStore, saveRecipe, saveRecipeStore,
-  type RecipeStore,
-} from "@/lib/strategy-lab/recipes-store";
+import { findRecipe, latestRecipes, loadRecipeStore, saveRecipe, saveRecipeStore, type RecipeStore } from "@/lib/strategy-lab/recipes-store";
 import { markSeedFromBar, runSummaryLine, skillSliceLabel } from "@/lib/strategy-lab/results-view";
 import { toPersistedRun } from "@/lib/strategy-lab/persistence";
-import { runRecipe } from "@/lib/strategy-lab/runner";
+import {
+  buildResearchRunPlan, computeDefaultHoldoutSplit, reconcileRecipeChange, recordInspectedDiscovery, type HoldoutSplit,
+} from "@/lib/strategy-lab/holdout";
+import { recipeFingerprint, runRecipe } from "@/lib/strategy-lab/runner";
 import { findSimilarRecipe } from "@/lib/strategy-lab/similar";
 import {
   persistedLastRuns, runsCoverVersion, topUpOnLabOpen, useLabPersistence,
@@ -38,13 +39,6 @@ import type { BarSeries, Recipe, RunResult } from "@/lib/strategy-lab/types";
 const RUN_SESSIONS = 22;
 const LIMITS_TEXT =
   "1-minute history: about the last 30 days (Yahoo). Older sessions are skipped. Volume baselines use at most ~20 sessions. No news filter. Δ is a proxy.";
-
-type LabTab = "mark" | "recipes" | "runs";
-const TABS: readonly { id: LabTab; label: string }[] = [
-  { id: "mark", label: "Mark" },
-  { id: "recipes", label: "Recipes" },
-  { id: "runs", label: "Runs" },
-];
 
 const SERVER_STORE: RecipeStore = { recipes: [] };
 let clientStore: RecipeStore | null = null;
@@ -82,13 +76,6 @@ type RunJob =
   | { status: "loading"; recipe: Recipe; anchorDate: string; done: number; total: number }
   | { status: "error"; recipe: Recipe; anchorDate: string; message: string };
 
-type ArchiveJob =
-  | { status: "idle" }
-  | { status: "loading" }
-  | { status: "loaded"; sessionsLoaded: number; totalAvailable: number; barsImported: number; dateRange: { from: string; to: string } | null }
-  | { status: "unconfigured"; detail: string }
-  | { status: "error"; detail: string };
-
 type EditorTarget =
   | { mode: "closed" }
   | { mode: "edit"; key: string; recipeId: string | null; initialDraft?: Draft | null; reasons?: readonly string[]; anchorDate?: string };
@@ -124,19 +111,8 @@ export function StrategyLabWorkspace() {
   const [archiveJob, setArchiveJob] = useState<ArchiveJob>({ status: "idle" });
   const [includeSamples, setIncludeSamples] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  const [backupText, setBackupText] = useState("");
-  const [isOnline, setIsOnline] = useState(true);
-
-  useEffect(() => {
-    const updateOnlineState = () => setIsOnline(window.navigator.onLine);
-    updateOnlineState();
-    window.addEventListener("online", updateOnlineState);
-    window.addEventListener("offline", updateOnlineState);
-    return () => {
-      window.removeEventListener("online", updateOnlineState);
-      window.removeEventListener("offline", updateOnlineState);
-    };
-  }, []);
+  const [fallbackToday] = useState(() => sessionDate(Date.now()));
+  const [holdout, setHoldout] = useState<HoldoutSplit>(() => computeDefaultHoldoutSplit(recentSessionDates(fallbackToday, RUN_SESSIONS)));
 
   const paramTrade = tradeParam ? journal.trades.find((t) => t.id === tradeParam) ?? null : null;
   const paramSeed = paramTrade ? seedFromTrade(paramTrade) : null;
@@ -145,7 +121,6 @@ export function StrategyLabWorkspace() {
 
   const accounts = accountStore.accounts.filter((a) => !a.archived);
   const playbooks = activePlaybooks(playbooksStore.playbooks, playbookId);
-  const selectedPlaybook = playbooks.find((pb) => pb.id === playbookId) ?? null;
   const effectiveAccountId = accountId || activeSeed?.accountId || "";
   const selectedAccount = accounts.find((a) => a.id === effectiveAccountId) ?? null;
   const rSize = labRSize(selectedAccount?.id ?? null, accounts, prefs);
@@ -194,14 +169,19 @@ export function StrategyLabWorkspace() {
         if (run.recipeId !== recipe.id) return highest;
         return Math.max(highest, run.summary.data.research?.trialCount ?? 1);
       }, 0);
+      const hash = recipeFingerprint(recipe);
+      const researchPlan = buildResearchRunPlan(holdout, hash, priorTrialCount);
       const result = runRecipe(recipe, loaded.series, {
         rSizeUsd: runR.usd,
         rSizeSource: runR.source,
         accountName: runAcct?.name ?? null,
         trades: journal.trades,
         includeSamples,
-        research: { mode: "discovery", priorTrialCount },
+        research: researchPlan,
       });
+      if (result.data.research?.mode === "discovery") {
+        setHoldout((prev) => recordInspectedDiscovery(reconcileRecipeChange(prev, hash), result.data.sessionsUsed));
+      }
       setRunsById((prev) => ({
         ...prev,
         [recipe.id]: { recipe, series: loaded.series, result, accountName: runAcct?.name ?? null },
@@ -269,10 +249,7 @@ export function StrategyLabWorkspace() {
       recipe: activeRun.recipe,
       series: activeRun.series,
       trades: journal.trades,
-      rSize: {
-        usd: activeRun.result.data.rSize.usd,
-        source: activeRun.result.data.rSize.source === "account" ? "account" : "default",
-      },
+      rSize: { usd: activeRun.result.data.rSize.usd, source: activeRun.result.data.rSize.source === "account" ? "account" : "default" },
       accountName: activeRun.accountName,
       run: activeRun.result,
       includeSamples,
@@ -288,39 +265,16 @@ export function StrategyLabWorkspace() {
   const runnableRecipe: Recipe | undefined = editingStored
     ?? (editor.mode === "edit" && editor.initialDraft ? (editor.initialDraft as unknown as Recipe) : undefined);
   const recipes = latestRecipes(recipeStore);
-  const archiveIsEmpty = archiveJob.status === "loaded" && archiveJob.sessionsLoaded === 0;
 
   return (
     <>
-      <nav className="sl-seg sl-tabs" aria-label="Strategy Lab views">
-        {TABS.map((item) => (
-          <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => setTab(item.id)}>
-            {item.label}
-          </button>
-        ))}
-      </nav>
-
-      <section className="sl-archive" aria-label="MES 1m archive">
-        <div className="sl-archive__meta">
-          <span className="sl-archive__pill" data-tone={archiveJob.status}>
-            {archiveJob.status === "loaded"
-              ? `${archiveJob.sessionsLoaded}/${archiveJob.totalAvailable} sess · ${archiveJob.dateRange ? `${archiveJob.dateRange.from}–${archiveJob.dateRange.to}` : "empty"}`
-              : archiveJob.status === "loading" ? "Loading MES archive…"
-                : archiveJob.status === "unconfigured" ? "Archive unavailable (local)"
-                  : archiveJob.status === "error" ? "Archive load failed" : "MES Archive: ready"}
-          </span>
-          {archiveJob.status === "loaded" ? <span className="sl-row-note">{archiveJob.barsImported.toLocaleString()} bars cached</span>
-            : archiveJob.status === "unconfigured" || archiveJob.status === "error" ? <span className="sl-row-note">{archiveJob.detail}</span> : null}
-        </div>
-        <button type="button" className="sl-btn sl-archive__btn" disabled={archiveJob.status === "loading"} onClick={() => { void handleLoadArchive(); }}>
-          {archiveJob.status === "loading" ? "Loading…" : archiveJob.status === "loaded" ? "Reload MES Archive" : "Load MES Archive"}
-        </button>
-      </section>
-
-      {!isOnline ? <StrategyLabOfflineNotice /> : null}
-      {archiveIsEmpty ? <StrategyLabEmptyArchive onLoad={() => { void handleLoadArchive(); }} /> : null}
-
-      {notice ? <p className="sl-notice" role="status">{notice}</p> : null}
+      <StrategyLabHeader
+        tab={tab}
+        onTabChange={setTab}
+        archiveJob={archiveJob}
+        onLoadArchive={() => { void handleLoadArchive(); }}
+        notice={notice}
+      />
 
       {tab === "mark" ? (
         <StrategyLabMark
@@ -347,9 +301,18 @@ export function StrategyLabWorkspace() {
               </section>
             ) : null}
             {runnableRecipe ? (
-              <button type="button" className="sl-btn sl-btn--primary sl-btn--block" onClick={() => { void executeRun(runnableRecipe, editor.anchorDate); }}>
-                Run over history ({runSessionCount} sessions)
-              </button>
+              <>
+                <StrategyLabHoldoutCard
+                  sessions={recentSessionDates(editor.anchorDate ?? archiveAnchor ?? fallbackToday, runSessionCount)}
+                  recipeHash={recipeFingerprint(runnableRecipe)}
+                  split={holdout}
+                  onChange={setHoldout}
+                  disabled={runJob.status === "loading"}
+                />
+                <button type="button" className="sl-btn sl-btn--primary sl-btn--block" onClick={() => { void executeRun(runnableRecipe, editor.anchorDate); }}>
+                  Run over history ({runSessionCount} sessions)
+                </button>
+              </>
             ) : null}
             <StrategyLabRecipeEditor
               key={editor.key} store={recipeStore} recipeId={editor.recipeId} playbookId={playbookId}
@@ -363,41 +326,22 @@ export function StrategyLabWorkspace() {
             />
           </div>
         ) : (
-          <div className="sl-result">
-            <div className="sl-field">
-              <label className="sl-label" htmlFor="sl-recipes-playbook">Playbook filter</label>
-              <select id="sl-recipes-playbook" className="sl-input" value={playbookId ?? ""} onChange={(e) => setUserPlaybookId(e.target.value || null)}>
-                <option value="">All recipes</option>
-                {playbooks.map((pb) => <option key={pb.id} value={pb.id}>{pb.name}</option>)}
-              </select>
-            </div>
-            <StrategyLabRecipes
-              store={recipeStore} playbookId={playbookId} playbookName={selectedPlaybook?.name} lastRuns={lastRuns}
-              onNew={() => setEditor({ mode: "edit", key: `new-${Date.now()}`, recipeId: null })}
-              onOpen={(id) => setEditor({ mode: "edit", key: `open-${id}`, recipeId: id })}
-              onLoadStarter={handleLoadStarter}
-            />
-            {recipes.length === 0 ? <StrategyLabEmptyRecipes /> : null}
-            <details className="sl-group">
-              <summary><span>Backup JSON</span></summary>
-              <div className="sl-form" style={{ paddingBottom: 8 }}>
-                <textarea className="sl-input" rows={5} aria-label="Recipes backup JSON" value={backupText} placeholder='Export or paste { "recipes": [...] }' onChange={(e) => setBackupText(e.target.value)} />
-                <div className="sl-actions">
-                  <button type="button" className="sl-btn sl-btn--block" onClick={() => setBackupText(exportRecipesJson(recipeStore))}>Export JSON</button>
-                  <button
-                    type="button" className="sl-btn sl-btn--block"
-                    onClick={() => {
-                      const parsed = importRecipesJson(backupText);
-                      if (parsed.error) { setNotice(parsed.error); return; }
-                      setClientRecipeStore(parsed.store);
-                      persistence.persistRecipes(parsed.store.recipes);
-                      setNotice(`Imported ${parsed.store.recipes.length} recipe version(s).`);
-                    }}
-                  >Import JSON</button>
-                </div>
-              </div>
-            </details>
-          </div>
+          <StrategyLabLibraryBar
+            recipeStore={recipeStore}
+            recipesCount={recipes.length}
+            playbookId={playbookId}
+            playbooks={playbooks}
+            lastRuns={lastRuns}
+            onPlaybookChange={setUserPlaybookId}
+            onNew={() => setEditor({ mode: "edit", key: `new-${Date.now()}`, recipeId: null })}
+            onOpen={(id) => setEditor({ mode: "edit", key: `open-${id}`, recipeId: id })}
+            onLoadStarter={handleLoadStarter}
+            onImportStore={(nextStore) => {
+              setClientRecipeStore(nextStore);
+              persistence.persistRecipes(nextStore.recipes);
+            }}
+            onNotice={setNotice}
+          />
         )
       ) : null}
 

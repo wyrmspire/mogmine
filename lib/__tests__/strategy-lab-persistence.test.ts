@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { buildBarSeries } from "../strategy-lab/series.ts";
-import { readRemoteSessionBars1m, upsertBars1mForArchive, type ServiceBarsClientLike } from "../strategy-lab/bars-cache.ts";
+import {
+  readRemoteSessionBars1m, summarizeBarSources, upsertBars1mForArchive, type ServiceBarsClientLike,
+} from "../strategy-lab/bars-cache.ts";
+import { runRecipe } from "../strategy-lab/runner.ts";
 import {
   createStrategyLabRemoteRepo, fromPersistedRun, loadLocalRuns, RUN_STORE_KEY, RUN_STORE_LIMIT, sanitizeMatch,
   saveLocalRun, toPersistedRun, type LabSupabaseClientLike, type PersistedRun, type RunStorage,
@@ -91,7 +94,7 @@ function mustRun(result: RunResult, id: string, createdAt: string, accountName: 
 
 type Row = Record<string, unknown>;
 type Tables = Record<string, Row[]>;
-interface Call { table: string; op: "select" | "upsert" | "delete"; filters: string[]; order?: string; onConflict?: string; payload?: unknown }
+interface Call { table: string; op: "select" | "upsert" | "delete"; select?: string; filters: string[]; order?: string; onConflict?: string; payload?: unknown }
 interface FakeOptions {
   uid?: string | null;
   tables?: Tables;
@@ -123,7 +126,7 @@ function fakeSupabase(options: FakeOptions = {}) {
       const steps: Array<(rows: Row[]) => Row[]> = [];
       let write: (() => { data: unknown; error: DbError | null }) | null = null;
       const api = {
-        select() { return api; },
+        select(columns?: string) { call.select = columns; return api; },
         eq(column: string, value: unknown) {
           call.filters.push(`${column}=${String(value)}`);
           steps.push((rows) => rows.filter((row) => row[column] === value));
@@ -174,7 +177,16 @@ function fakeSupabase(options: FakeOptions = {}) {
             if (injected) return { data: null, error: { code: injected.code, message: injected.message ?? "injected" } };
             if (write) return write();
             const rows = steps.reduce((current, step) => step(current), [...rowsOf(name)]);
-            return { data: rows.map((row) => ({ ...row })), error: null };
+            const cols = call.select?.split(",").map((c) => c.trim()).filter(Boolean);
+            return {
+              data: rows.map((row) => {
+                if (!cols?.length) return { ...row };
+                const projected: Row = {};
+                for (const col of cols) if (Object.hasOwn(row, col)) projected[col] = row[col];
+                return projected;
+              }),
+              error: null,
+            };
           };
           return run().then(resolve, reject);
         },
@@ -536,4 +548,40 @@ test("bars archive: a database error comes back typed, not thrown", async () => 
   });
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.error.code, "unavailable");
+});
+
+test("bars read: queries source column from mogmine_market_candles and preserves mixed per-candle provenance", async () => {
+  const fake = fakeSupabase({
+    tables: {
+      mogmine_market_candles: [
+        barRow(T0, { source: "databento", volume: 500 }),
+        barRow(T0 + MINUTE, { source: "tradingview", volume: 400 }),
+        barRow(T0 + 2 * MINUTE, { source: "yahoo", volume: 300 }),
+      ],
+    },
+  });
+  const result = await readRemoteSessionBars1m("MES", { from: T0, to: T0 + 3 * MINUTE }, fake.client);
+  assert.ok(result.ok && result.value);
+  assert.equal(fake.calls[0].select, "ts,open,high,low,close,volume,source");
+  assert.deepEqual(result.value.map((bar) => bar.source), ["databento", "tradingview", "yahoo_finance"]);
+  assert.equal(summarizeBarSources(result.value), "mixed (databento, tradingview, yahoo_finance)");
+});
+
+test("run provenance: pure and mixed-source runs persist research.source without dropping provenance", async () => {
+  const fake = fakeSupabase({ uid: "user-a" });
+  const repo = createStrategyLabRemoteRepo({ client: fake.client });
+  const bars = [
+    { time: T0, open: 5000, high: 5001, low: 4999, close: 5000.5, volume: 100, source: "databento" },
+    { time: T0 + MINUTE, open: 5000.5, high: 5001.5, low: 5000, close: 5001, volume: 120, source: "tradingview" },
+  ];
+  const series = buildBarSeries("MES", bars);
+  const res = runRecipe(recipe(1), series, { rSizeUsd: 300, bars, now: () => 0 });
+  assert.equal(res.data.research?.source, "mixed (databento, tradingview)");
+
+  const persisted = mustRun(res, "run-prov-1", "2026-11-26T12:00:00.000Z", "SIM Eval 50K");
+  const put = await repo.putRun(persisted);
+  assert.ok(put.ok);
+  const listed = await repo.listRuns();
+  assert.ok(listed.ok);
+  assert.equal(listed.value[0]?.summary.data.research?.source, "mixed (databento, tradingview)");
 });

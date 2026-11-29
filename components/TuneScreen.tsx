@@ -4,22 +4,16 @@ import Link from "next/link";
 import { ChangeEvent, KeyboardEvent, useRef, useState } from "react";
 import { GOLD_PRESETS, getTuneRiskBudgetDisplay, setPrefs, usePrefs } from "@/lib/prefs";
 import type { GoldPreset } from "@/lib/prefs";
-import { buildBackup, parseBackupFile, restoreJournalBackup, useJournal } from "@/lib/store";
+import { parseBackupFile, replaceTrades, useJournal } from "@/lib/store";
+import { demoTrades } from "@/lib/fixtures";
+import { resetSampleTrades, stripSampleTrades } from "@/lib/sample-lifecycle";
 import type { ParseBackupResult } from "@/lib/store";
-import { getChallengesBackup, restoreChallenges } from "@/lib/challenge-store";
-import { getMoodBackup, restoreMood } from "@/lib/mood-store";
-import { getAccountsBackup, restoreAccounts } from "@/lib/accounts-store";
-import { getPlaybooksBackup, restorePlaybooks } from "@/lib/playbooks-store";
-import { getTagRegistryBackup, restoreTagRegistry } from "@/lib/tag-registry-store";
-import { getPlansBackup, restorePlans } from "@/lib/plans-store";
-import { getDrillsBackup, restoreDrills } from "@/lib/drills-store";
-import { getCallsBackup, restoreCalls } from "@/lib/calls-store";
-import { getDailyReviewsBackup, restoreDailyReviews } from "@/lib/daily-review-store";
 import { AccountsSection } from "./AccountsSection";
 import { JournalRecoveryNotice } from "./JournalRecoveryNotice";
-import { JournalBackupActions } from "./JournalBackupActions";
+import { JournalBackupActions, applyDeviceBackupRestore, exportDeviceBackup } from "./JournalBackupActions";
 import { ArchiveStatusCard } from "./ArchiveStatusCard";
 import { StoragePersistRow } from "./StoragePersistRow";
+import { SampleDataControls } from "./SampleDataControls";
 import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
 import { PlaybookEditor } from "./PlaybookEditor";
 import { TagRegistryEditor } from "./TagRegistryEditor";
@@ -83,18 +77,8 @@ export function TuneScreen() {
   const realCount = journal.trades.filter((t) => !t.is_sample).length;
   const sampleCount = journal.trades.length - realCount;
 
-  const downloadJson = (payload: ReturnType<typeof buildBackup>, name: string) => {
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `mogmine-${name}-${payload.exportedAt.slice(0, 10)}.json`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  };
   const downloadBackup = () => {
-    const payload = buildBackup(journal.trades, prefs, getMoodBackup(), getAccountsBackup(), getChallengesBackup(), getPlaybooksBackup(), getPlansBackup(), getDrillsBackup(), getCallsBackup(), getDailyReviewsBackup(), getTagRegistryBackup(), journal.quarantined);
-    downloadJson(payload, "journal-backup");
+    exportDeviceBackup(journal.trades, prefs, journal.quarantined);
     showToast("Backup downloaded to this device");
   };
 
@@ -115,21 +99,10 @@ export function TuneScreen() {
 
   const confirmRestore = () => {
     if (!pending) return;
-    if (!restoreJournalBackup(pending.trades, pending.quarantined)) {
+    if (!applyDeviceBackupRestore(pending)) {
       setError("Could not save the restore to browser storage. Export a backup, free some storage, then reload and retry.");
       return;
     }
-    if (pending.prefs) setPrefs(pending.prefs);
-    // An older backup has no mood, playbook, tag, plan, drill, call, or review data: keep what this device has rather than wipe it.
-    if (pending.mood) restoreMood(pending.mood);
-    if (pending.accounts) restoreAccounts(pending.accounts);
-    if (pending.challenges || !pending.quarantined?.length) restoreChallenges(pending.challenges);
-    if (pending.playbooks) restorePlaybooks(pending.playbooks);
-    if (pending.tag_registry) restoreTagRegistry(pending.tag_registry);
-    if (pending.plans) restorePlans(pending.plans);
-    if (pending.drills) restoreDrills(pending.drills);
-    if (pending.calls) restoreCalls(pending.calls);
-    if (pending.daily_reviews) restoreDailyReviews(pending.daily_reviews);
     const total = pending.trades.length;
     setPending(null);
     setError(null);
@@ -380,15 +353,14 @@ export function TuneScreen() {
                   </button>
                 </div>
 
-                <div className="toggle-row" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
-                  <span>
-                    Show sample trades
-                    <small>Includes demo fixture trades in Today, Feed, and Review queue. Turn off to focus solely on real trades.</small>
-                  </span>
-                  <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.showSamples} aria-label="Show sample trades" onClick={() => setPrefs({ showSamples: !prefs.showSamples })}>
-                    <span className="switch" data-checked={prefs.showSamples} aria-hidden="true" />
-                  </button>
-                </div>
+                <SampleDataControls
+                  realCount={realCount}
+                  sampleCount={sampleCount}
+                  showSamples={prefs.showSamples}
+                  onToggleShowSamples={() => setPrefs({ showSamples: !prefs.showSamples })}
+                  onClearSamples={() => { replaceTrades(stripSampleTrades(journal.trades)); showToast("Demo trades removed"); }}
+                  onRestoreSamples={() => { replaceTrades(resetSampleTrades(journal.trades, demoTrades)); showToast("Demo trades reloaded"); }}
+                />
               </div>
             </div>
           </section>
