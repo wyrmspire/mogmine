@@ -216,3 +216,40 @@ describe("Account classification at the API boundary", () => {
     assert.ok(renamed.ok, JSON.stringify(renamed));
   });
 });
+
+describe("HR-14: agent practice trades link to their pass", () => {
+  const who = { userId: owner, tokenId: "agentkey123", scopes: ["write"] };
+  const body = (id: string, extra: Record<string, unknown> = {}) => ({
+    id, symbol: "MES", direction: "LONG", quantity: 1, entry_time: `${day}T15:00:00Z`, exit_time: `${day}T15:05:00Z`,
+    entry_price: 6000, exit_price: 6004, account_id: "campaign", ...extra,
+  });
+  const setup = async (passes: PracticeSession[]) => {
+    const db = createFakeSupabase(owner);
+    const repo = createSupabaseAdapter({ client: db, candles: createMemoryCandleStore() }).repositories;
+    for (const account of accounts) assert.ok((await repo.accounts.put(owner, account)).ok);
+    for (const session of passes) assert.ok((await repo.practice_sessions.put(owner, session)).ok);
+    return createJournalCommands(repo, owner);
+  };
+  const codes = (result: { body: unknown }) => ((result.body as { warnings?: { code: string }[] }).warnings ?? []).map((w) => w.code);
+
+  it("links the one open pass for the account and date, and says so", async () => {
+    const commands = await setup([pass("pass-1"), { ...pass("old"), market_date: "2026-10-13", cursor_time: "2026-10-13T15:00:00.000Z" }]);
+    const saved = await dispatchAgentRoute({ kind: "create", type: "trades", body: body("a") }, commands, who, { nowMs: Date.parse(now) });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    assert.ok(codes(saved).includes("practice_session_linked"));
+    const stored = await commands.read("trades", "a");
+    assert.equal(stored.ok && stored.value.record.practice_session_id, "pass-1");
+  });
+
+  it("saves unlinked with a warning when several passes match, and leaves Trading trades alone", async () => {
+    const commands = await setup([pass("pass-1"), pass("pass-2")]);
+    const saved = await dispatchAgentRoute({ kind: "create", type: "trades", body: body("b") }, commands, who, { nowMs: Date.parse(now) });
+    assert.equal(saved.status, 201, JSON.stringify(saved.body));
+    assert.ok(codes(saved).includes("practice_session_unlinked"));
+    const stored = await commands.read("trades", "b");
+    assert.equal(stored.ok && stored.value.record.practice_session_id, undefined);
+    const trading = await dispatchAgentRoute({ kind: "create", type: "trades", body: body("c", { account_id: "eval" }) }, commands, who, { nowMs: Date.parse(now) });
+    assert.equal(trading.status, 201);
+    assert.ok(!codes(trading).some((code) => code.startsWith("practice_session")));
+  });
+});

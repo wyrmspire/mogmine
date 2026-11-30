@@ -51,7 +51,8 @@ const TRADE_WRITE_NOTE =
   "or when risk_cents differs from the computed value. Saved trades also return `warnings` (never blocking): " +
   "playbook_missing, setup_tag_missing, stated_risk_missing, notes_restate_fields (HR-1), notes_duplicate_thesis (HR-1), " +
   "notes_restate_exit_reason (HR-1), stop_moved_without_time (HR-4), exit_reason_mismatch (HR-5), stated_risk_differs (HR-7), " +
-  "price_out_of_range (only when cached bars exist). See components.schemas.TradeRecord for note-field roles.";
+  "price_out_of_range (only when cached bars exist), practice_session_linked and practice_session_unlinked (HR-14). " +
+  "See components.schemas.TradeRecord for note-field roles.";
 
 const ERROR_ENUM = Object.keys(ERROR_CODES);
 const idempotencyParam = { name: "Idempotency-Key", in: "header", required: false, description: "Send on every create: 1–128 visible ASCII characters, new for each record. Reuse it when retrying, and the first response is returned instead of a second record.", schema: { type: "string", maxLength: 128 } };
