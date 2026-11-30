@@ -1,112 +1,164 @@
-# 30 — Account scope: one rule for which trades count
+# 30 — Workspaces, Account Classification & Scope Architecture
 
-**Status:** Audit done, plan proposed. Owner decisions in §5 are needed before building past AS-1.
-**Date:** 2026-11-29
-**Why now:** the owner will run many accounts: several real or eval accounts and many practice (replay) accounts, all tied to playbooks. The app was built around two buckets, "real" and "replay", and each screen applies its own rule. Every new screen copies one of those rules, so fixing this later costs more each week.
+**Status:** Surface audit complete; expanded workspace & account-scope architecture (`AS-1`–`AS-10`) specified for Wave `MM-W10`. Revised decisions `D1`–`D8` tracked under `OD-57` in [DECISIONS.md](../DECISIONS.md).
+**Date:** 2026-11-29 (revised with Three-Workspace Architecture intervention)
+**Why now:** Account selection cannot merely be a header data filter (`prefs.accountView`) bolted onto a daily trading journal. The owner spends weeks developing strategies across **systematic research (Strategy Lab)**, **discretionary historical backtesting campaigns (Practice)**, and **multiple real-consequence accounts (Trading)** — all connected through versioned **Playbooks** and the same market-data infrastructure. Settling this persistent working-environment model *before* sweeping `AS-*` across every screen prevents cementing the wrong mental model.
 
-## 1. The problem in one paragraph
+---
 
-There is no single answer to "which trades am I looking at?". Feed, Today and Review now follow the header account switcher (`lib/account-view.ts`, commit `5b0fed2`). Everything else decides for itself: some screens drop all practice trades, some quietly include them, and some see every account at once. The agent API has its own two switches. A practice account's trades can count toward a playbook on one screen and not on the next.
+## 1. Architectural Spine: Three Working Environments, One Shared Core
 
-## 2. How it works today
+MogMine organizes around **three persistent working environments** (`WorkspaceId = "trading" | "practice" | "lab"`). They are **not** three separate apps; they reuse the same charts, trade rows, Pit Stop, review components, risk math, and stores, differentiated by **intent, time model, and write safety**:
 
-- An account has a `mode`: `live`, `eval`, `sim` or `replay` (`lib/accounts.ts`). "Practice" is `replay`.
-- Four separate filters decide what counts:
+| Workspace | Core Activity | Primary Views | Time Model | Write Destination |
+| :--- | :--- | :--- | :--- | :--- |
+| **`trading`** | Live / evaluation trading with real financial stakes | `Today` · `Journal` · `Review` · `Progress` · `Accounts` | Real wall-clock CME session (`now`) | Explicit active **Trading** account (`writeAccountByWorkspace.trading`) |
+| **`practice`** | Discretionary bar-replay campaigns & skill reps | `Session` (Campaign Home) · `Journal` · `Review` · `Progress` · `Challenges` | **Dual clock:** `Actual time` (`recorded_at`) vs `Practice time` (`market_date` + `cursor_time`) | Explicit active **Practice** account & `PracticeSession` (`writeAccountByWorkspace.practice`) |
+| **`lab`** | Systematic hypothesis discovery & holdout validation | `Projects` · `Mark` · `Recipes` · `Runs` · `Validation` · `Results` | Historical archived `1m` session ranges | Persistent `ResearchProject` (`mogmine_lab_projects` — never journal trades) |
 
-| Filter | Where | Rule |
-|---|---|---|
-| `filterByAccountScope(…, "real" \| "replay" \| "all")` | `lib/selectors.ts` | Real = not replay, plus trades with no account |
-| `runningStats(…, { accounts })` | `lib/selectors.ts` | Leaves replay out **only when `accounts` is passed**; a caller that forgets gets replay mixed in |
-| `selectReviewQueue(…, { includeReplay })` | `lib/review-queue.ts` | Replay left out unless asked for |
-| Account view (new) | `lib/account-view.ts`, `prefs.accountView` | Header switcher: all real (default), all, or chosen accounts |
+**Shared across all three environments:**
+- **Playbook Library:** Setups · Checklist rules · Immutable version history · Lessons · **Three-tier evidence** (`Lab` vs `Practice` vs `Trading`).
+- **Infrastructure:** Databento/Yahoo/TradingView `1m` candle archive · `/api/v1` Agent API · `lightweight-charts` v5 primitives · Fixed per-account `1R` (`$300` standard) · Local + Supabase JSONB persistence.
 
-- Plans, mood records, discretionary calls and drills have **no account at all**. Daily reviews and challenges have an optional one, where null means "every account".
+---
 
-## 3. Inventory
+## 2. What the Surface Audit Found in Current Code (`c2a607b`)
 
-"Practice" means trades in `replay` accounts. "View" means the header account switcher.
+### 2.1 Four competing filters & silent mixing
+Before `5b0fed2`, four separate filters decided which trades counted (`filterByAccountScope`, `runningStats`, `selectReviewQueue`, and `prefs.accountView`). Across the app:
 
-| Surface | File | Practice trades | Follows the view |
-|---|---|---|---|
-| Today: trade list, account card and 1R, Review queue | `components/TodayScreen.tsx` | Per view | Yes |
-| Today: separate "Replay" section | `components/TodayScreen.tsx` | Shown apart, default view only | Partly |
-| Today: Progress tab | `components/RunningStatsCard.tsx` | **Always left out** | No |
-| Today: decision cockpit | `components/TodayDecisionCockpit.tsx` | Primary account only | Partly |
-| Feed | `components/FeedScreen.tsx` | Per view | Yes |
-| Review queue and header badge | `components/ReviewScreen.tsx`, `AppShell.tsx` | Per view | Yes |
-| Add Trade default account | `components/AddTradeSheet.tsx` | Per view | Yes |
-| Day review (`/review/day/…`) | `lib/daily-review.ts` `scopedTrades` | **Mixed in silently** for whole-day reviews (ROADMAP RM-D2 says left out: it isn't) | No |
-| Past session reviews | `components/PastSessionReviews.tsx` | **Mixed in silently** | No |
-| Playbook binder stats | `lib/playbook-binder.ts` → `runningStats` | **Always left out** | No |
-| Playbook card: pinned-example choices, drill take/pass | `components/PlaybookCard.tsx`, `lib/playbook-card.ts` | **Mixed in silently** | No |
-| Playbook Lab | `lib/playbook-lab.ts` | Left out unless `includeReplay` | No |
-| Mood stats | `lib/mood.ts` | **Mixed in silently** | No |
-| Drills | `lib/drills.ts` | Mixed in (samples only are dropped) | No |
-| Challenges | `lib/challenges.ts` | All-account challenges skip practice; an account challenge counts its own | Own account |
-| Account guardrails / drawdown | `lib/account-guardrails.ts` | Per account; practice shown neutral | Own account |
-| Account cards | `components/AccountCard.tsx` | Per account | Own account |
-| Share cards, day card, day sheet | `lib/shareCard.ts`, `lib/day-card.ts`, `lib/day-sheet.ts` | Mixed in (samples only are dropped) | No |
-| Session summary | `lib/session-summary.ts` | Two counts: real and replay | No |
-| Agent `GET /api/v1/session` | `lib/agent/session.ts` | One optional `account_id`; replay counted apart | Own parameter |
-| Agent `GET /api/v1/review-queue` | `app/api/v1/review-queue/route.ts` | `include_replay=true` switch | Own parameter |
-| Strategy Lab | `components/StrategyLabWorkspace.tsx` | Hypothetical results, not accounts; account used only for 1R | n/a (kept apart, DS-05) |
+| Surface | File | Current Practice / Scope Defect |
+| :--- | :--- | :--- |
+| Header switcher & resolver | `AccountViewPicker.tsx`, `lib/account-view.ts` | Groups accounts into Trading and Practice, **but only changes a read filter**; `resolveAccountView()` silently falls back to `"real"` when selected accounts vanish. |
+| Primary / write account | `lib/account-view.ts:101`, `AddTradeSheet.tsx:96` | **Critical defect:** `AddTradeSheet` infers where a new trade is written from `primaryViewAccount(prefs.accountView)`, and `primaryViewAccount()` **can fall back to a practice account** when viewing `"real"` with zero active non-practice accounts! |
+| Today screen | `components/TodayScreen.tsx` | Still renders a legacy inline `"Replay"` section in `"real"` view while `Progress` (`RunningStatsCard.tsx`) receives the entire journal and **always drops practice**, even when inspecting a practice account. |
+| Workspace resume | `lib/prefs-sanitize.ts` | Persists `accountView` filter, **not** workspace identity, active write destination, practice session cursor, or Strategy Lab project state. |
+| Day review & past reviews | `lib/daily-review.ts`, `DayReviewScreen.tsx`, `PastSessionReviews.tsx` | Organized around calendar date + optional single `account_id`; whole-day reviews **mix practice trades in silently** (violating `RM-D2`), and cannot distinguish three backtest passes of the same historical date. |
+| Mood, Drills, Playbook Card & Share/Day Cards | `lib/mood.ts`, `lib/drills.ts`, `lib/playbook-card.ts`, `lib/day-card.ts`, `lib/day-sheet.ts` | **Mix practice trades in silently** (only `is_sample` is dropped). |
+| Playbook Binder & Lab | `lib/playbook-binder.ts`, `lib/playbook-lab.ts` | Binder **always drops practice**; Lab drops unless `includeReplay`; neither compares `Lab` vs `Practice` vs `Trading` side-by-side. |
+| Strategy Lab | `components/StrategyLabWorkspace.tsx` | Uses accounts only for `1R` dollar sizing rather than persistent research-project containers. |
+| Agent API | `lib/agent/session.ts`, `app/api/v1/review-queue/route.ts` | Uses single `account_id` + boolean `include_replay`; lacks `account_ids[]`, `workspace`, and `practice_session_id`. |
 
-## 4. Findings
+---
 
-1. **Four rules for "real".** They mostly agree today, but nothing forces them to, and each new screen picks one.
-2. **Silent mixing.** Mood stats, whole-day reviews, past session reviews, drills, playbook drill take/pass and the share and day cards all count practice trades as if they were real. Of everything here, this is what most needs fixing: it changes numbers the owner reads as real.
-3. **Silent dropping.** The Progress tab and playbook stats can never show a practice account, even when that is what the owner is looking at.
-4. **`runningStats` is easy to misuse.** Practice is dropped only if the caller passes `accounts`.
-5. **Day-level records can't be scoped.** Plans, mood, calls and drills have no account, so "show me practice account X" cannot include them.
-6. **The agent API has its own vocabulary:** one `account_id`, and an `include_replay` boolean. An agent can't ask for "these three accounts".
-7. **Two logins work the same**, which is correct: the view is a per-login preference. Nothing here is login-specific.
+## 3. Core Design Pillars (`AS-1` through `AS-10`)
 
-## 5. Decisions for the owner
+### 3.1 Account Classification: Purpose vs. Infrastructure (`AS-2`)
+`AccountMode = "live" | "eval" | "sim" | "replay"` conflated *purpose* with *execution infrastructure* (an Eval has real financial stakes on sim infra; a Funded prop account can run on sim infra; a Practice campaign can simulate 50K Eval rules without touching real Eval stats).
 
-Each has a recommendation. Answer "yes to all" or change the ones you disagree with.
+`TradingAccount` keeps `mode` synced for backward compatibility while adding explicit, orthogonal classification fields:
+- **`environment`**: `"trading" | "practice"` (`mode === "replay"` ↔ `"practice"`, else `"trading"`).
+- **`purpose`**: `"eval" | "funded" | "personal" | "sim" | "practice"`.
+- **`simulated_rules_kind`**: `"none" | "eval" | "funded"` (enables `"Practice · Eval"` campaigns using real `AccountRules` trailing/EOD drawdown floors while staying 100% isolated in `"practice"`).
+- **`playbook_ids`**: `string[]` (playbooks trained or traded in this account).
+- **`target_reps`** / **`target_sessions`**: `number | null` (e.g. `34/100 repetitions` or `12 sessions` progress bars in Practice).
+- **`lifecycle`**: `"active" | "completed" | "passed" | "breached" | "archived"` (`archived` boolean stays `true` iff `lifecycle === "archived"` or explicitly archived).
 
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | Is "practice" just a badge on an account, with the same screens as every other account? | **Yes.** Rename "Replay" to "Practice" in the interface; keep the stored value `replay` so no data changes. |
-| D2 | Does the default view stay "All real accounts", leaving practice out? | **Yes**, so real totals never quietly include practice. |
-| D3 | When a view mixes real and practice accounts, how do totals show? | **Split:** one real line and one practice line, never one blended number (DS-05). |
-| D4 | Do playbook stats count practice trades? | **They follow the view.** Default: real only; pick a practice account (or "All") and its reps count toward the playbook, shown on the practice line. |
-| D5 | Do challenges, drawdown and guardrails stay tied to one account? | **Yes.** Rules belong to an account; the view only chooses which accounts' cards are shown. |
-| D6 | Plans, mood, calls and drills have no account. Give them one? | **Not now.** They stay day-level and show in every view. Revisit if practice sessions need their own plans. |
-| D7 | Strategy Lab backtests: a kind of account? | **No.** They stay hypothetical and separate (DS-05). A practice account is the place for hand-traded backtests. |
-| D8 | Agent API: replace `include_replay` with `account_ids` (a list) on `/session`, `/review-queue` and record lists? | **Yes**, and keep `include_replay` working for one release so existing agents don't break. |
+### 3.2 Separating Workspace, Read View, and Active Write Account (`AS-3`, `AS-4`)
+Three distinct state pointers replace overloaded `prefs.accountView`:
 
-## 6. The rule, once decided
+| Pointer | Meaning | Safety Invariant |
+| :--- | :--- | :--- |
+| **`activeWorkspace`** | `"trading" \| "practice" \| "lab"` | Remembered across reloads; explicit user navigation always wins. |
+| **`viewByWorkspace`** | `{ trading: AccountView; practice: AccountView }` | Controls **which accounts are inspected** (`"real"`, `"practice"`, `"all"`, or `readonly string[]`). Vanished IDs return an explicit empty/archived state — never silently mutating scope. |
+| **`writeAccountByWorkspace`** | `{ trading: string \| null; practice: string \| null }` | Controls **where new trades/plans/sessions record**. **Never** inferred silently from a multi-account read view, **never** falls back across `trading ↔ practice`, and **never** mutated by `/api/v1` agent writes. |
 
-- **One function decides which trades count:** `filterToAccountView(trades, accounts, view)` in `lib/account-view.ts`. Every screen and API route calls it. No screen filters by `mode` itself.
-- **One place holds the choice:** `prefs.accountView` (synced per login). The agent API takes the same shape as a parameter.
-- **Totals are split, not blended** (D3), through one helper that returns `{ real, practice }` for any stats function.
-- **`isReplayAccount` is for labels and badges only**, never for deciding what counts. A test enforces this (§8).
+### 3.3 Intelligent Landing & Quiet Agent Activity Awareness (`AS-6`)
+**Governing rule:** *Remember explicit user intent, infer useful context, and never silently override the user's workflow.*
 
-## 7. Packages
+| Situation | MogMine Landing / UI Behavior |
+| :--- | :--- |
+| First launch (no saved workspace) | Open `Today` in **`trading`**. |
+| Last working in a Practice session | Resume that `PracticeSession` in **`practice`** (`Resume practice session`). |
+| Previous Practice account was archived | Open the Practice Account Directory in **`practice`**. |
+| Last working in Strategy Lab | Restore the active `ResearchProject`, recipe, and run in **`lab`**. |
+| Explicit tap on `Trading` / `Today` | Always open the current live CME trading session. |
+| Several Trading accounts traded today | Group Today's activity cleanly by account. |
+| Agent logs trades while away or during Practice | Show a quiet peripheral banner (`"2 new trades in Eval 50K — #02 · Recorded by your agent · [View]"`) **without** switching workspaces or changing `writeAccountByWorkspace`. |
 
-Build in this order. AS-1 is safe before the decisions; the rest need §5.
+### 3.4 Practice Needs Its Own Concept of Time (`AS-5`)
+In Practice, **Actual time** (`recorded_at` / `started_at`, e.g. `Nov 29`) is when the trader does the work (`AGENTS.md §6.5`), while **Practice time** (`market_date` + `cursor_time`, e.g. `Oct 14 · 10:18 CT`) is the historical market being traded. Backtesting `2026-10-14` three times with three management rules produces **three distinct `PracticeSession` records**:
+- Stores: `id`, `user_id`, `account_id`, `title`, `market_date`, `cursor_time`, `playbook_id`, `playbook_version`, `plan_id`, `trade_ids[]`, `call_ids[]` (including deliberate `Skip` passes), `review_id`, `lesson`, `status` (`"active" | "paused" | "completed" | "archived"`), and wall-clock `started_at` / `updated_at` / `completed_at`.
+- Practice home (`PracticeWorkspaceHome`) never calls itself `"Today"`: it shows the active campaign, historical session date, `Reps` (`34` of `100`), `Result` (`+8.4R`), `Process` (`29/34`), `Current focus`, and **`Resume practice session`**.
+- `TradeRecord`, `PlanningSession` (`lib/plans.ts`), and `DailyReview` (`lib/daily-review.ts`) carry optional `account_id?: string | null` and `practice_session_id?: string | null`; `MoodRecord` and `DiscretionCall` inherit scope from `trade_id` or optional `practice_session_id`.
 
-| ID | What | Main files | Done when |
-|---|---|---|---|
-| AS-1 | **Stop the silent mixing** (finding 2): mood stats, whole-day reviews, past session reviews, drills, playbook take/pass and cards go through `filterToAccountView` | `lib/mood.ts`, `lib/daily-review.ts`, `components/PastSessionReviews.tsx`, `lib/drills.ts`, `lib/playbook-card.ts`, `lib/day-card.ts`, `lib/day-sheet.ts` | With the default view, no real number on any screen includes a practice trade |
-| AS-2 | **Progress and playbook stats follow the view**, with split totals (D3, D4) | `components/RunningStatsCard.tsx`, `lib/playbook-binder.ts`, `lib/playbook-lab.ts`, `lib/selectors.ts` (`runningStats` takes a view; drops the hidden `accounts` rule) | Picking a practice account shows its stats; a mixed view shows a real line and a practice line |
-| AS-3 | **Today and Day review follow the view**: drop Today's separate replay section; the day review defaults to the view | `components/TodayScreen.tsx`, `components/DayReviewScreen.tsx`, `lib/daily-review.ts` | One account view gives the same trades on Today, Feed, Review and the day review |
-| AS-4 | **Practice is a badge** (D1): rename Replay to Practice in labels, account sheet and Feed rows | `components/AccountSheet.tsx`, `AccountsSection.tsx`, `TradeRow.tsx`, `AddTradeSheet.tsx` | No "Replay" wording left in the interface |
-| AS-5 | **Agent API speaks account views** (D8): `account_ids` on `/session`, `/review-queue`, record lists; OpenAPI, guide and house rules updated | `lib/agent/session.ts`, `app/api/v1/review-queue/route.ts`, `lib/agent/openapi*.ts`, `lib/agent/house-rules.ts` | An agent can ask for any set of accounts; old `include_replay` still answers |
-| AS-6 | **One-rule test** (§8), then remove `filterByAccountScope` and `includeReplay` once nothing uses them | `lib/__tests__/account-scope.test.ts`, `lib/selectors.ts`, `lib/review-queue.ts` | Test green; the old filters are gone |
+### 3.5 Strategy Lab Research Projects & Three-Tier Playbook Evidence (`AS-7`, `AS-8`)
+- **`ResearchProject` (`AS-7`):** Persistent container in Strategy Lab (`id`, `name`, `playbook_id`, `playbook_version`, `r_size_cents`, `r_basis_account_id`, `recipe_ids[]`, `pinned_run_ids[]`, `discovery_dates`, `validation_dates`, `hypothesis`, `conclusion`, `status`). Automated Strategy Lab matches remain strictly hypothetical (`DS-05`) and never enter `mogmine_trades`.
+- **Three-Tier Playbook Evidence (`AS-8`):** Every Playbook displays three side-by-side, unblended evidence columns (`DS-03` denominators enforced):
+  1. **Strategy Lab (Hypothetical):** *Does the strategy appear to have an edge?*
+  2. **Practice (Discretionary Sim):** *Can I recognize and execute it consistently?*
+  3. **Trading (Live / Eval Pressure):** *Can I preserve that edge under real consequences?*
 
-## 8. The test that keeps it fixed
+---
 
-`lib/__tests__/account-scope.test.ts`, following `cross-surface-truth.test.ts`:
+## 4. Revised Decisions (`D1`–`D8`, tracked as `OD-57`)
 
-1. A fixture journal with two real accounts, two practice accounts, unassigned trades and samples.
-2. For each view (all real, all, one real, one practice, a real and practice mix), every surface in §3 reports the same trade set and count: Today, Feed, Review, day review, Progress, playbook stats, mood stats and the agent `/session`.
-3. A source scan: outside `lib/account-view.ts`, `isReplayAccount` and `isReplayTrade` may only appear in labelling code (an allow-list), never inside a `.filter(`.
+| # | Original `docs/30` Question | Revised Architectural Rule (`OD-57`) |
+| :--- | :--- | :--- |
+| **D1** | Practice is a badge | **Expanded:** Practice (`environment: "practice"`) is both a rich account classification (supporting campaigns & simulated Eval rules) **and** a dedicated persistent working environment (`WorkspaceId = "practice"`). Stored `mode: "replay"` stays backward-compatible. |
+| **D2** | Default to all real accounts | **Modified:** First launch defaults to **`trading`** (`"real"` read view). Subsequent launches restore the last active workspace (`trading`, `practice` campaign/session, or `lab` research project). |
+| **D3** | Mixed totals | **Agreed (strict `DS-05`):** Never blend `trading`, `practice`, and `lab` hypothetical results into one total or curve. Mixed read views render explicit split `{ trading, practice }` rows. |
+| **D4** | Playbook stats | **Agreed + Expanded (`AS-8`):** Playbook views follow the active scope **and** offer side-by-side 3-tier comparison (`Lab` edge · `Practice` execution · `Trading` pressure) without pooling them. |
+| **D5** | Guardrails and challenges | **Refined:** Mechanical account guardrails (daily loss, trailing/EOD floor, profit target) belong strictly to one account (including `Practice · Eval` simulation accounts). Skill challenges (Clean Run) can target one account or an explicit account set within the same environment. |
+| **D6** | Day-level records unscoped | **Overruled:** Practice plans and reviews require `account_id` + `practice_session_id` so multiple passes on one historical date never collide. Trade-linked `mood_records` and `calls` inherit scope from their trade (with optional direct `practice_session_id` for standalone Skip calls). |
+| **D7** | Strategy Lab isn't an account | **Partially agreed (`AS-7`):** Hypothetical runs never enter journal trades, **but** Strategy Lab gains persistent `ResearchProject` containers linked to playbooks and R-sizing basis. |
+| **D8** | Agent account scope | **Expanded (`AS-9`):** `/api/v1` accepts `account_ids` (list), `workspace` (`trading \| practice`), and `practice_session_id` (keeping `include_replay` working for one release). Agent writes never mutate the user's UI workspace or `writeAccountByWorkspace`. |
 
-## 9. Not in scope
+---
 
-- Giving plans, mood or calls an account (D6).
-- Merging the two logins' journals.
-- Strategy Lab results as accounts (D7).
-- Indicator and colour settings (queued separately).
+## 5. Package Map (`AS-1`–`AS-10`, Preserving & Mapping Prior `AS-1`–`AS-6`)
+
+| Package | Responsibility | Maps From Old `docs/30` | Wave `MM-W10` Lane |
+| :--- | :--- | :--- | :--- |
+| **`AS-1`** | Canonical account scoping & elimination of silent mixing across mood, day review, past reviews, drills, playbook cards, share/day cards, and split `{ trading, practice }` stats | Old `AS-1` + `AS-2` (stats) | `MM-W10-02` (+ `06`, `08`) |
+| **`AS-2`** | Account classifications (`environment`, `purpose`, `simulated_rules_kind`, campaign targets, `lifecycle`), `"Practice"` badges, and grouped Account Directory | Old `AS-4` (expanded) | `MM-W10-01` (model) + `MM-W10-03` (UI) |
+| **`AS-3`** | Three-workspace state (`trading \| practice \| lab`), workspace switcher, scoped `AccountViewPicker`, and persistent resume state | New | `MM-W10-01` (state) + `MM-W10-04` (UI) |
+| **`AS-4`** | Strict separation of read scope (`viewByWorkspace`) from active write destination (`writeAccountByWorkspace`); fix `primaryViewAccount()` fallback hazard | New (defect fix) | `MM-W10-01` (logic) + `MM-W10-03` (`AddTradeSheet`) |
+| **`AS-5`** | Practice campaigns & resumable historical `PracticeSession`s (`Actual time` vs `Practice time`, multiple passes per market date, `PracticeWorkspaceHome`) | New | `MM-W10-05` |
+| **`AS-6`** | Context-aware `Today` (account-grouped multi-account activity, drop legacy inline replay block), session-scoped plans/reviews (`D6`), and quiet agent-activity banner | Old `AS-3` (expanded) | `MM-W10-04` (banner) + `MM-W10-06` (`Today`/plans/reviews) |
+| **`AS-7`** | Persistent Strategy Lab `ResearchProject` containers & workspace resume | New (`D7`) | `MM-W10-07` |
+| **`AS-8`** | Three-tier Playbook evidence (`Strategy Lab \| Practice \| Trading` side-by-side comparison) | Old `AS-2` (playbooks, expanded `D4`) | `MM-W10-08` |
+| **`AS-9`** | Workspace-, `account_ids`-, and `practice_session_id`-aware Agent API (`/session`, `/review-queue`, `/records`, OpenAPI, house rules) | Old `AS-5` (expanded `D8`) | `MM-W10-09` |
+| **`AS-10`** | Cross-workspace isolation, write-guard, landing/resume, and source-scan regression suite (`isReplayAccount` / `isPracticeAccount` banned from ad-hoc screen `.filter(`) | Old `AS-6` (expanded) | `MM-W10-09` (+ Integrator gate) |
+
+---
+
+## 6. Frozen Cross-Agent TypeScript Contracts (for Wave `MM-W10`)
+
+Workers in parallel worktrees MUST code against these exact field names and pure signatures:
+
+```ts
+// lib/accounts.ts (AS-2a)
+export type AccountEnvironment = "trading" | "practice";
+export type AccountPurpose = "eval" | "funded" | "personal" | "sim" | "practice";
+export type SimulatedRulesKind = "none" | "eval" | "funded";
+export type AccountLifecycle = "active" | "completed" | "passed" | "breached" | "archived";
+// Optional fields on TradingAccount (legacy `mode` stays synced: environment === "practice" <-> mode === "replay"):
+//   environment?: AccountEnvironment;
+//   purpose?: AccountPurpose;
+//   simulated_rules_kind?: SimulatedRulesKind;
+//   playbook_ids?: readonly string[];
+//   target_reps?: number | null;
+//   target_sessions?: number | null;
+//   lifecycle?: AccountLifecycle;
+export function accountEnvironment(account?: { mode?: string; environment?: string } | null): AccountEnvironment;
+export function isPracticeAccount(account?: { mode?: string; environment?: string } | null): boolean;
+
+// lib/account-view.ts (AS-1 / AS-4a)
+export type AccountView = "real" | "practice" | "all" | readonly string[];
+export interface SplitTrades<T> { trading: T[]; practice: T[]; unassigned: T[] }
+
+// lib/workspace-state.ts (AS-3a / AS-4a)
+export type WorkspaceId = "trading" | "practice" | "lab";
+export interface WorkspaceWriteTargets { trading: string | null; practice: string | null }
+export interface WorkspaceViews { trading: AccountView; practice: AccountView }
+export interface WorkspaceResumeState {
+  lastWorkspace: WorkspaceId;
+  practice: { accountId: string | null; sessionId: string | null; marketDate: string | null; cursorTime: string | null };
+  lab: { projectId: string | null; recipeId: string | null; runId: string | null; tab: string | null };
+}
+
+// Optional linkage fields added backward-compatibly on TradeRecord, PlanningSession, DailyReview, DiscretionCall:
+//   account_id?: string | null;
+//   practice_session_id?: string | null;
+```
