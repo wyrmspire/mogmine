@@ -1,14 +1,13 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { isReplayAccount } from "@/lib/accounts";
 import { useAccounts } from "@/lib/accounts-store";
 import { formatMoney, formatR, formatRateWithCount } from "@/lib/format";
 import { playbookName } from "@/lib/playbooks";
 import { usePrefs } from "@/lib/prefs";
 import { usePlaybooks } from "@/lib/playbooks-store";
-import { runningStats } from "@/lib/selectors";
-import type { SummaryStats } from "@/lib/selectors";
+import type { RunningStats, SummaryStats } from "@/lib/selectors";
+import { computeScopedRunningStats } from "@/lib/split-stats";
 import type { TradeRecord } from "@/lib/trades";
 
 const WINDOWS = [
@@ -132,6 +131,7 @@ function BreakdownTable({
               </td>
               <td className="num">
                 {formatR(summary.totalR)} / {formatR(summary.avgR)}
+                <small>{summary.withR} scored</small>
                 {summary.skippedRCount > 0 && <small>{skippedRDetail(summary)}</small>}
               </td>
               <td className="num">
@@ -161,40 +161,20 @@ export function RunningStatsCard({
   const { playbooks } = usePlaybooks();
   const [activeWindow, setActiveWindow] = useState<Window>("last20");
   const [breakdown, setBreakdown] = useState<Breakdown | null>(null);
-  const accounts = useAccounts();
+  const { accounts } = useAccounts();
   const prefs = usePrefs();
-  const { trades, excludedReplayCount } = useMemo(() => {
-    const replayIds = new Set(accounts.accounts.filter((account) => isReplayAccount(account)).map((account) => account.id));
-    if (!replayIds.size) return { trades: allTrades, excludedReplayCount: 0 };
-    const filtered: TradeRecord[] = [];
-    let replayCount = 0;
-    for (const trade of allTrades) {
-      if (trade.account_id && replayIds.has(trade.account_id)) {
-        replayCount += 1;
-      } else {
-        filtered.push(trade);
-      }
-    }
-    return { trades: filtered, excludedReplayCount: replayCount };
-  }, [allTrades, accounts.accounts]);
-  const stats = useMemo(() => runningStats(trades, now, { accounts: accounts.accounts, prefs }), [trades, now, accounts.accounts, prefs]);
-  const hasClosedTrades = stats.overall.tradeCount > 0;
-  const rows = breakdown === "playbook"
-    ? stats.byPlaybook.map((summary) => ({
-        key: summary.playbookId,
-        label: playbookName(summary.playbookId, playbooks) ?? summary.playbookId ?? "Unassigned",
-        summary,
-      }))
-    : breakdown === "tag"
-      ? stats.byTag.map((summary) => ({ key: summary.tag, label: summary.tag, summary }))
-      : [];
+  const stats = useMemo(
+    () => computeScopedRunningStats(allTrades, accounts, prefs.accountView, { now, prefs }),
+    [allTrades, accounts, now, prefs],
+  );
+  const hasClosedTrades = Boolean(stats.trading?.overall.tradeCount || stats.practice?.overall.tradeCount);
 
   return (
     <section className="specular-card card-pad running-stats-card" aria-labelledby={id}>
       <div className="card-head">
         <h2 id={id}>Running stats</h2>
       </div>
-      {hasClosedTrades ? (
+      {hasClosedTrades && (
         <>
           <fieldset className="running-window-options">
             <legend className="visually-hidden">Time window</legend>
@@ -211,9 +191,6 @@ export function RunningStatsCard({
               </label>
             ))}
           </fieldset>
-
-          <WindowSummary summary={stats[activeWindow]} shield={shield} />
-
           <div className="running-breakdown-options" role="group" aria-label="All-time breakdown">
             <span>All-time breakdown</span>
             <button type="button" aria-pressed={breakdown === "playbook"} onClick={() => setBreakdown(breakdown === "playbook" ? null : "playbook")}>
@@ -223,15 +200,41 @@ export function RunningStatsCard({
               By Tag
             </button>
           </div>
-          {breakdown && <BreakdownTable name={breakdown === "playbook" ? "Playbook" : "Tag"} rows={rows} shield={shield} />}
         </>
-      ) : (
-        <p className="running-stats-empty muted">
-          {stats.excludedOpenCount ? "No closed trades yet." : "Log a trade to start tracking your results."}
-        </p>
       )}
+      {stats.trading && <StatBand label="Trading" stats={stats.trading} window={activeWindow} breakdown={breakdown} shield={shield} playbooks={playbooks} />}
+      {stats.practice && <StatBand label="Practice" stats={stats.practice} window={activeWindow} breakdown={breakdown} shield={shield} playbooks={playbooks} />}
+    </section>
+  );
+}
 
-      {(stats.undatedCount > 0 || stats.excludedOpenCount > 0 || stats.excludedSampleCount > 0 || excludedReplayCount > 0) && (
+function StatBand({ label, stats, window, breakdown, shield, playbooks }: {
+  label: "Trading" | "Practice";
+  stats: RunningStats;
+  window: Window;
+  breakdown: Breakdown | null;
+  shield: boolean;
+  playbooks: ReturnType<typeof usePlaybooks>["playbooks"];
+}) {
+  const rows = breakdown === "playbook"
+    ? stats.byPlaybook.map((summary) => ({
+        key: summary.playbookId,
+        label: playbookName(summary.playbookId, playbooks) ?? summary.playbookId ?? "Unassigned",
+        summary,
+      }))
+    : stats.byTag.map((summary) => ({ key: summary.tag, label: summary.tag, summary }));
+  return (
+    <section aria-label={label}>
+      <h3>{label}</h3>
+      {stats.overall.tradeCount > 0 ? (
+        <WindowSummary summary={stats[window]} shield={shield} />
+      ) : (
+        <p className="running-stats-empty muted">No closed trades in this view yet.</p>
+      )}
+      {breakdown && stats.overall.tradeCount > 0 && (
+        <BreakdownTable name={breakdown === "playbook" ? "Playbook" : "Tag"} rows={rows} shield={shield} />
+      )}
+      {(stats.undatedCount > 0 || stats.excludedOpenCount > 0 || stats.excludedSampleCount > 0) && (
         <ul className="running-footer-notes muted">
           {stats.undatedCount > 0 && (
             <li>{stats.undatedCount} {stats.undatedCount === 1 ? "trade has an invalid exit date and counts" : "trades have invalid exit dates and count"} only in all-time results.</li>
@@ -241,9 +244,6 @@ export function RunningStatsCard({
           )}
           {stats.excludedSampleCount > 0 && (
             <li>{stats.excludedSampleCount} sample {stats.excludedSampleCount === 1 ? "trade" : "trades"} excluded.</li>
-          )}
-          {excludedReplayCount > 0 && (
-            <li>{excludedReplayCount} replay {excludedReplayCount === 1 ? "trade" : "trades"} excluded.</li>
           )}
         </ul>
       )}

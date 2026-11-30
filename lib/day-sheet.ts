@@ -3,7 +3,7 @@
 // sits on top and one review card per linked trade follows: one column in portrait, two in landscape.
 // Shield (OD-46a) hides dollars and contract size everywhere in this file; prices, points and account R stay.
 import { formatDuration, formatMoney, formatPrice, formatUsdAmount } from "./format.ts";
-import { buildDayCardData } from "./day-card.ts";
+import { buildDayCardData, formatDayBand } from "./day-card.ts";
 import type { DayCardData } from "./day-card.ts";
 import { playbookName } from "./playbooks.ts";
 import { DEFAULT_CARD_THEME } from "./shareCard.ts";
@@ -14,7 +14,9 @@ import type { ReviewCardOrientation } from "./prefs-sanitize.ts";
 import { resolveRSize, riskCents, riskComparison, resultR } from "./r-size.ts";
 import type { ResolvedRSize } from "./r-size.ts";
 import { EXIT_REASONS, adherence, holdSeconds, isOpen, tradePnl } from "./trades.ts";
-import type { RSizeOptions, TradeRecord } from "./trades.ts";
+import { scopeTradeGroups } from "./split-stats.ts";
+import type { AccountScopeOptions } from "./split-stats.ts";
+import type { TradeRecord } from "./trades.ts";
 
 /** The six review-card lines of docs/06 §4, in display order, plus the header. Shield-aware. */
 export interface ReviewCardCopy {
@@ -91,7 +93,7 @@ export function buildReviewCardCopy(trade: TradeRecord, rSize: ResolvedRSize, sh
   return { header, fills, stop, target, result, risk, holdAndRules };
 }
 
-export interface BuildDaySheetOptions extends RSizeOptions {
+export interface BuildDaySheetOptions extends AccountScopeOptions {
   zone?: string;
 }
 
@@ -139,8 +141,11 @@ export function buildDaySheetModel(
   opts: BuildDaySheetOptions = {},
 ): DaySheetModel {
   const zone = opts.zone ?? DEFAULT_TIME_ZONE;
-  const trades = linkedTrades.filter((trade) => !trade.is_sample);
-  const summary = buildDayCardData(sessionDate, trades, shield, opts);
+  const scoped = scopeTradeGroups(linkedTrades, opts);
+  const summary = buildDayCardData(sessionDate, linkedTrades, shield, opts);
+  const practice = new Set(scoped.mode === "split" ? scoped.practice : []);
+  const trades = (scoped.mode === "split" ? [...scoped.trading, ...scoped.practice] : scoped.trades)
+    .filter((trade) => !trade.is_sample);
   const landscape = orientation === "landscape";
   const columns = landscape ? 2 : 1;
   const cardWidth = landscape ? (DAY_SHEET_WIDTH - PAD * 2 - GAP) / 2 : DAY_SHEET_WIDTH - PAD * 2;
@@ -155,10 +160,12 @@ export function buildDaySheetModel(
     const row = Math.floor(index / columns);
     const x = PAD + column * (cardWidth + GAP);
     const y = HEADER_HEIGHT + row * (cardHeight + GAP);
+    const copy = buildReviewCardCopy(trade, resolveRSize(trade, opts.accounts, opts.prefs), shield, zone);
+    if (scoped.mode === "split") copy.header = `${practice.has(trade) ? "Practice" : "Trading"} · ${copy.header}`;
     return {
       tradeId: trade.id,
       direction: trade.direction,
-      copy: buildReviewCardCopy(trade, resolveRSize(trade, opts.accounts, opts.prefs), shield, zone),
+      copy,
       x,
       y,
       width: cardWidth,
@@ -218,6 +225,15 @@ function drawHeader(ctx: CanvasRenderingContext2D, model: DaySheetModel, theme: 
   ctx.fillStyle = theme.textPrimary;
   ctx.font = "850 54px system-ui";
   ctx.fillText(fitText(ctx, summary.dateLabel, DAY_SHEET_WIDTH - PAD * 2), PAD, 122);
+
+  if (summary.byEnvironment) {
+    ctx.font = "650 22px ui-monospace, monospace";
+    const bands = [["Trading", summary.byEnvironment.trading], ["Practice", summary.byEnvironment.practice]] as const;
+    for (const [index, [label, band]] of bands.entries()) {
+      ctx.fillText(fitText(ctx, `${label} · ${formatDayBand(band)}`, DAY_SHEET_WIDTH - PAD * 2), PAD, 164 + index * 34);
+    }
+    return;
+  }
 
   const money = summary.formattedNetMoney ? ` · ${summary.formattedNetMoney}` : "";
   const rules = summary.rulesTotal > 0 ? ` · RULES ${summary.rulesFollowed}/${summary.rulesTotal}` : "";
@@ -318,7 +334,7 @@ export function renderDaySheetCanvas(
   ctx.font = "500 20px ui-monospace, monospace";
   ctx.fillText(`MOGMINE · ${model.sessionDate}`, PAD, model.footerY);
   ctx.textAlign = "right";
-  ctx.fillText(`n = ${model.summary.tradeCount}`, model.width - PAD, model.footerY);
+  if (!model.summary.byEnvironment) ctx.fillText(`n = ${model.summary.tradeCount}`, model.width - PAD, model.footerY);
   ctx.textAlign = "left";
 }
 
