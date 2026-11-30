@@ -17,6 +17,7 @@ import type { Prefs } from "../prefs-sanitize.ts";
 import { EXECUTION_TAGS, PLAYBOOK_SEEDS, SETUP_TAGS } from "../playbooks.ts";
 import { DEFAULT_TAG_REGISTRY, sanitizeTagRegistry } from "../tag-registry.ts";
 import { isValidRSizeCents } from "../r-size.ts";
+import { linkPracticePass, practiceLinkProblem, syncPassLinks } from "./practice-links.ts";
 import { checkTradeWrite } from "./write-checks.ts";
 import type { AgentWriteWarning, TradeWriteCheckResult, WriteCheckContext } from "./write-checks.ts";
 import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenance.ts";
@@ -234,32 +235,15 @@ async function checkTradeBody(
   return { ok: true, value: result };
 }
 
-/**
- * W10 (HR-14): a trade created on a Practice account without `practice_session_id` is linked to the one open pass
- * (active or paused) of that account for the trade's session date. No match or several: it saves unlinked and the
- * agent is told. A failed lookup never blocks the write.
- */
-async function linkPracticePass(
-  body: Record<string, unknown>, commands: JournalCommands,
-): Promise<{ body: Record<string, unknown>; warnings: AgentWriteWarning[] }> {
-  const accountId = typeof body.account_id === "string" ? body.account_id : null;
-  const passId = typeof body.practice_session_id === "string" ? body.practice_session_id.trim() : "";
-  const entry = typeof body.entry_time === "string" ? Date.parse(body.entry_time) : Number.NaN;
-  if (!accountId || passId || !Number.isFinite(entry)) return { body, warnings: [] };
-  const account = await commands.read("accounts", accountId);
-  if (!account.ok || accountEnvironment(account.value.record) !== "practice") return { body, warnings: [] };
-  const date = sessionDate(entry);
-  const listed = await commands.list("practice_sessions", { includeArchived: false, includeSamples: false });
-  const open = listed.ok ? listed.value.filter((session) => session.account_id === accountId && session.market_date === date
-    && (session.status === "active" || session.status === "paused")) : [];
-  if (open.length === 1) {
-    const [pass] = open;
-    return { body: { ...body, practice_session_id: pass.id },
-      warnings: [{ code: "practice_session_linked", message: `Linked to Practice session "${pass.title}" (${pass.id}) for ${date} (HR-14).` }] };
-  }
-  const why = !listed.ok ? "the sessions could not be read" : open.length ? `${open.length} open sessions match` : "no open session matches";
-  return { body, warnings: [{ code: "practice_session_unlinked",
-    message: `Saved without practice_session_id: ${why} account ${accountId} on ${date}. Send practice_session_id, or create a session (HR-14).` }] };
+/** HR-14: the refusal dispatch for an invalid explicit pass link (the checks live in practice-links.ts). */
+async function practiceLinkFailure(
+  commands: JournalCommands,
+  recordType: "trades" | "daily_reviews",
+  recordId: string | undefined,
+  link: { passId: string; accountId: string | null; date: string; isTrade: boolean },
+): Promise<AgentDispatch | null> {
+  const problem = await practiceLinkProblem(commands, link);
+  return problem ? invalidBody(recordType, recordId, problem) : null;
 }
 
 /** A saved trade, with the write-time warnings beside it. Warnings are always present, possibly empty. */
@@ -372,6 +356,24 @@ export async function dispatchAgentRoute(
     case "create": {
       const id = isPlainObject(route.body) && typeof route.body.id === "string" ? route.body.id : undefined;
       const writeBody = stampAgentWrite(route.body, who);
+      if (route.type === "daily_reviews" && isPlainObject(writeBody)) {
+        const passId = typeof writeBody.practice_session_id === "string" ? writeBody.practice_session_id.trim() : "";
+        if (passId) {
+          const linkFailure = await practiceLinkFailure(commands, "daily_reviews", id, {
+            passId,
+            accountId: typeof writeBody.account_id === "string" ? writeBody.account_id : null,
+            date: typeof writeBody.session_date === "string" ? writeBody.session_date : "",
+            isTrade: false,
+          });
+          if (linkFailure) return linkFailure;
+        }
+        const createdReview = await commands.create("daily_reviews", writeBody);
+        if (createdReview.ok && passId) {
+          await syncPassLinks(commands, { reviewId: createdReview.value.record.id, fromPassId: null, toPassId: passId });
+        }
+        const result = settle(createdReview, route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201);
+        return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
+      }
       if (route.type !== "trades" || !isPlainObject(writeBody)) {
         const result = settle(await commands.create(route.type, writeBody), route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201);
         return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
@@ -380,11 +382,26 @@ export async function dispatchAgentRoute(
       // apart from an edited note.
       const linked = await linkPracticePass({ ...writeBody, created_by: tradeOrigin(who.tokenId) }, commands);
       const createBody = linked.body;
+      const explicitPassId = typeof writeBody.practice_session_id === "string" ? writeBody.practice_session_id.trim() : "";
+      if (explicitPassId) {
+        const entryMs = typeof createBody.entry_time === "string" ? Date.parse(createBody.entry_time) : Number.NaN;
+        const linkFailure = await practiceLinkFailure(commands, "trades", id, {
+          passId: explicitPassId,
+          accountId: typeof createBody.account_id === "string" ? createBody.account_id : null,
+          date: Number.isFinite(entryMs) ? sessionDate(entryMs) : "",
+          isTrade: true,
+        });
+        if (linkFailure) return linkFailure;
+      }
       const checked = await checkTradeBody(createBody, null, commands, options);
       if (!checked.ok) return failure(checked.error, "trades", id);
       if (checked.value && !checked.value.ok) return invalidBody("trades", id, checked.value.message);
       const warnings = [...(checked.value?.warnings ?? []), ...linked.warnings];
-      return { ...settleTrade(await commands.create("trades", createBody), id, warnings, 201), ...writeDecision("create") };
+      const createdTrade = await commands.create("trades", createBody);
+      if (createdTrade.ok) {
+        await syncPassLinks(commands, { tradeId: createdTrade.value.record.id, fromPassId: null, toPassId: createdTrade.value.record.practice_session_id ?? null });
+      }
+      return { ...settleTrade(createdTrade, id, warnings, 201), ...writeDecision("create") };
     }
 
     case "read": {
@@ -406,16 +423,70 @@ export async function dispatchAgentRoute(
       const patch = { ...route.body };
       if (route.type === "trades") delete patch.created_by;
       const writeBody = stampAgentWrite(patch, who);
+      if (route.type === "daily_reviews") {
+        const current = await commands.read("daily_reviews", route.id);
+        if (!current.ok) return failure(current.error, "daily_reviews", route.id);
+        const before = current.value.record;
+        const touchesLink = "practice_session_id" in writeBody || "account_id" in writeBody || "session_date" in writeBody;
+        const passId = "practice_session_id" in writeBody
+          ? (typeof writeBody.practice_session_id === "string" ? writeBody.practice_session_id.trim() : "")
+          : before.practice_session_id ?? "";
+        if (touchesLink && passId) {
+          const linkFailure = await practiceLinkFailure(commands, "daily_reviews", route.id, {
+            passId,
+            accountId: typeof writeBody.account_id === "string" ? writeBody.account_id : before.account_id ?? null,
+            date: typeof writeBody.session_date === "string" ? writeBody.session_date : before.session_date,
+            isTrade: false,
+          });
+          if (linkFailure) return linkFailure;
+        }
+        const updatedReview = await commands.update("daily_reviews", route.id, writeBody, { expectedUpdatedAt: options.expectedUpdatedAt });
+        if (updatedReview.ok) {
+          await syncPassLinks(commands, { reviewId: route.id, fromPassId: before.practice_session_id ?? null, toPassId: updatedReview.value.record.practice_session_id ?? null });
+        }
+        return { ...settle(updatedReview, route.type, route.id, (stored) => withUntrustedTextMeta(route.type, stored)), ...writeDecision("update") };
+      }
       if (route.type !== "trades") return { ...settle(await commands.update(route.type, route.id, writeBody, { expectedUpdatedAt: options.expectedUpdatedAt }), route.type, route.id, (stored) => withUntrustedTextMeta(route.type, stored)), ...writeDecision("update") };
       const current = await commands.read("trades", route.id);
       if (!current.ok) return failure(current.error, "trades", route.id);
+      const before = current.value.record;
+      const touchesLink = "practice_session_id" in writeBody || "account_id" in writeBody || "entry_time" in writeBody;
+      if (touchesLink) {
+        const passId = "practice_session_id" in writeBody
+          ? (typeof writeBody.practice_session_id === "string" ? writeBody.practice_session_id.trim() : "")
+          : before.practice_session_id ?? "";
+        if (passId) {
+          const entryMs = Date.parse(typeof writeBody.entry_time === "string" ? writeBody.entry_time : before.entry_time);
+          const linkFailure = await practiceLinkFailure(commands, "trades", route.id, {
+            passId,
+            accountId: typeof writeBody.account_id === "string" ? writeBody.account_id : before.account_id ?? null,
+            date: Number.isFinite(entryMs) ? sessionDate(entryMs) : "",
+            isTrade: true,
+          });
+          if (linkFailure) return linkFailure;
+        }
+      }
       const checked = await checkTradeBody(writeBody, current.value.record, commands, options);
       if (!checked.ok) return failure(checked.error, "trades", route.id);
       if (checked.value && !checked.value.ok) return invalidBody("trades", route.id, checked.value.message);
-      return { ...settleTrade(await commands.update("trades", route.id, writeBody, { expectedUpdatedAt: options.expectedUpdatedAt }), route.id, checked.value?.warnings ?? [], 200), ...writeDecision("update") };
+      const updatedTrade = await commands.update("trades", route.id, writeBody, { expectedUpdatedAt: options.expectedUpdatedAt });
+      if (updatedTrade.ok) {
+        await syncPassLinks(commands, { tradeId: route.id, fromPassId: before.practice_session_id ?? null, toPassId: updatedTrade.value.record.practice_session_id ?? null });
+      }
+      return { ...settleTrade(updatedTrade, route.id, checked.value?.warnings ?? [], 200), ...writeDecision("update") };
     }
 
     case "remove": {
+      if (route.type === "trades" || route.type === "daily_reviews") {
+        const current = await commands.read(route.type, route.id);
+        const result = await commands.remove(route.type, route.id);
+        if (result.ok && current.ok) {
+          const passId = current.value.record.practice_session_id ?? null;
+          if (route.type === "trades") await syncPassLinks(commands, { tradeId: route.id, fromPassId: passId, toPassId: null });
+          else await syncPassLinks(commands, { reviewId: route.id, fromPassId: passId, toPassId: null });
+        }
+        return settle(result, route.type, route.id, () => null);
+      }
       const result = await commands.remove(route.type, route.id);
       return settle(result, route.type, route.id, () => null);
     }

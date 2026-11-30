@@ -149,3 +149,32 @@ export function computeCampaignSummary(
     resultR: stats.netR, resultCount: stats.withR, processFollowed: stats.processFollowed, processTotal: stats.processGraded,
   };
 }
+
+export interface PassSummary {
+  reps: number;
+  resultR: number | null;
+}
+
+/** One pass's own reps and result, with the campaign's linking rule: a trade belongs by its practice_session_id, or by the pass's trade_ids when it carries none. */
+export function computePassSummary(
+  session: PracticeSession, account: TradingAccount, trades: readonly CampaignTrade[], rOpts?: RSizeOptions,
+): PassSummary {
+  const linkedIds = new Set(session.trade_ids);
+  const reps = trades.filter((trade) => !trade.is_sample && trade.account_id === account.id && trade.user_id === account.user_id
+    && (trade.practice_session_id == null ? linkedIds.has(trade.id) : trade.practice_session_id === session.id));
+  const stats = dayStats(reps, {
+    accounts: [rOpts?.accounts?.find((item) => item.id === account.id) ?? account],
+    prefs: rOpts?.prefs,
+  });
+  return { reps: stats.count, resultR: stats.netR };
+}
+
+/** The account's practice trades no pass claims: no practice_session_id and in no session's trade_ids, oldest first. */
+export function unlinkedPracticeTrades(
+  account: TradingAccount, sessions: readonly PracticeSession[], trades: readonly CampaignTrade[],
+): CampaignTrade[] {
+  const claimed = new Set(sessions.filter((session) => session.account_id === account.id).flatMap((session) => session.trade_ids));
+  return trades.filter((trade) => !trade.is_sample && trade.account_id === account.id && trade.user_id === account.user_id
+    && trade.practice_session_id == null && !claimed.has(trade.id))
+    .sort((a, b) => Date.parse(a.entry_time) - Date.parse(b.entry_time) || a.id.localeCompare(b.id));
+}
