@@ -40,6 +40,7 @@ import { withSamples } from "@/lib/selectors";
 import { formatSessionDate, sessionDate } from "@/lib/session";
 import { buildShareCard, shouldBuildShareCard } from "@/lib/shareCard";
 import type { CardSide, CardSize } from "@/lib/shareCard";
+import { syncPassTradeLink } from "@/lib/practice-sessions-store";
 import { addTrade, removeTrade, updateTrade, useJournal } from "@/lib/store";
 import { formatDetailTime, formatListTime } from "@/lib/time";
 import { showToast } from "@/lib/toast";
@@ -272,7 +273,9 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
   const removeThis = () => {
     const removed = removeTrade(trade.id);
     if (!removed) return;
-    showToast("Trade removed", { label: "Undo", run: () => addTrade(removed) });
+    const syncPass = (link: boolean) => void syncPassTradeLink({ workspace: "practice", writeTargets: prefs.writeAccountByWorkspace, accounts: accountsState.accounts }, trade, link); // HR-14: keep the pass's trade_ids true.
+    syncPass(false);
+    showToast("Trade removed", { label: "Undo", run: () => { addTrade(removed); syncPass(true); } });
     router.push(backHref);
   };
 
