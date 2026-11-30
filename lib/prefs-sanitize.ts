@@ -1,5 +1,7 @@
 // Pure preference sanitizers and defaults (no React, no window). Split out of lib/prefs.ts so server routes can import the command layer (#185a).
 import { DEFAULT_TIME_ZONE, TIME_ZONE_OPTIONS } from "./time.ts";
+import { DEFAULT_ACCOUNT_VIEW, sanitizeAccountView } from "./account-view.ts";
+import type { AccountView } from "./account-view.ts";
 
 export type GoldPreset = "bullion" | "champagne" | "amber" | "platinum";
 export type Palette = "classic" | "blue-orange";
@@ -47,6 +49,8 @@ export interface Prefs {
   reviewCardOrientation: ReviewCardOrientation;
   /** Account-scoped, remotely synced focus pins. `*` is the all-accounts scope. */
   currentFocusByAccount?: Record<string, CurrentFocusPreference>;
+  /** Which accounts the app is looking at: "real" (default), "all", or chosen account ids (lib/account-view.ts). */
+  accountView?: AccountView;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -66,6 +70,7 @@ export const DEFAULT_PREFS: Prefs = {
   showVolume: true,
   reviewCardOrientation: "portrait",
   currentFocusByAccount: {},
+  accountView: DEFAULT_ACCOUNT_VIEW,
 };
 
 export const GOLD_PRESETS: GoldPreset[] = ["bullion", "champagne", "amber", "platinum"];
@@ -115,5 +120,6 @@ export function sanitize(raw: Partial<Prefs>): Prefs {
     showVolume: raw.showVolume !== false,
     reviewCardOrientation: raw.reviewCardOrientation === "landscape" ? "landscape" : DEFAULT_PREFS.reviewCardOrientation,
     currentFocusByAccount: sanitizeCurrentFocus(raw.currentFocusByAccount),
+    accountView: sanitizeAccountView(raw.accountView),
   };
 }

@@ -278,6 +278,10 @@ export const SingletonPrefsInputSchema: OpenApiSchema = {
     ema200: { type: "boolean" },
     showVolume: { type: "boolean" },
     reviewCardOrientation: { type: "string", enum: ["portrait", "landscape"] },
+    accountView: {
+      description: "Which accounts the app shows: \"real\" (default), \"all\", or a list of account ids.",
+      oneOf: [{ type: "string", enum: ["real", "all"] }, { type: "array", maxItems: 50, items: { type: "string" } }],
+    },
     currentFocusByAccount: {
       type: "object",
       additionalProperties: strictObj({

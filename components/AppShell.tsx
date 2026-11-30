@@ -9,6 +9,8 @@ import { HomeScreenHint } from "./HomeScreenHint";
 import { SignOutButton } from "./SignOutButton";
 import { hydratePrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { selectReviewQueue } from "@/lib/review-queue";
+import { filterToAccountView, viewIncludesReplay } from "@/lib/account-view";
+import { AccountViewPicker } from "./AccountViewPicker";
 import { hydrateJournal, useJournal } from "@/lib/store";
 import { useHeaderSaveLabel } from "./useSaveLabel";
 import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
@@ -59,7 +61,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   const waiting = journal.hydrated
-    ? selectReviewQueue(journal.trades, { accounts: accounts.accounts }).length
+    ? selectReviewQueue(filterToAccountView(journal.trades, accounts.accounts, prefs.accountView ?? "real"), { accounts: accounts.accounts, includeReplay: viewIncludesReplay(prefs.accountView ?? "real", accounts.accounts) }).length
     : 0;
   const reviewBadge = waiting > 0 ? <span className="badge"><span aria-hidden="true">{waiting}</span><span className="visually-hidden">{`, ${waiting} ${waiting === 1 ? "trade needs" : "trades need"} tags`}</span></span> : null;
 
@@ -73,6 +75,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
         <span className="topbar-spacer" />
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
+          <AccountViewPicker />
           <span className="save-status" data-state={save.state} role="status" title={save.title} style={{ minWidth: 0, overflow: "hidden" }}>
             <i aria-hidden="true" style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{save.text}</span>

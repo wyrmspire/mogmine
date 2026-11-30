@@ -14,7 +14,8 @@ import type { EntryDraft } from "@/lib/entry-form";
 import { formatMoney, formatPointDistance, formatPoints, formatR, formatUsdAmount } from "@/lib/format";
 import { usePrefs } from "@/lib/prefs";
 import { AccountSelect } from "./AccountSelect";
-import { defaultAccountId, isReplayAccount } from "@/lib/accounts";
+import { isReplayAccount } from "@/lib/accounts";
+import { primaryViewAccount } from "@/lib/account-view";
 import { resolveRSize } from "@/lib/r-size";
 import { useAccounts } from "@/lib/accounts-store";
 import { ONE_TAP_MOOD_SCORE, spokeChipLabel } from "@/lib/mood";
@@ -91,8 +92,8 @@ export function AddTradeSheet() {
   const accounts = useAccounts();
   const journal = useJournal();
   const moodState = useMood();
-  // Undefined until the trader picks: the account used last (docs/21).
-  const accountId = draft.accountId !== undefined ? draft.accountId : defaultAccountId(accounts.accounts, journal.trades);
+  // Undefined until the trader picks: the account in the header's view (the one chosen, else the one used last there).
+  const accountId = draft.accountId !== undefined ? draft.accountId : primaryViewAccount(prefs.accountView ?? "real", accounts.accounts, journal.trades)?.id ?? null;
   const selectedAccount = accounts.accounts.find((account) => account.id === accountId) ?? null;
   const replaySession = isReplayAccount(selectedAccount);
 
