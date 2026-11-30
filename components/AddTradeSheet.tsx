@@ -14,6 +14,9 @@ import type { EntryDraft } from "@/lib/entry-form";
 import { formatMoney, formatPointDistance, formatPoints, formatR, formatUsdAmount } from "@/lib/format";
 import { getPrefs, usePrefs } from "@/lib/prefs";
 import { WriteAccountBanner } from "./WriteAccountBanner";
+import { PracticePassNote } from "./PracticePassNote";
+import { recordingPass, withLinkedTrade } from "@/lib/practice-recording";
+import { getPracticeSessionsState, updatePracticeSession, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
 import { resolveActiveWriteAccount } from "@/lib/workspace-state";
 import type { WorkspaceId } from "@/lib/workspace-state";
 import { resolveRSize } from "@/lib/r-size";
@@ -80,7 +83,9 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
   const DRAFT_KEY = `add-trade-${workspace}`;
   const NOTES_DRAFT_KEY = `add-trade-notes-${workspace}`;
   const zone = prefs.timeZone;
-  const [draft, setDraft] = useState<EntryDraft>(() => upgradeDraft(readDraft<unknown>(DRAFT_KEY), new Date(), zone));
+  // In Practice a fresh draft starts at the pass's market cursor, not today's clock.
+  const [draft, setDraft] = useState<EntryDraft>(() => upgradeDraft(readDraft<unknown>(DRAFT_KEY),
+    new Date(recordingPass(workspace, getPrefs(), getAccountsState().accounts, getPracticeSessionsState().sessions)?.cursor_time ?? Date.now()), zone));
   const [notesDraft, setNotesDraft] = useState<NotesDraft>(() => readDraft<NotesDraft>(NOTES_DRAFT_KEY) ?? { note: "", preTradeThesis: "" });
   const [submitted, setSubmitted] = useState(false);
   const [finder, setFinder] = useState<Finder>({ state: "idle" });
@@ -94,6 +99,7 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
   const moodState = useMood();
   const targetId = workspace === "lab" ? null : prefs.writeAccountByWorkspace?.[workspace] ?? null;
   const destination = resolveActiveWriteAccount(workspace, prefs.writeAccountByWorkspace, accounts.accounts);
+  const pass = recordingPass(workspace, prefs, accounts.accounts, usePracticeSessionsStore().sessions);
   const retryMismatch = !!draft.pendingTradeId && draft.accountId !== destination?.id;
 
   useEffect(() => {
@@ -240,6 +246,11 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
       showToast("Trade unsaved. Check the write account and try again.");
       return;
     }
+    const currentPass = recordingPass(workspace, currentPrefs, currentAccounts.accounts, getPracticeSessionsState().sessions);
+    if (workspace === "practice" && !currentPass) {
+      showToast("Trade unsaved. Start or resume a Practice session first.");
+      return;
+    }
     const submitNow = new Date().getTime();
     setNowMs(submitNow);
     setSubmitted(true);
@@ -263,11 +274,13 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
       note: notesDraft.note.trim(),
       pre_trade_thesis: notesDraft.preTradeThesis.trim(),
       account_id: currentDestination.id,
+      practice_session_id: currentPass?.id ?? null,
       // 04 §2: what the trader said (never computed), and the R size frozen on save (D-B).
       stated_risk_r: statedRiskRFrom(draft.statedRiskR),
       r_size_cents: resolveRSize({ account_id: currentDestination.id }, currentAccounts.accounts, currentPrefs).cents,
     });
     const saved = addTradeAndFlush(trade);
+    if (saved && currentPass) void updatePracticeSession({ workspace, writeTargets: currentPrefs.writeAccountByWorkspace, accounts: currentAccounts.accounts }, currentPass.id, { trade_ids: withLinkedTrade(currentPass, trade.id) });
     if (draft.entryMoodSpoke) {
       const nowIso = new Date().toISOString();
       recordUserMood(trade.id, { [draft.entryMoodSpoke]: ONE_TAP_MOOD_SCORE }, nowIso, entry.toISOString(), nowIso);
@@ -303,6 +316,7 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
         </div>
         <form onSubmit={submit} noValidate>
           <WriteAccountBanner workspace={workspace} targetId={targetId} account={destination} accounts={accounts.accounts} hydrated={accounts.hydrated} />
+          {workspace === "practice" && destination && <PracticePassNote pass={pass} />}
           {retryMismatch && <p className="error" role="status">Choose the original write account to retry this draft.</p>}
           <div className="form-grid">
             <div className="field wide"><span>Side</span>

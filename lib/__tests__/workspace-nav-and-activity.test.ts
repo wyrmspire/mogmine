@@ -13,7 +13,7 @@ const accounts = [
 ] as const satisfies readonly (AgentActivityAccount & { archived?: boolean })[];
 
 function agentTrade(id: string, account_id: string | null): AgentActivityTrade {
-  return { id, account_id, written_by: { actor: "agent" } };
+  return { id, account_id, created_by: { actor: "agent", at: "2026-11-29T20:00:00Z" } };
 }
 
 test("notices group unseen agent-created trades by account and deduplicate arrivals", () => {
@@ -22,7 +22,7 @@ test("notices group unseen agent-created trades by account and deduplicate arriv
     agentTrade("practice", "replay"), agentTrade("first", "eval"), agentTrade("second", "eval"),
     agentTrade("first", "eval"), agentTrade("seen", "eval"),
     { ...agentTrade("sample", "eval"), is_sample: true },
-    { id: "human", account_id: "eval", written_by: { actor: "user" } },
+    { id: "human", account_id: "eval", created_by: { actor: "user" } },
     { id: "manual", account_id: "eval" },
   ];
   assert.deepEqual(agentActivityNotices(trades, accounts, seen), [

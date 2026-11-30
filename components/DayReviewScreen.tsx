@@ -106,7 +106,8 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
   const storedIds = review?.trade_ids ?? draftIds;
   const linkedIds = useMemo(() => storedIds.filter((id) => byId.has(id)), [storedIds, byId]);
   const dayPlans = scopedReviewPlans(scopedPlans ?? plans.plans, scope, accounts.accounts);
-  const canSave = !passId || !!persistence;
+  // The review store keys by (date, account, pass) and keeps the pass link, so Practice reviews save like any other.
+  const canSave = true;
   const [lessonDraft, setLessonDraft] = useState(review?.lesson ?? "");
   const [saveState, setSaveState] = useState<LocalSave>("idle");
   const [saveRetryMessage, setSaveRetryMessage] = useState<string | null>(null);
@@ -260,7 +261,6 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         practiceSession={sessions.find((pass) => pass.id === passId)} practiceSessions={sessions}
         recordedAt={review?.recorded_at} onChange={(next) => router.replace(dayReviewHref(next))} />
       <DayReviewConnectionStatus saveState={saveState} retryMessage={saveRetryMessage} onRetry={() => { void retrySave(); }} />
-      {!canSave && <p role="status">This Practice review is read-only on this device.</p>}
       {review && linkedIds.length < storedIds.length && <p role="status">Some saved trade links are outside this scope or unavailable. They are kept in the record.</p>}
       <fieldset disabled={!canSave} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       <legend className="sr-only">Review editor</legend>

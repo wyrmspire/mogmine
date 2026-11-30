@@ -66,3 +66,14 @@ export function resolveLandingDecision({ hasPriorLaunch, resume, accounts, expli
   }
   return { workspace: "practice", screen: "account-directory" };
 }
+
+/** Each workspace's home screen. Feed and Review are shared and follow the active workspace's account view. */
+export const WORKSPACE_HOME: Record<WorkspaceId, string> = { trading: "/", practice: "/practice", lab: "/strategy-lab" };
+
+/** The workspace a route belongs to; null for shared screens (Feed, Review, Tune, trades), which keep the current one. */
+export function workspaceForPath(pathname: string): WorkspaceId | null {
+  if (pathname === "/") return "trading";
+  if (pathname.startsWith("/practice")) return "practice";
+  if (pathname.startsWith("/strategy-lab")) return "lab";
+  return null;
+}

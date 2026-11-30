@@ -59,6 +59,8 @@ export interface Prefs {
   viewByWorkspace?: WorkspaceViews;
   writeAccountByWorkspace?: WorkspaceWriteTargets;
   workspaceResume?: WorkspaceResumeState;
+  /** W10: agent-created trades up to this instant have been seen (the activity banner's acknowledgement). */
+  agentActivitySeenAt?: string | null;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -82,6 +84,7 @@ export const DEFAULT_PREFS: Prefs = {
   activeWorkspace: DEFAULT_WORKSPACE_RESUME.lastWorkspace,
   writeAccountByWorkspace: DEFAULT_WORKSPACE_WRITE_TARGETS,
   workspaceResume: DEFAULT_WORKSPACE_RESUME,
+  agentActivitySeenAt: null,
 };
 
 export const GOLD_PRESETS: GoldPreset[] = ["bullion", "champagne", "amber", "platinum"];
@@ -188,6 +191,8 @@ export function sanitize(raw: Partial<Prefs>): Prefs {
     showVolume: raw.showVolume !== false,
     reviewCardOrientation: raw.reviewCardOrientation === "landscape" ? "landscape" : DEFAULT_PREFS.reviewCardOrientation,
     currentFocusByAccount: sanitizeCurrentFocus(raw.currentFocusByAccount),
+    agentActivitySeenAt: typeof raw.agentActivitySeenAt === "string" && Number.isFinite(Date.parse(raw.agentActivitySeenAt))
+      ? raw.agentActivitySeenAt : null,
     ...sanitizeWorkspacePrefs(raw),
   };
 }

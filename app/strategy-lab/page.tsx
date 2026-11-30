@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
-import { StrategyLabWorkspace } from "@/components/StrategyLabWorkspace";
+import { StrategyLabRoute } from "@/components/StrategyLabRoute";
 
 export const metadata: Metadata = { title: "Strategy Lab — MogMine" };
 
@@ -10,7 +10,7 @@ export default function StrategyLabPage() {
     <div className="sl-page">
       <h1 className="sl-title">Strategy Lab</h1>
       <Suspense fallback={<div className="sl-skeleton" role="status" aria-label="Loading Strategy Lab" />}>
-        <StrategyLabWorkspace />
+        <StrategyLabRoute />
       </Suspense>
     </div>
   );
