@@ -378,7 +378,54 @@ export const TradingViewAckSchema = strictObj({
 
 export const TradingViewErrorSchema = strictObj({ error: { type: "string" } }, ["error"]);
 
+const scopedWorkspace = { type: "string", enum: ["trading", "practice"] };
+const scopeId = { type: "string", minLength: 1, maxLength: 200 };
+const idList = { type: "array", items: scopeId };
+const nullableId = { type: ["string", "null"] };
+const nullableWorkspace = { type: ["string", "null"], enum: ["trading", "practice", null] };
+const query = (name: string, schema: OpenApiSchema, description: string) => ({ name, in: "query", schema, description });
+export const ACCOUNT_SCOPE_QUERY = [
+  query("workspace", scopedWorkspace, "Select Trading or Practice. Every explicit account must belong to that workspace."),
+  query("account_id", scopeId, "Legacy single-account selector. Use either this or account_ids."),
+  { ...query("account_ids", { ...idList, minItems: 1, maxItems: 50 }, "Owned account IDs. Repeat the parameter or supply a comma-separated list."), style: "form", explode: true },
+  query("practice_session_id", scopeId, "One owned PracticeSession. Implies Practice and selects its campaign. Any account selector must match that campaign."),
+  { ...query("include_replay", { type: "boolean", default: false }, "Legacy mixed Trading and Practice read when no explicit scope is supplied."), deprecated: true },
+];
+const closed = (properties: Record<string, OpenApiSchema>) => strictObj(properties, Object.keys(properties));
+const response = (data: OpenApiSchema) => closed({ ok: { const: true }, data });
+const scope = closed({ workspace: nullableWorkspace, account_ids: idList, practice_session_id: nullableId,
+  market_date: { type: ["string", "null"], format: "date" }, includes_unassigned: { type: "boolean", description: "Whether unassigned journal trades are eligible." },
+  source: { enum: ["default", "explicit", "include_replay"] } });
+const integer = { type: "integer", minimum: 0 };
+const queueItem = closed({ id: scopeId, account_id: nullableId, symbol: { enum: SYMBOLS }, direction: { enum: ["LONG", "SHORT"] },
+  status: { enum: ["open", "closed"] }, entry_time: { type: "string", format: "date-time" }, exit_time: { type: ["string", "null"], format: "date-time" },
+  review_status: { enum: ["new", "tagged"] }, playbook_id: nullableId, flagged: { type: "boolean" }, is_sample: { const: false },
+  workspace: nullableWorkspace, practice_session_id: nullableId });
+const summary = closed({ plan: closed({ state: { enum: ["planned", "unplanned"] } }), counts: closed({ real: integer, replay: integer }),
+  review: closed({ state: { enum: ["not-started", "draft", "done"] } }), process: { anyOf: [closed({ followed: integer, total: integer }), { type: "null" }] },
+  dataConfidence: closed({ unresolvedFillTimes: integer, missingArchiveSessions: integer, needsAttention: { type: "boolean" }, unverified: { type: "boolean" } }) });
+const existingRows = (description: string) => ({ type: "array", items: { type: "object", description } });
+const bool = { type: "boolean" };
+const nullableCount = { type: ["integer", "null"], minimum: 0 };
+const archive = closed({ state: { enum: ["server_unconfigured", "query_failed", "empty_archive", "no_archive_job", "failed_job", "healthy", "attention"] },
+  available: bool, symbol: { type: "string" }, newestBarIso: nullableId, coveredSessions: integer, missingRecentSessions: integer,
+  missingRecentSessionsProvisional: bool, warning: nullableId, lastJob: { anyOf: [closed({ status: { type: "string" }, started_at: nullableId,
+    finished_at: nullableId, bars_upserted: integer }), { type: "null" }] } });
+const dataQuality = closed({ needs_attention: bool, unverified: bool, missing_archive_sessions: nullableCount,
+  unresolved_fill_times: integer, unverified_fill_times: nullableCount, archive_status: { anyOf: [archive, { type: "null" }] },
+  trades_missing_initial_stop: integer, unreviewed_trades: integer, excluded_sample_count: integer, excluded_replay_count: integer });
+const scopedSessionResponse = response(closed({ session_date: { type: "string", format: "date" }, account_id: nullableId,
+  account: { type: ["object", "null"], description: "Legacy selected account, if supplied via account_id." }, scope, summary,
+  summaries: { anyOf: [closed({ trading: summary, practice: summary }), { type: "null" }] }, replay_count: integer,
+  plans: existingRows("Scoped planning session with untrusted text markers."), trades: { type: "array", items: { $ref: "#/components/schemas/TradeRecord" } },
+  moods: existingRows("Mood record linked to an included trade."), calls: existingRows("Discretion call with untrusted text markers."),
+  daily_review: { type: ["object", "null"], description: "Selected daily review with untrusted text markers." },
+  data_quality: dataQuality,
+  _untrusted_user_text_fields: { type: "array", items: { type: "string" } } }));
+
 export const AGENT_COMPONENT_SCHEMAS: Record<string, OpenApiSchema> = {
+  ReviewQueueResponse: response(closed({ items: { type: "array", items: queueItem }, count: integer, include_replay: { type: "boolean" }, scope })),
+  ScopedSessionResponse: scopedSessionResponse,
   Account: AccountInputSchema,
   TradeRecord: TradeRecordSchema,
   CreateTradeInput: CreateTradeInputSchema,

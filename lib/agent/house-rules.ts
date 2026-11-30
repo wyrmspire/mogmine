@@ -2,7 +2,7 @@
 // renderers: no Next, no SDK, no DOM, no journal text. The discovery document, the OpenAPI spec, the setup block and
 // GET /api/v1/guide all read from here, so the rules cannot drift between them.
 
-export const HOUSE_RULES_VERSION = "2026-11-27.1";
+export const HOUSE_RULES_VERSION = "2026-11-29.1";
 
 export interface HouseRule {
   id: `HR-${number}`;
@@ -118,9 +118,9 @@ export const HOUSE_RULES: readonly HouseRule[] = [
   {
     id: "HR-9",
     title: "Daily reviews go in daily_reviews",
-    summary: "Daily reviews are stored in daily_reviews with explicit trade_ids, never in plans. Plans are pre-session checkpoints.",
+    summary: "Use explicit trade IDs for daily reviews and request the intended journal scope. Keep the trader's workspace and write destination intact.",
     rule:
-      "Daily reviews go in `daily_reviews` with explicit `trade_ids`, not in `plans`. Plans are pre-session checkpoints.",
+      "Daily reviews go in `daily_reviews` with explicit `trade_ids`. Plans are pre-session checkpoints. On `GET /session` and `GET /review-queue`, use `workspace=trading` or `workspace=practice`, `account_ids` for selected accounts, and `practice_session_id` for one historical pass. Check the returned scope. `include_replay=true` is deprecated and only supplies a mixed read when no explicit scope is selected. Keep Trading and Practice metrics separate. For journal writes, use the trader's intended destination on the record. Agent reads and writes must never change the human's active workspace or write destination. Leave workspace and write-target preferences to the trader.",
     why: "A day's review was stored as a plan with a hand-patched anchor, so it never linked to the day's trades.",
     badExample: "POST /records/plans with the day's review text",
     goodExample: "POST /records/daily_reviews with trade_ids listing the day's trades",
@@ -190,7 +190,7 @@ export const AGENT_WORKFLOWS: readonly AgentWorkflow[] = [
     id: "review_day",
     title: "Review a day",
     steps: [
-      "List the day's trades with ?session_date=.",
+      "Read GET /session with the intended account scope and date. For one Practice pass, use practice_session_id and its historical market date.",
       "Create a daily_reviews record with the explicit trade ids.",
       "Add review points, commentary only.",
       "GET the review back and compare it with what you sent.",
