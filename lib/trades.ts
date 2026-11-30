@@ -6,7 +6,7 @@ import { isValidRSizeCents, isValidStatedRiskR, riskCents } from "./r-size.ts";
 import type { TradingAccount } from "./accounts.ts";
 import type { Prefs } from "./prefs-sanitize.ts";
 import { partialsTradeMetrics, sanitizePartialExits, sanitizePartialTargets, type PartialExit, type PartialTarget } from "./partials-record.ts";
-import { agentNoteFields, isAgentWriteProvenance } from "./agent/provenance.ts";
+import { agentNoteFields, isAgentWriteProvenance, isTradeOrigin } from "./agent/provenance.ts";
 export { expectedInsideBarTimes } from "./session.ts";
 export type { PartialExit, PartialTarget } from "./partials-record.ts";
 
@@ -176,6 +176,10 @@ export interface TradeRecord {
    * stored before this field existed.
    */
   annotations_modified?: boolean;
+  /** W10: the Practice pass (PracticeSession) this trade belongs to. Kept only alongside an account. */
+  practice_session_id?: string | null;
+  /** Who created the trade, stamped once by the server on an agent create. Absent on user-made and older trades. */
+  created_by?: import("./agent/provenance.ts").TradeOrigin;
   /** Non-secret provenance for agent-authored note fields; absent on legacy records. */
   agent_provenance?: import("./agent/provenance.ts").AgentWriteProvenance;
   agent_provenance_fields?: import("./agent/provenance.ts").AgentNoteField[];
@@ -1056,6 +1060,11 @@ export function normalizeTrade(raw: Partial<TradeRecord> & Pick<TradeRecord, "id
   const provenanceFields = agentNoteFields(raw.agent_provenance_fields);
   if (provenanceFields.length > 0 && trade.agent_provenance) trade.agent_provenance_fields = provenanceFields;
   else delete trade.agent_provenance_fields;
+  const passId = typeof raw.practice_session_id === "string" ? raw.practice_session_id.trim().slice(0, 200) : "";
+  if (passId && typeof raw.account_id === "string" && raw.account_id) trade.practice_session_id = passId;
+  else delete trade.practice_session_id;
+  if (isTradeOrigin(raw.created_by)) trade.created_by = { actor: "agent", token_prefix: raw.created_by.token_prefix, at: raw.created_by.at };
+  else delete trade.created_by;
   if (canonicalTicker) trade.yahoo_ticker = canonicalTicker;
   // Only a missing quantity defaults to 1. A stored 0 or 1.5 stays visible, and its money reads as null.
   if (trade.quantity == null) trade.quantity = 1;

@@ -14,6 +14,7 @@ import { sanitizeChallenges } from "../challenge-sanitize.ts";
 import { sanitizePlaybooks } from "../playbooks-sanitize.ts";
 import { sanitizePlans } from "../plans-sanitize.ts";
 import { sanitizeDailyReviews } from "../daily-review-sanitize.ts";
+import { sanitizePracticeSessions } from "../practice-sessions.ts";
 import { sanitizeDrills } from "../drills-sanitize.ts";
 import { sanitizeCalls } from "../calls-sanitize.ts";
 import { sanitizePrefs } from "../prefs-sanitize.ts";
@@ -137,6 +138,10 @@ const SLOTS: { [K in CollectionKey]: CollectionSlot<CollectionRecordTypes[K]> } 
   },
   daily_reviews: {
     storageKey: "mogmine-daily-reviews-v1", read: sanitizeDailyReviews, write: (_blob, items) => items,
+  },
+  practice_sessions: {
+    storageKey: "mogmine-practice-sessions-v1", read: sanitizePracticeSessions, write: (_blob, items) => items,
+    isArchived: (session) => session.status === "archived",
   },
   drills: {
     storageKey: "mogmine-drills-v1", read: sanitizeDrills, write: (_blob, items) => items,
@@ -410,6 +415,7 @@ export function createLocalAdapter(options: LocalAdapterOptions): PersistenceAda
     playbooks: collection("playbooks"),
     plans: collection("plans"),
     daily_reviews: collection("daily_reviews"),
+    practice_sessions: collection("practice_sessions"),
     drills: collection("drills"),
     calls: collection("calls"),
     prompt_dismissals: collection("prompt_dismissals"),

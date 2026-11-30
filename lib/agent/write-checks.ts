@@ -27,7 +27,7 @@ export type TradeWriteCheckResult = { ok: true; warnings: AgentWriteWarning[] } 
 
 export interface WriteCheckContext {
   playbooks: readonly { id: string; name: string; archived: boolean }[];
-  accounts: readonly { id: string; name: string; r_size_cents: number | null; archived: boolean }[];
+  accounts: readonly { id: string; name: string; r_size_cents: number | null; archived: boolean; environment?: "trading" | "practice" }[];
   /** Active setup and execution labels. Used when `tagRegistry` is absent (the seeds, in older callers). */
   setupTags?: readonly string[];
   executionTags?: readonly string[];
@@ -113,6 +113,17 @@ function refusal(candidate: TradeRecord, rawInput: Record<string, unknown>, ctx:
     if (!account || account.archived) {
       return `account_id "${candidate.account_id}" is not an active account of this owner. Valid accounts: ${listAccounts(ctx.accounts)}.`;
     }
+  }
+
+  // W10: a Practice pass link belongs on a Practice account only, so practice reps never land in Trading totals.
+  if (candidate.practice_session_id && (writes("practice_session_id") || writes("account_id"))) {
+    const account = ctx.accounts.find((item) => item.id === candidate.account_id);
+    if (account?.environment !== "practice") {
+      return `practice_session_id needs a Practice account_id. "${candidate.account_id ?? "none"}" is not a Practice account.`;
+    }
+  }
+  if (typeof rawInput.practice_session_id === "string" && rawInput.practice_session_id.trim() && candidate.account_id == null) {
+    return "practice_session_id needs an account_id: name the Practice account the pass belongs to.";
   }
 
   const tagsWritten = ctx.writtenFields.has("quick_tags") || (ctx.isCreate && candidate.quick_tags.length > 0);

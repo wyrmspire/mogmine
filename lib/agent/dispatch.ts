@@ -7,7 +7,7 @@ import type { JournalCommands } from "../commands/journal-commands.ts";
 import { agentError, agentFail, agentOk, COLLECTION_KEYS, decodeRouteParam, isCollectionKey, isSingletonKey, SINGLETON_KEYS, statusFor } from "./http.ts";
 import type { AgentListQuery } from "./http.ts";
 import { buildVocabulary } from "./vocabulary.ts";
-import { accountSummary, pnlCents } from "../accounts.ts";
+import { accountEnvironment, accountSummary, pnlCents } from "../accounts.ts";
 import type { BalanceCheck, TradingAccount } from "../accounts.ts";
 import { resolveRSize, resultR, riskCents, riskR } from "../r-size.ts";
 import { holdSeconds, isOpen, normalizeTrade } from "../trades.ts";
@@ -19,7 +19,7 @@ import { DEFAULT_TAG_REGISTRY, sanitizeTagRegistry } from "../tag-registry.ts";
 import { isValidRSizeCents } from "../r-size.ts";
 import { checkTradeWrite } from "./write-checks.ts";
 import type { AgentWriteWarning, TradeWriteCheckResult, WriteCheckContext } from "./write-checks.ts";
-import { AGENT_NOTE_FIELDS, agentWriteProvenance } from "./provenance.ts";
+import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenance.ts";
 import { withUntrustedTextMeta } from "./untrusted-text.ts";
 
 export type AgentRoute =
@@ -195,6 +195,7 @@ async function writeVocabulary(commands: JournalCommands): Promise<PersistResult
         name: account.name,
         r_size_cents: isValidRSizeCents(account.r_size_cents) ? account.r_size_cents as number : null,
         archived: account.archived === true,
+        environment: accountEnvironment(account),
       })),
       setupTags: [...SETUP_TAGS],
       executionTags: [...EXECUTION_TAGS],
@@ -347,10 +348,13 @@ export async function dispatchAgentRoute(
         const result = settle(await commands.create(route.type, writeBody), route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201);
         return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
       }
-      const checked = await checkTradeBody(writeBody, null, commands, options);
+      // W10: the server stamps who created the trade (never the caller), so the app can tell "new from your agent"
+      // apart from an edited note.
+      const createBody = { ...writeBody, created_by: tradeOrigin(who.tokenId) };
+      const checked = await checkTradeBody(createBody, null, commands, options);
       if (!checked.ok) return failure(checked.error, "trades", id);
       if (checked.value && !checked.value.ok) return invalidBody("trades", id, checked.value.message);
-      return { ...settleTrade(await commands.create("trades", writeBody), id, checked.value?.warnings ?? [], 201), ...writeDecision("create") };
+      return { ...settleTrade(await commands.create("trades", createBody), id, checked.value?.warnings ?? [], 201), ...writeDecision("create") };
     }
 
     case "read": {
@@ -368,7 +372,10 @@ export async function dispatchAgentRoute(
       if (!isPlainObject(route.body)) return invalidBody(route.type, route.id, "Body must be a JSON object of fields to change.");
       const versionFailure = await versionMatches(commands, route, options.expectedUpdatedAt);
       if (versionFailure) return versionFailure;
-      const writeBody = stampAgentWrite(route.body, who);
+      // The create stamp is the server's: an update can neither set nor clear it.
+      const patch = { ...route.body };
+      if (route.type === "trades") delete patch.created_by;
+      const writeBody = stampAgentWrite(patch, who);
       if (route.type !== "trades") return { ...settle(await commands.update(route.type, route.id, writeBody, { expectedUpdatedAt: options.expectedUpdatedAt }), route.type, route.id, (stored) => withUntrustedTextMeta(route.type, stored)), ...writeDecision("update") };
       const current = await commands.read("trades", route.id);
       if (!current.ok) return failure(current.error, "trades", route.id);

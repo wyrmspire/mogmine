@@ -345,16 +345,15 @@ export async function handleAgentSessionRoute(
     if (!parsed.ok) return scopeError(parsed.message);
     const { accountId, practiceSessionId } = parsed.value;
     if (url.searchParams.getAll("date").length > 1) return scopeError("date may only be supplied once.");
-    const pass = await readAgentPracticeSession(auth.ctx.db, auth.ctx.userId, practiceSessionId);
-    if (!pass.ok) return scopeError(pass.message, pass.status);
-    const dateCheck = resolveAgentSessionDate(url.searchParams.get("date"), nowMs, pass.value?.market_date);
-    if (!dateCheck.ok) return scopeError(dateCheck.message);
-    const requestedDate = dateCheck.value;
-
     const commands = options.commands ?? createJournalCommands(
       createSupabaseAdapter({ client: auth.ctx.db, candles: createMemoryCandleStore() }).repositories,
       auth.ctx.userId,
     );
+    const pass = await readAgentPracticeSession(commands, auth.ctx.userId, practiceSessionId);
+    if (!pass.ok) return scopeError(pass.message, pass.status);
+    const dateCheck = resolveAgentSessionDate(url.searchParams.get("date"), nowMs, pass.value?.market_date);
+    if (!dateCheck.ok) return scopeError(dateCheck.message);
+    const requestedDate = dateCheck.value;
     const readFailure = async (error: { code: AgentErrorCode; message: string }) => {
       await audit(statusFor(error.code), error.code);
       return respond(agentError(error.code, error.message));

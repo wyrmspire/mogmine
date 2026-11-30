@@ -90,8 +90,9 @@ test("each screen imports useAccounts and passes accounts + prefs into its R sel
   const running = read("components/RunningStatsCard.tsx");
   assert.match(running, /import \{ useAccounts \} from "@\/lib\/accounts-store"/);
   assert.match(running, /import \{ usePrefs \} from "@\/lib\/prefs"/);
-  assert.match(running, /runningStats\(trades, now, \{ accounts: accounts\.accounts, prefs \}\)/);
-  assert.match(running, /\[trades, now, accounts\.accounts, prefs\]/);
+  // W10-B2: Progress computes split Trading / Practice stats over the account view, with accounts and prefs.
+  assert.match(running, /computeScopedRunningStats\(allTrades, accounts, prefs\.accountView, \{ now, prefs \}\)/);
+  assert.match(running, /\[allTrades, accounts, now, prefs\]/);
 
   const drills = read("components/DrillScreen.tsx");
   assert.match(drills, /const accounts = useAccounts\(\)/);

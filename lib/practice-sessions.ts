@@ -93,6 +93,17 @@ export function sanitizePracticeSession(raw: unknown): PracticeSession | null {
   };
 }
 
+/** Valid sessions from a stored list; bad or duplicate rows are dropped (the backup sanitizer stays all-or-nothing). */
+export function sanitizePracticeSessions(raw: unknown): PracticeSession[] {
+  if (!Array.isArray(raw)) return [];
+  const byId = new Map<string, PracticeSession>();
+  for (const value of raw) {
+    const session = sanitizePracticeSession(value);
+    if (session && !byId.has(session.id)) byId.set(session.id, session);
+  }
+  return [...byId.values()];
+}
+
 export function practiceSessionMatchesAccount(session: PracticeSession, account: TradingAccount): boolean {
   return isPracticeCampaign(account) && session.account_id === account.id && session.user_id === account.user_id;
 }

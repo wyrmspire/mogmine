@@ -64,6 +64,9 @@ export function sanitizeDailyReview(raw: unknown): DailyReview | null {
     user_id: nonEmptyString(obj.user_id) ?? DEFAULT_OWNER_USER_ID,
     session_date: obj.session_date,
     account_id: nonEmptyString(obj.account_id),
+    // W10: a Practice review belongs to one pass. A pass link without an account is not a valid scope.
+    ...(nonEmptyString(obj.practice_session_id) && nonEmptyString(obj.account_id)
+      ? { practice_session_id: nonEmptyString(obj.practice_session_id) } : {}),
     trade_ids: uniqueStrings(obj.trade_ids),
     plan_ids: uniqueStrings(obj.plan_ids),
     points,
@@ -75,7 +78,12 @@ export function sanitizeDailyReview(raw: unknown): DailyReview | null {
   return review;
 }
 
-/** Drops invalid records. Duplicates on (session_date, account_id) or on id: the first one wins. */
+/** The uniqueness key (rule 5): one review per (session_date, account_id, practice_session_id). */
+export function reviewScopeKey(review: Pick<DailyReview, "session_date" | "account_id" | "practice_session_id">): string {
+  return JSON.stringify([review.session_date, review.account_id ?? null, review.practice_session_id ?? null]);
+}
+
+/** Drops invalid records. Duplicates on (session_date, account_id, pass) or on id: the first one wins. */
 export function sanitizeDailyReviews(raw: unknown): DailyReview[] {
   if (!Array.isArray(raw)) return [];
   const list: DailyReview[] = [];
@@ -84,7 +92,7 @@ export function sanitizeDailyReviews(raw: unknown): DailyReview[] {
   for (const item of raw) {
     const review = sanitizeDailyReview(item);
     if (!review) continue;
-    const scope = `${review.session_date}|${review.account_id ?? "*"}`;
+    const scope = reviewScopeKey(review);
     if (scopes.has(scope) || ids.has(review.id)) continue;
     scopes.add(scope);
     ids.add(review.id);

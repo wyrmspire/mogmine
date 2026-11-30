@@ -106,6 +106,11 @@ test("spec: list query parameters and limit bounds", () => {
   assert.deepEqual(limit?.schema && { minimum: limit.schema.minimum, maximum: limit.schema.maximum }, { minimum: 1, maximum: 500 });
 });
 
+const TYPED_SUCCESS: Record<string, string> = {
+  "GET /review-queue": "ReviewQueueResponse",
+  "GET /session": "ScopedSessionResponse",
+};
+
 test("spec: success and error responses use the shared envelopes; error codes are exactly the API's codes", () => {
   for (const [method, route, op] of opsOf()) {
     const responses = op.responses ?? {};
@@ -114,7 +119,17 @@ test("spec: success and error responses use the shared envelopes; error codes ar
     const isTradingViewWebhook = route === "/market/tradingview";
     const expectedOkRef = isTradingViewWebhook ? "#/components/schemas/TradingViewAck" : "#/components/schemas/Ok";
     const expectedErrRef = isTradingViewWebhook ? "#/components/schemas/TradingViewError" : "#/components/schemas/Error";
-    assert.equal(responses[success[0]].content?.["application/json"]?.schema?.$ref, expectedOkRef, `${method} ${route}`);
+    const okRef = responses[success[0]].content?.["application/json"]?.schema?.$ref;
+    // W10-B9: scoped reads may name a typed envelope, which must still be the shared { ok: true, data } shape.
+    const typed = TYPED_SUCCESS[`${method} ${route}`];
+    if (typed) {
+      assert.equal(okRef, `#/components/schemas/${typed}`, `${method} ${route}`);
+      const schema = (spec.components.schemas as Record<string, unknown>)[typed] as { properties?: Record<string, { const?: unknown }>; required?: string[] };
+      assert.equal(schema.properties?.ok?.const, true, `${typed} is an ok envelope`);
+      assert.ok(schema.properties?.data, `${typed} carries data`);
+    } else {
+      assert.equal(okRef, expectedOkRef, `${method} ${route}`);
+    }
     for (const code of Object.keys(responses).filter((c) => !c.startsWith("2"))) {
       assert.equal(responses[code].content?.["application/json"]?.schema?.$ref, expectedErrRef, `${method} ${route} ${code}`);
     }

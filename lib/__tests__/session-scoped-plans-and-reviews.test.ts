@@ -43,12 +43,13 @@ const plan = (id: string, account_id?: string, practice_session_id?: string) => 
 });
 
 test("whole-day Trading proposals and totals exclude Practice, broken links and unknown accounts", () => {
-  assert.deepEqual(proposeTradeIds(journal, day, null, { accounts }), ["eval-trade", "live-trade"]);
+  // Unassigned trades are legacy Trading and stay in the whole-day review (integrator, matching the "real" view).
+  assert.deepEqual(proposeTradeIds(journal, day, null, { accounts }), ["eval-trade", "live-trade", "unassigned"]);
   assert.deepEqual(proposeTradeIds(journal, day, "live", { accounts, includeSamples: true }), ["live-trade", "sample"]);
   assert.deepEqual(proposeTradeIds(journal, day, "removed", { accounts }), []);
-  assert.deepEqual(proposeTradeIds(journal, day, null), []);
+  assert.deepEqual(proposeTradeIds(journal, day, null), ["unassigned"]);
   const review = makeDailyReview({ session_date: day, recorded_at: actual, trade_ids: journal.map(({ id }) => id) });
-  assert.equal(dailyReviewTotals(review, journal, false, { accounts }).tradeCount, 2);
+  assert.equal(dailyReviewTotals(review, journal, false, { accounts }).tradeCount, 3);
 });
 
 test("Practice trades require an exact date, account and pass", () => {
@@ -81,7 +82,7 @@ test("review IDs and exact lookup separate same-date passes from one another and
   assert.notEqual(dailyReviewScopeKey(day, "a|b", "c"), dailyReviewScopeKey(day, "a", "b|c"));
 });
 
-test("plan proposals use the exact pass and keep unassigned legacy notes out of review links", () => {
+test("plan proposals use the exact pass; unassigned legacy plans belong to the whole-day Trading review", () => {
   const legacy = plan("legacy");
   const first = plan("one", "campaign", "pass-one");
   const other = { ...plan("one-later", "campaign", "pass-one"), created_at: "2026-11-29T19:00:00Z" };
@@ -93,7 +94,7 @@ test("plan proposals use the exact pass and keep unassigned legacy notes out of 
   assert.deepEqual(proposePlanIds(plans, day, "campaign", { accounts, practiceSessionId: "pass-one" }), ["one", "one-later"]);
   assert.deepEqual(proposePlanIds(plans, day, "campaign", { accounts, practiceSessionId: "pass-two" }), ["two"]);
   assert.deepEqual(proposePlanIds(plans, day, "campaign", { accounts }), []);
-  assert.deepEqual(proposePlanIds(plans, day, null, { accounts }), ["live"]);
+  assert.deepEqual(proposePlanIds(plans, day, null, { accounts }), ["legacy", "live"]);
 });
 
 test("safe normalization preserves explicit links and never infers a missing account or pass", () => {

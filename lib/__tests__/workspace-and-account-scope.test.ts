@@ -163,7 +163,9 @@ test("session HTTP uses the owner client and historical date, rejects conflicts,
   const tradesReadCount = db.calls.filter((call) => call === "select mogmine_trades").length;
   assert.equal((await get("workspace=practice&account_ids=live")).status, 400);
   assert.equal(db.calls.filter((call) => call === "select mogmine_trades").length, tradesReadCount);
-  assert.equal((await readAgentPracticeSession(db, "other-owner", "pass-1")).ok, false);
+  // Reads go through the owner-scoped command layer (#185a): another owner's commands cannot see the pass.
+  const foreignCommands = createJournalCommands(createSupabaseAdapter({ client: db, candles: createMemoryCandleStore() }).repositories, "other-owner");
+  assert.equal((await readAgentPracticeSession(foreignCommands, "other-owner", "pass-1")).ok, false);
   assert.deepEqual(audits.map((row) => row.status), [200, 400, 400, 400]);
   assert.ok(db.calls.some((call) => call === "select mogmine_practice_sessions"));
 });

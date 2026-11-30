@@ -41,7 +41,7 @@ export async function GET(request: Request) {
     const commands = createJournalCommands(adapter.repositories, auth.ctx.userId);
     const [accounts, pass] = await Promise.all([
       commands.list("accounts", { includeArchived: true, includeSamples: false }),
-      readAgentPracticeSession(auth.ctx.db, auth.ctx.userId, parsed.value.practiceSessionId),
+      readAgentPracticeSession(commands, auth.ctx.userId, parsed.value.practiceSessionId),
     ]);
     if (!accounts.ok) return scopeError("Something went wrong. Try again.", 500);
     if (!pass.ok) return scopeError(pass.message, pass.status);

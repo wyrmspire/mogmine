@@ -7,7 +7,7 @@ import type { TradeRecord } from "../trades.ts";
 import type { PlanningSession } from "../plans.ts";
 import type { DailyReview } from "../daily-review.ts";
 import type { DiscretionCall } from "../calls.ts";
-import type { SupabaseLike } from "../persistence/supabase-adapter.ts";
+import type { JournalCommands } from "../commands/journal-commands.ts";
 import { agentFail, isSessionDate, type AgentResponse } from "./http.ts";
 
 interface AccountScopeParams {
@@ -72,13 +72,16 @@ export interface ResolvedAgentAccountScope {
   includeLegacyContext: boolean;
 }
 
+/** Read one owned pass through the command layer (owner-scoped, RLS-backed); never the table directly (#185a). */
 export async function readAgentPracticeSession(
-  db: SupabaseLike, userId: string, id: string | null,
+  commands: Pick<JournalCommands, "read">, userId: string, id: string | null,
 ): Promise<ScopeResult<PracticeSession | null>> {
   if (id === null) return { ok: true, value: null };
-  const { data, error } = await db.from("mogmine_practice_sessions").select("record").eq("user_id", userId).eq("id", id).maybeSingle();
-  if (error) return { ok: false, status: 500, message: "Could not read the PracticeSession." };
-  const session = sanitizePracticeSession(data?.record);
+  const stored = await commands.read("practice_sessions", id);
+  if (!stored.ok) {
+    return stored.error.code === "not_found" ? invalid("Unknown practice_session_id.") : { ok: false, status: 500, message: "Could not read the PracticeSession." };
+  }
+  const session = sanitizePracticeSession(stored.value.record);
   return session?.id === id && session.user_id === userId
     ? { ok: true, value: session }
     : invalid("Unknown practice_session_id.");

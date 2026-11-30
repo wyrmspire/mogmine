@@ -71,6 +71,8 @@ export const RECORD_CONTRACTS: readonly RecordContract[] = [
     derivedNeverStored: [], notes: "After-session review is computed. levels and revisions jsonb on the row in v1 (revisions are append-only history)." },
   { key: "daily_reviews", domainType: "DailyReview, ReviewPoint", module: "lib/daily-review.ts, lib/daily-review-store.ts", deviceKey: "mogmine-daily-reviews-v1", table: "mogmine_daily_reviews", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "hard",
     derivedNeverStored: ["totals", "cards"], notes: "One per (session_date, account_id); trade_ids explicit." },
+  { key: "practice_sessions", domainType: "PracticeSession", module: "lib/practice-sessions.ts, lib/practice-sessions-store.ts", deviceKey: "mogmine-practice-sessions-v1", table: "mogmine_practice_sessions", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "archive",
+    derivedNeverStored: ["campaign_summary"], notes: "W10-B5. Several passes may share (account_id, market_date); RLS requires a same-owner Practice account. Migration 20261129…_practice_sessions_and_lab_projects." },
   { key: "drills", domainType: "DrillRecord", module: "lib/drills.ts, lib/drills-store.ts", deviceKey: "mogmine-drills-v1", table: "mogmine_drills", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "cascade_parent", parent: "trades",
     derivedNeverStored: [], notes: "" },
   { key: "calls", domainType: "DiscretionCall", module: "lib/calls.ts, lib/calls-store.ts", deviceKey: "mogmine-calls-v1#calls", table: "mogmine_calls", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "hard",

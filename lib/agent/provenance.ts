@@ -37,6 +37,19 @@ export function agentAuthoredNoteFields(record: AgentProvenancedRecord): AgentNo
   return agentNoteFields(record.agent_provenance_fields);
 }
 
+/** W10: set once when the agent API creates a trade, so "new from your agent" is never confused with an edited note. */
+export interface TradeOrigin extends AgentWriteProvenance {
+  actor: "agent";
+}
+
+export function tradeOrigin(tokenId: string, at = new Date().toISOString()): TradeOrigin {
+  return { actor: "agent", ...agentWriteProvenance(tokenId, at) };
+}
+
+export function isTradeOrigin(value: unknown): value is TradeOrigin {
+  return isAgentWriteProvenance(value) && (value as Partial<TradeOrigin>).actor === "agent";
+}
+
 export function isAgentWriteProvenance(value: unknown): value is AgentWriteProvenance {
   if (!value || typeof value !== "object") return false;
   const candidate = value as Partial<AgentWriteProvenance>;

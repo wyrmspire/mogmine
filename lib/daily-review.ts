@@ -72,9 +72,12 @@ export function isReviewScopeAvailable(scope: SessionScope, accounts: readonly R
 function recordsInReviewScope<T extends ScopeLinks>(records: readonly T[], scope: SessionScope, accounts: readonly ReviewAccount[]): T[] {
   if (!isReviewScopeAvailable(scope, accounts)) return [];
   const pass = scope.practice_session_id ?? null;
-  const assigned = records.filter((record): record is T & { account_id: string } =>
-    record.account_id != null && (record.practice_session_id ?? null) === pass);
-  return filterToAccountView(assigned, accounts, scope.account_id == null ? "real" : [scope.account_id]);
+  // A whole-day Trading review keeps unassigned, pass-less records: they are legacy Trading entries (plans made before
+  // accounts, trades with no account), matching the "real" view. Account and Practice reviews take only linked rows.
+  const wholeDayTrading = scope.account_id == null && pass === null;
+  const inScope = records.filter((record): record is T & { account_id: string | null } => (record.practice_session_id ?? null) === pass
+    && (record.account_id != null || wholeDayTrading));
+  return filterToAccountView(inScope, accounts, scope.account_id == null ? "real" : [scope.account_id]);
 }
 
 /** Trades that may contribute to a review, in chronological order. */

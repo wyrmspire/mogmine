@@ -322,7 +322,7 @@ test("MOGMINE-BLUEPRINT §6: 11-step end-to-end trading-day lifecycle", async ()
   // Step 8: Complete Daily Review linked to trade & plan, verify unified Tuesday session API
   const review = makeDailyReview({
     session_date: SESSION_DAY, account_id: account.id,
-    trade_ids: proposeTradeIds([latestTrade], SESSION_DAY, account.id),
+    trade_ids: proposeTradeIds([latestTrade], SESSION_DAY, account.id, { accounts: [account] }),
     plan_ids: proposePlanIds([plan], SESSION_DAY),
     points: [{ id: "pt-1", kind: "went_well", text: "Respected ONL level and trailed stop safely.", trade_id: latestTrade.id }],
     lesson: "Keep full target when structure confirms.", status: "done", recorded_at: NOW_CLOSE_ISO,

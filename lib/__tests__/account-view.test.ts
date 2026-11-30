@@ -44,19 +44,20 @@ describe("account view", () => {
     assert.equal(accountViewLabel(["eval", "replay"], accounts), "2 accounts");
   });
 
-  it("drops deleted accounts and falls back to the default when none is left", () => {
+  // W10-B1: a selection whose accounts are all gone stays an explicit empty view, never a silent switch to "real".
+  it("drops deleted accounts and keeps an emptied selection empty", () => {
     assert.deepEqual(resolveAccountView(["gone", "sim"], accounts), { kind: "some", ids: new Set(["sim"]) });
-    assert.equal(resolveAccountView(["gone"], accounts).kind, "real");
-    assert.deepEqual(ids(filterToAccountView(trades, accounts, ["gone"])), ["a", "b", "d"]);
+    assert.deepEqual(resolveAccountView(["gone"], accounts), { kind: "some", ids: new Set() });
+    assert.deepEqual(ids(filterToAccountView(trades, accounts, ["gone"])), []);
   });
 
-  it("toggling adds and removes; removing the last goes back to the default", () => {
+  it("toggling adds and removes; removing the last leaves an explicit empty selection", () => {
     const one = toggleAccountInView("real", "eval", accounts);
     assert.deepEqual(one, ["eval"]);
     const two = toggleAccountInView(one, "replay", accounts);
     assert.deepEqual(two, ["eval", "replay"]);
     assert.deepEqual(toggleAccountInView(two, "eval", accounts), ["replay"]);
-    assert.equal(toggleAccountInView(["replay"], "replay", accounts), "real");
+    assert.deepEqual(toggleAccountInView(["replay"], "replay", accounts), []);
   });
 
   it("the default view's single account skips practice, as Today always did", () => {
@@ -69,7 +70,7 @@ describe("account view", () => {
     assert.equal(sanitizeAccountView(undefined), "real");
     assert.equal(sanitizeAccountView("all"), "all");
     assert.equal(sanitizeAccountView("bogus"), "real");
-    assert.equal(sanitizeAccountView([]), "real");
+    assert.deepEqual(sanitizeAccountView([]), []);
     assert.deepEqual(sanitizeAccountView(["a", "a", "", 3, "b"]), ["a", "b"]);
     assert.equal(DEFAULT_PREFS.accountView, "real");
     assert.deepEqual(sanitizePrefs({ accountView: ["replay"] }).accountView, ["replay"]);
