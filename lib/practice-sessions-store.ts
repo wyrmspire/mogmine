@@ -191,6 +191,18 @@ export function updatePracticeSession(
   });
 }
 
+/** HR-14 integrity: keep a pass's trade_ids true when one of its trades is removed (or restored by Undo). */
+export function syncPassTradeLink(
+  scope: PracticeSessionScope, trade: { id: string; practice_session_id?: string | null }, link: boolean,
+): Promise<PracticeSession | null> {
+  const passId = trade.practice_session_id;
+  if (!passId) return Promise.resolve(null);
+  const session = state.sessions.find((item) => item.id === passId);
+  if (!session || session.trade_ids.includes(trade.id) === link) return Promise.resolve(null);
+  const tradeIds = link ? [...session.trade_ids, trade.id] : session.trade_ids.filter((id) => id !== trade.id);
+  return updatePracticeSession(scope, passId, { trade_ids: tradeIds });
+}
+
 export function completePracticeSession(
   scope: PracticeSessionScope, id: string, now = new Date().toISOString(),
 ): Promise<PracticeSession | null> {

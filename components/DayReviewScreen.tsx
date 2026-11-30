@@ -3,6 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { accountEnvironment } from "@/lib/accounts";
 import { useAccounts } from "@/lib/accounts-store";
 import { DAILY_REVIEW_LIMITS, dailyReviewTotals, findExistingDailyReview, isReviewScopeAvailable, makeDailyReview, scopedReviewPlans, scopedReviewTrades, type DailyReview, type ReviewPoint, type ReviewPointKind, type SessionScopedTrade } from "@/lib/daily-review";
 import { retryDailyReviews, updateDailyReview, upsertDailyReview, useDailyReviewsStore } from "@/lib/daily-review-store";
@@ -16,7 +17,7 @@ import { parseSessionDateParam } from "@/lib/selectors";
 import { usePlansStore } from "@/lib/plans-store";
 import { sessionScopeKey, type SessionScope, type PlanningSession } from "@/lib/plans";
 import { practiceSessionMatchesAccount } from "@/lib/practice-sessions";
-import { hydratePracticeSessions, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
+import { hydratePracticeSessions, updatePracticeSession, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import type { ReviewCardOrientation } from "@/lib/prefs-sanitize";
 import { formatListTime } from "@/lib/time";
@@ -63,7 +64,10 @@ export function DayReviewScreen({ date, persistence, ...sources }: ScopedReviewS
   const params = useSearchParams();
   const scope: SessionScope = { session_date: date, account_id: params.get("account"), practice_session_id: params.get("practice_session_id") };
   const isPractice = scope.practice_session_id != null;
-  useEffect(() => { if (isPractice) hydratePracticeSessions(); }, [isPractice]);
+  const scopeAccount = accounts.find(({ id }) => id === scope.account_id);
+  useEffect(() => {
+    if (isPractice || (scopeAccount && accountEnvironment(scopeAccount) === "practice")) hydratePracticeSessions();
+  }, [isPractice, scopeAccount]);
   if (!parseSessionDateParam(date)) {
     return (
       <div className="page day-review" style={{ maxWidth: 720 }}>
@@ -78,9 +82,17 @@ export function DayReviewScreen({ date, persistence, ...sources }: ScopedReviewS
   const account = accounts.find(({ id }) => id === scope.account_id);
   const pass = account && practice.saved ? practice.sessions.find((item) =>
     item.id === scope.practice_session_id && item.market_date === date && practiceSessionMatchesAccount(item, account)) : undefined;
+  const dayPasses = account && accountEnvironment(account) === "practice"
+    ? practice.sessions.filter((item) => item.market_date === date && practiceSessionMatchesAccount(item, account)) : [];
   if (!isReviewScopeAvailable(scope, accounts) || (isPractice && !pass)) {
     return <div className="page day-review" style={{ maxWidth: 720 }}>
       <h1>Review scope unavailable</h1><p role="status">The requested account or Practice pass could not be resolved for this date.</p>
+      {account && dayPasses.length > 0 && <>
+        <p>Pick a pass for this date:</p>
+        <ul>{dayPasses.map((item) => (
+          <li key={item.id}><Link href={dayReviewHref({ session_date: date, account_id: account.id, practice_session_id: item.id })}>{item.title}</Link></li>
+        ))}</ul>
+      </>}
       <Link href="/review">Back to Review</Link>
     </div>;
   }
@@ -138,6 +150,13 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
     const saved = persistence ? persistence.save(updated) : review
       ? updateDailyReview(review.id, patch) : upsertDailyReview(updated);
     setSaveState(saved ? "saved" : "error");
+    // HR-14 integrity: the pass names its review, so a saved pass review stays reachable from the pass.
+    if (saved && passId) {
+      const pass = sessions.find((item) => item.id === passId);
+      if (pass && pass.review_id !== updated.id) {
+        void updatePracticeSession({ workspace: "practice", writeTargets: prefs.writeAccountByWorkspace, accounts: accounts.accounts }, passId, { review_id: updated.id });
+      }
+    }
     return saved;
   };
   const retrySave = async () => {

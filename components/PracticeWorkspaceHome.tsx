@@ -1,12 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import {
-  canResumePracticeSession, computeCampaignSummary, practiceSessionMatchesAccount, resolvePracticeAccount,
-  type PracticeSession, type PracticeSessionScope,
+  canResumePracticeSession, computeCampaignSummary, computePassSummary, practiceSessionMatchesAccount, resolvePracticeAccount,
+  unlinkedPracticeTrades, type PracticeSession, type PracticeSessionScope,
 } from "../lib/practice-sessions.ts";
 import type { PracticeSessionsState } from "../lib/practice-sessions-store.ts";
 import { formatR } from "../lib/format.ts";
-import { DEFAULT_TIME_ZONE, formatDetailTime } from "../lib/time.ts";
+import { DEFAULT_TIME_ZONE, formatDetailTime, formatListTime } from "../lib/time.ts";
+import { dayReviewHref } from "./DayReviewScopeBar";
 import type { RSizeOptions, TradeRecord } from "../lib/trades.ts";
 
 export interface PracticeWorkspaceHomeProps {
@@ -57,6 +59,10 @@ export function PracticeWorkspaceHome({
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
   const selected = resumable.find((session) => session.id === selectedSessionId);
   const ordered = selected ? [selected, ...resumable.filter((session) => session !== selected)] : resumable;
+  const completed = sessions.filter((session) => session.status === "completed")
+    .sort((a, b) => b.market_date.localeCompare(a.market_date) || b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
+  const listedPasses = [...ordered, ...completed];
+  const unlinked = unlinkedPracticeTrades(account, sessions, trades);
   const stats = computeCampaignSummary(account, sessions, trades, rOpts);
 
   return (
@@ -80,26 +86,47 @@ export function PracticeWorkspaceHome({
       </header>
       {!store.saved && <p role="alert">Practice session storage is unavailable. Check your device storage before continuing.</p>}
       {selectedSessionId && !selected && <p role="status">The selected session is unavailable in this campaign.</p>}
-      {ordered.length === 0 ? (
+      {listedPasses.length === 0 ? (
         <p className="specular-card card-pad muted">{sessions.length ? "No sessions to resume." : "No historical sessions yet."}</p>
       ) : (
         <ul className="space-y-3">
-          {ordered.map((session) => (
-            <li key={session.id} className="specular-card card-pad space-y-2">
-              <h2>{session.title}</h2>
-              <p className="eyebrow">{session === selected && session.status === "active" ? "Active session" : "Ready to resume"}</p>
-              <SessionClocks session={session} timeZone={timeZone} />
-              <button type="button" className={session === ordered[0] ? "btn-primary" : "btn-secondary"}
-                disabled={!store.saved} aria-label={`Resume practice session · ${session.title}`}
-                onClick={() => onResumeSession(session.id)}>Resume practice session</button>
-            </li>
-          ))}
+          {listedPasses.map((session) => {
+            const summary = computePassSummary(session, account, trades, rOpts);
+            return (
+              <li key={session.id} className="specular-card card-pad space-y-2">
+                <h2>{session.title}</h2>
+                <p className="eyebrow">{session.status === "completed" ? "Completed" : session === selected && session.status === "active" ? "Active session" : "Ready to resume"}</p>
+                <SessionClocks session={session} timeZone={timeZone} />
+                <p className="font-mono tabular-nums text-sm">{summary.reps} {summary.reps === 1 ? "rep" : "reps"} · {summary.resultR == null ? "—" : formatR(summary.resultR)}</p>
+                <div className="flex flex-wrap gap-2">
+                  {canResumePracticeSession(session) && (
+                    <button type="button" className={session === ordered[0] ? "btn-primary" : "btn-secondary"}
+                      disabled={!store.saved} aria-label={`Resume practice session · ${session.title}`}
+                      onClick={() => onResumeSession(session.id)}>Resume practice session</button>
+                  )}
+                  <Link className="btn-ghost" href={dayReviewHref({ session_date: session.market_date, account_id: account.id, practice_session_id: session.id })}>Open review</Link>
+                </div>
+              </li>
+            );
+          })}
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn-secondary" disabled={!store.saved} onClick={() => onNewSession(account.id)}>+ New historical session</button>
         <button type="button" className="btn-ghost" onClick={onOpenCampaigns}>Open campaign directory</button>
       </div>
+      {unlinked.length > 0 && (
+        <section className="specular-card card-pad space-y-2">
+          <h2>Unlinked practice trades</h2>
+          <p className="muted text-sm">{unlinked.length} {unlinked.length === 1 ? "trade" : "trades"} on this account {unlinked.length === 1 ? "isn't" : "aren't"} in any pass, so {unlinked.length === 1 ? "it doesn't" : "they don't"} count toward pass reps.</p>
+          <ul className="space-y-1">
+            {unlinked.slice(0, 5).map((trade) => (
+              <li key={trade.id} className="font-mono tabular-nums text-sm">{trade.symbol} {trade.direction} · {formatListTime(trade.entry_time, timeZone)}</li>
+            ))}
+          </ul>
+          {unlinked.length > 5 && <p className="muted text-sm">…and {unlinked.length - 5} more</p>}
+        </section>
+      )}
     </section>
   );
 }
