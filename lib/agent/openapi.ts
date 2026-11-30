@@ -3,7 +3,7 @@
 import { COLLECTION_KEYS, SINGLETON_KEYS } from "./http.ts";
 import type { AgentErrorCode } from "./http.ts";
 import { HOUSE_RULES, HOUSE_RULES_VERSION, formatHouseRulesMarkdown } from "./house-rules.ts";
-import { AGENT_COMPONENT_SCHEMAS } from "./openapi-schemas.ts";
+import { ACCOUNT_SCOPE_QUERY, AGENT_COMPONENT_SCHEMAS } from "./openapi-schemas.ts";
 
 export const AGENT_API_VERSION = "1.0.0";
 
@@ -14,7 +14,7 @@ const ERROR_CODES = {
 } as const satisfies Record<AgentErrorCode, number>;
 
 const STATUS_TEXT: Record<number, string> = {
-  400: "The body is not JSON.",
+  400: "Malformed request body or invalid query scope.",
   401: "No valid agent key, or the key was revoked.",
   403: "The key lacks the scope this request needs, or the command layer refused the change.",
   404: "No such record, or no such collection or singleton.",
@@ -348,16 +348,16 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
       },
       "/review-queue": {
         get: operation({
-          operationId: "getReviewQueue", summary: "Read the canonical real-trade review queue", scope: "read",
-          parameters: [{ name: "includeReplay", in: "query", schema: { type: "boolean" } }, { name: "includeSamples", in: "query", schema: { type: "boolean" } }],
-          success: { status: 200, description: "Ordered review queue items matching the app badge and Review screen." }, errors: ERROR_STATUSES_READ,
+          operationId: "getReviewQueue", summary: "Read the pending review queue for a journal scope", scope: "read",
+          parameters: ACCOUNT_SCOPE_QUERY,
+          success: { status: 200, description: "Ordered pending trades with applied scope and item provenance.", schemaRef: "#/components/schemas/ReviewQueueResponse" }, errors: [400, ...ERROR_STATUSES_READ],
         }),
       },
       "/session": {
         get: operation({
-          operationId: "getSession", summary: "Read one session package (plans, real trades, summary, moods, calls, daily review)", scope: "read",
-          parameters: [{ name: "date", in: "query", schema: { type: "string", format: "date" } }, { name: "account_id", in: "query", schema: { type: "string" } }],
-          success: { status: 200, description: "Canonical session read model matching lib/session-summary.ts." }, errors: ERROR_STATUSES_READ,
+          operationId: "getSession", summary: "Read a scoped session package with trades, plans, moods, calls and review", scope: "read",
+          parameters: [{ name: "date", in: "query", schema: { type: "string", format: "date" }, description: "Defaults to the PracticeSession market date when selected, otherwise the current CME session date. An explicit date must agree with the selected PracticeSession." }, ...ACCOUNT_SCOPE_QUERY],
+          success: { status: 200, description: "Scoped session. Mixed reads expose separate Trading and Practice summaries and use Trading as the legacy summary.", schemaRef: "#/components/schemas/ScopedSessionResponse" }, errors: [400, ...ERROR_STATUSES_READ],
         }),
       },
       "/market/top-up": {
