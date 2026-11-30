@@ -234,6 +234,34 @@ async function checkTradeBody(
   return { ok: true, value: result };
 }
 
+/**
+ * W10 (HR-14): a trade created on a Practice account without `practice_session_id` is linked to the one open pass
+ * (active or paused) of that account for the trade's session date. No match or several: it saves unlinked and the
+ * agent is told. A failed lookup never blocks the write.
+ */
+async function linkPracticePass(
+  body: Record<string, unknown>, commands: JournalCommands,
+): Promise<{ body: Record<string, unknown>; warnings: AgentWriteWarning[] }> {
+  const accountId = typeof body.account_id === "string" ? body.account_id : null;
+  const passId = typeof body.practice_session_id === "string" ? body.practice_session_id.trim() : "";
+  const entry = typeof body.entry_time === "string" ? Date.parse(body.entry_time) : Number.NaN;
+  if (!accountId || passId || !Number.isFinite(entry)) return { body, warnings: [] };
+  const account = await commands.read("accounts", accountId);
+  if (!account.ok || accountEnvironment(account.value.record) !== "practice") return { body, warnings: [] };
+  const date = sessionDate(entry);
+  const listed = await commands.list("practice_sessions", { includeArchived: false, includeSamples: false });
+  const open = listed.ok ? listed.value.filter((session) => session.account_id === accountId && session.market_date === date
+    && (session.status === "active" || session.status === "paused")) : [];
+  if (open.length === 1) {
+    const [pass] = open;
+    return { body: { ...body, practice_session_id: pass.id },
+      warnings: [{ code: "practice_session_linked", message: `Linked to Practice session "${pass.title}" (${pass.id}) for ${date} (HR-14).` }] };
+  }
+  const why = !listed.ok ? "the sessions could not be read" : open.length ? `${open.length} open sessions match` : "no open session matches";
+  return { body, warnings: [{ code: "practice_session_unlinked",
+    message: `Saved without practice_session_id: ${why} account ${accountId} on ${date}. Send practice_session_id, or create a session (HR-14).` }] };
+}
+
 /** A saved trade, with the write-time warnings beside it. Warnings are always present, possibly empty. */
 function settleTrade<T>(result: PersistResult<T>, recordId: string | undefined, warnings: AgentWriteWarning[], status: number): AgentDispatch {
   if (!result.ok) return failure(result.error, "trades", recordId);
@@ -350,11 +378,13 @@ export async function dispatchAgentRoute(
       }
       // W10: the server stamps who created the trade (never the caller), so the app can tell "new from your agent"
       // apart from an edited note.
-      const createBody = { ...writeBody, created_by: tradeOrigin(who.tokenId) };
+      const linked = await linkPracticePass({ ...writeBody, created_by: tradeOrigin(who.tokenId) }, commands);
+      const createBody = linked.body;
       const checked = await checkTradeBody(createBody, null, commands, options);
       if (!checked.ok) return failure(checked.error, "trades", id);
       if (checked.value && !checked.value.ok) return invalidBody("trades", id, checked.value.message);
-      return { ...settleTrade(await commands.create("trades", createBody), id, checked.value?.warnings ?? [], 201), ...writeDecision("create") };
+      const warnings = [...(checked.value?.warnings ?? []), ...linked.warnings];
+      return { ...settleTrade(await commands.create("trades", createBody), id, warnings, 201), ...writeDecision("create") };
     }
 
     case "read": {

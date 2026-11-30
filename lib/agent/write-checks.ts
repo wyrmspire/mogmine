@@ -19,7 +19,9 @@ export interface AgentWriteWarning {
     | "exit_reason_mismatch"
     | "stated_risk_differs"
     | "price_out_of_range"
-    | "initial_stop_time_defaulted";
+    | "initial_stop_time_defaulted"
+    | "practice_session_linked"
+    | "practice_session_unlinked";
   message: string;
 }
 
