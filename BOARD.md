@@ -6,6 +6,8 @@
 
 ---
 
+> **Priority (owner, 2026-11-29): account scope comes first.** The app splits trades into "real" and "replay" with a different rule on each screen; with many real and practice accounts this must become one rule before more screens copy the old ones. Plan, inventory and owner decisions: [docs/30-account-scope.md](docs/30-account-scope.md). Do not add new `isReplayAccount` / `includeReplay` filtering; route new trade lists through `filterToAccountView` (`lib/account-view.ts`).
+
 ## 0. Handoff Context for Planner (2026-11-28)
 
 **2026-11-28 `main` convergence (`3b27d9a`).** `docs/codebase-audit-roadmap` (`1cb660d`, `d473e43`, and the verified 2026-11-28 candle-truth & recovery wave `3b27d9a`) is now fast-forward merged onto `main`. Stale Linux worktrees, `stash@{0}`, and superseded `fix/excursions-seed` have been cleaned up.
