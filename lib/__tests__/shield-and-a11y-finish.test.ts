@@ -54,10 +54,11 @@ test("R3-15 #19: DayReviewScreen tap targets and labels meet 44px and name each 
   const src = readSource("components/DayReviewScreen.tsx");
   // Unlinked trade row checkbox label is a 44x44 target.
   assert.match(src, /<label className="day-review-check" style=\{\{ minHeight: 44, minWidth: 44, display: "inline-flex", alignItems: "center" \}\}>/);
-  // PointGroup remove, cancel and save buttons.
-  assert.match(src, /aria-label=\{`Delete \$\{props\.title\} point`\}/);
-  assert.match(src, /aria-label=\{`Cancel \$\{props\.title\} point`\}/);
-  assert.match(src, /aria-label=\{`Save \$\{props\.title\} point`\}/);
+  // PointGroup remove, cancel and save buttons (moved to DayReviewScopeBar.tsx in W10-B6).
+  const points = readSource("components/DayReviewScopeBar.tsx");
+  assert.match(points, /aria-label=\{`Delete \$\{props\.title\} point`\}/);
+  assert.match(points, /aria-label=\{`Cancel \$\{props\.title\} point`\}/);
+  assert.match(points, /aria-label=\{`Save \$\{props\.title\} point`\}/);
   assert.match(src, /aria-label="Close share day"/);
   // Stays under the 448-line ceiling set for this file.
   assert.ok(src.split("\n").length <= 448, `DayReviewScreen.tsx must stay <= 448 lines (has ${src.split("\n").length})`);

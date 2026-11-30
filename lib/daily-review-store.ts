@@ -5,7 +5,7 @@
 
 import { useSyncExternalStore } from "react";
 import type { DailyReview, DailyReviewStatus, ReviewPoint } from "./daily-review.ts";
-import { sanitizeDailyReview, sanitizeDailyReviews, sanitizeDailyReviewsBackup } from "./daily-review-sanitize.ts";
+import { reviewScopeKey, sanitizeDailyReview, sanitizeDailyReviews, sanitizeDailyReviewsBackup } from "./daily-review-sanitize.ts";
 import { createCollectionSync } from "./persistence/store-sync.ts";
 import type { CollectionSync, CollectionSyncOptions } from "./persistence/store-sync.ts";
 
@@ -127,7 +127,7 @@ export async function retryDailyReviews(): Promise<boolean> {
 }
 
 /**
- * Create or update the review for this review's (session_date, account_id) scope. Rule 5: a second create for the same
+ * Create or update the review for this review's (session_date, account_id, practice_session_id) scope. Rule 5: a second create for the same
  * scope returns the existing review (its id and recorded_at are kept) with the incoming content applied.
  */
 export function upsertDailyReview(review: DailyReview): DailyReview | null {
@@ -136,7 +136,7 @@ export function upsertDailyReview(review: DailyReview): DailyReview | null {
   if (!incoming) return null;
   const nowIso = new Date().toISOString();
   const existing =
-    state.reviews.find((item) => item.session_date === incoming.session_date && (item.account_id ?? null) === incoming.account_id) ??
+    state.reviews.find((item) => reviewScopeKey(item) === reviewScopeKey(incoming)) ??
     state.reviews.find((item) => item.id === incoming.id);
 
   if (!existing) {
@@ -151,6 +151,7 @@ export function upsertDailyReview(review: DailyReview): DailyReview | null {
     id: existing.id,
     session_date: existing.session_date,
     account_id: existing.account_id,
+    ...(existing.practice_session_id ? { practice_session_id: existing.practice_session_id } : {}),
     recorded_at: existing.recorded_at,
     updated_at: nowIso,
   };
@@ -175,7 +176,10 @@ export function updateDailyReview(id: string, patch: DailyReviewPatch): DailyRev
     updated_at: new Date().toISOString(),
   });
   if (!next) return null;
-  const updated: DailyReview = { ...next, id: current.id, recorded_at: current.recorded_at, session_date: current.session_date, account_id: current.account_id, user_id: current.user_id };
+  const updated: DailyReview = {
+    ...next, id: current.id, recorded_at: current.recorded_at, session_date: current.session_date, account_id: current.account_id, user_id: current.user_id,
+    ...(current.practice_session_id ? { practice_session_id: current.practice_session_id } : {}),
+  };
   set({ reviews: state.reviews.map((item) => (item.id === id ? updated : item)) });
   persist();
   dailyReviewsSync.changed();
@@ -191,15 +195,15 @@ export function removeDailyReview(id: string) {
 
 /**
  * Restore from a backup. An older backup has no `daily_reviews` (null or undefined): nothing changes.
- * Otherwise records merge by (session_date, account_id) and the backup's copy wins; device-only reviews stay.
+ * Otherwise records merge by (session_date, account_id, pass) and the backup's copy wins; device-only reviews stay.
  */
 export function restoreDailyReviews(reviews: readonly DailyReview[] | null | undefined) {
   const incoming = sanitizeDailyReviewsBackup(reviews);
   if (!incoming) return;
   hydrateDailyReviews();
-  const incomingScopes = new Set(incoming.map((review) => `${review.session_date}|${review.account_id ?? "*"}`));
+  const incomingScopes = new Set(incoming.map(reviewScopeKey));
   const incomingIds = new Set(incoming.map((review) => review.id));
-  const kept = state.reviews.filter((review) => !incomingScopes.has(`${review.session_date}|${review.account_id ?? "*"}`) && !incomingIds.has(review.id));
+  const kept = state.reviews.filter((review) => !incomingScopes.has(reviewScopeKey(review)) && !incomingIds.has(review.id));
   set({ reviews: [...kept, ...incoming] });
   persist();
   dailyReviewsSync.changed();

@@ -3,7 +3,7 @@
 import { createSupabaseAdapter } from "@/lib/persistence/supabase-adapter";
 import { createMemoryCandleStore } from "@/lib/persistence/local-adapter";
 import { createJournalCommands } from "@/lib/commands/journal-commands";
-import { selectReviewQueue } from "@/lib/review-queue";
+import { buildScopedReviewQueue, parseAccountScopeParams, readAgentPracticeSession, rejectAgentScope, resolveAgentAccountScope } from "@/lib/agent/account-scope-params";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, recordAgentUse, sharedReadLimiter } from "@/lib/agent/server-auth";
 import { agentError, agentOk } from "@/lib/agent/http";
 
@@ -15,35 +15,6 @@ function respond(response: { status: number; body: unknown; headers?: Record<str
     status: response.status,
     headers: { ...(response.headers ?? {}), "Cache-Control": "no-store" },
   });
-}
-
-/** Deliberately excludes note, thesis, management notes, post-exit notes and checklist prose. */
-function queueItem(trade: {
-  id: string;
-  account_id: string | null;
-  symbol: string;
-  direction: string;
-  status: string;
-  entry_time: string;
-  exit_time: string | null;
-  review_status: string;
-  playbook_id: string | null;
-  flagged: boolean;
-  is_sample: boolean;
-}) {
-  return {
-    id: trade.id,
-    account_id: trade.account_id,
-    symbol: trade.symbol,
-    direction: trade.direction,
-    status: trade.status,
-    entry_time: trade.entry_time,
-    exit_time: trade.exit_time,
-    review_status: trade.review_status,
-    playbook_id: trade.playbook_id,
-    flagged: trade.flagged,
-    is_sample: trade.is_sample,
-  };
 }
 
 export async function GET(request: Request) {
@@ -61,30 +32,25 @@ export async function GET(request: Request) {
       return respond(auth);
     }
 
+    const audit = (status: number, outcome: string) => recordAgentUse(deps, auth.ctx, { method, path, status, outcome, recordType: "review_queue" });
+    const scopeError = async (message: string, status?: 400 | 500) => respond(await rejectAgentScope(audit, message, status));
+    const parsed = parseAccountScopeParams(new URL(request.url).searchParams);
+    if (!parsed.ok) return scopeError(parsed.message);
+
     const adapter = createSupabaseAdapter({ client: auth.ctx.db, candles: createMemoryCandleStore() });
     const commands = createJournalCommands(adapter.repositories, auth.ctx.userId);
-    const [trades, accounts] = await Promise.all([
-      commands.list("trades", { includeArchived: false, includeSamples: true }),
-      commands.list("accounts", { includeArchived: false, includeSamples: false }),
+    const [accounts, pass] = await Promise.all([
+      commands.list("accounts", { includeArchived: true, includeSamples: false }),
+      readAgentPracticeSession(commands, auth.ctx.userId, parsed.value.practiceSessionId),
     ]);
-    if (!trades.ok || !accounts.ok) {
-      await recordAgentUse(deps, auth.ctx, { method, path, status: 500, outcome: "unknown", recordType: "review_queue" });
-      return respond(agentError("unknown", "Something went wrong. Try again."));
-    }
-
-    const url = new URL(request.url);
-    const includeReplay = url.searchParams.get("include_replay") === "true";
-    const queue = selectReviewQueue(trades.value, {
-      accounts: accounts.value,
-      includeReplay,
-      includeSamples: false,
-    });
-    const data = {
-      items: queue.map(queueItem),
-      count: queue.length,
-      include_replay: includeReplay,
-    };
-    await recordAgentUse(deps, auth.ctx, { method, path, status: 200, outcome: "ok", recordType: "review_queue" });
+    if (!accounts.ok) return scopeError("Something went wrong. Try again.", 500);
+    if (!pass.ok) return scopeError(pass.message, pass.status);
+    const scope = resolveAgentAccountScope(parsed.value, accounts.value, pass.value);
+    if (!scope.ok) return scopeError(scope.message);
+    const trades = await commands.list("trades", { includeArchived: false, includeSamples: false });
+    if (!trades.ok) return scopeError("Something went wrong. Try again.", 500);
+    const data = buildScopedReviewQueue(trades.value, accounts.value, scope.value, parsed.value.includeReplay);
+    await audit(200, "ok");
     return respond(agentOk(data));
   } catch {
     return respond(agentError("unknown", "Something went wrong. Try again."));

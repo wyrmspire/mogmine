@@ -161,6 +161,8 @@ h1, h2, h3, p { margin: 0; }
 }
 .topnav { display: none; }
 .topbar-spacer { flex: 1; }
+.workspace-bar { display: grid; gap: 8px; padding: 8px 16px 0; max-width: 1180px; margin: 0 auto; width: 100%; }
+.workspace-bar .banner { margin: 0; }
 .save-status { position: relative; display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 0.6875rem; white-space: nowrap; }
 .save-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--profit-emerald); }
 .save-status[data-state="saving"] i { background: var(--warn-amber); }

@@ -13,6 +13,8 @@ import type { DrillRecord } from "../drills.ts";
 import type { DiscretionCall, PromptDismissal } from "../calls.ts";
 import type { PromptLibraryV1 } from "../discretionary-prompts.ts";
 import type { DailyReview } from "../daily-review.ts";
+import type { PracticeSession } from "../practice-sessions.ts";
+import type { ResearchProject } from "../strategy-lab/projects.ts";
 import type { TagRegistry } from "../tag-registry.ts";
 
 /** Opaque owner id. Device: `DEFAULT_OWNER_USER_ID` ("demo-owner"). Supabase: `auth.users.id` (shared with Showmob). */
@@ -123,6 +125,10 @@ export interface CollectionRecordTypes {
   calls: DiscretionCall;
   prompt_dismissals: PromptDismissal;
   daily_reviews: DailyReview;
+  /** W10-B5: one historical Practice pass (dual clock: actual time vs market date + cursor). */
+  practice_sessions: PracticeSession;
+  /** W10-B7: a Strategy Lab research project (hypothetical results only; never journal trades). */
+  lab_projects: ResearchProject;
 }
 
 export interface SingletonRecordTypes {

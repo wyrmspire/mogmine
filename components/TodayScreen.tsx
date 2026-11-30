@@ -12,7 +12,8 @@ import { TodayDecisionCockpit } from "./TodayDecisionCockpit";
 import { PlanCard } from "./PlanCard";
 import { RunningStatsCard } from "./RunningStatsCard";
 import { TradeRow } from "./TradeRow";
-import { defaultAccountId, isReplayAccount } from "@/lib/accounts";
+import { isReplayAccount } from "@/lib/accounts";
+import { filterToAccountView, primaryViewAccount, resolveAccountView } from "@/lib/account-view";
 import type { TradingAccount } from "@/lib/accounts";
 import { useAccounts } from "@/lib/accounts-store";
 import { useDailyReviewsStore } from "@/lib/daily-review-store";
@@ -77,21 +78,24 @@ function TodayView() {
   const rolledOver = viewingToday && todayDate > closedDate;
 
   const trades = withSamples(journal.trades, prefs.showSamples);
-  const preOpen = viewingToday && isPreOpenWarmupWindow(journal.trades, now).show;
+  const preOpen = viewingToday && isPreOpenWarmupWindow(journal.trades, now, { accounts: accounts.accounts, prefs }).show;
   const groups = groupByDay(trades, { accounts: accounts.accounts, prefs });
 
-  const activeAccounts = accounts.accounts.filter((account) => !account.archived);
   const replayAccountIds = new Set(accounts.accounts.filter((account) => isReplayAccount(account)).map((account) => account.id));
   const isReplayTrade = (trade: TradeRecord) => Boolean(trade.account_id && replayAccountIds.has(trade.account_id));
 
   const realTrades = journal.trades.filter((trade) => !trade.is_sample);
-  const liveTrades = realTrades.filter((trade) => !isReplayTrade(trade));
+  // The header's account view decides what Today shows: one account, several, all real (default) or all.
+  const view = prefs.accountView ?? "real";
+  const viewKind = resolveAccountView(view, accounts.accounts).kind;
+  const liveTrades = filterToAccountView(realTrades, accounts.accounts, view);
   const liveGroups = groupByDay(liveTrades, { accounts: accounts.accounts, prefs });
   const focus = liveGroups.find((group) => group.date === viewedDate);
   const previous = liveGroups.find((group) => group.date < viewedDate);
 
   const rawFocus = groups.find((group) => group.date === viewedDate);
-  const replayFocusTrades = rawFocus ? rawFocus.trades.filter((trade) => !trade.is_sample && isReplayTrade(trade)) : [];
+  // Practice trades get their own section only in the default view; a view that includes them shows them inline.
+  const replayFocusTrades = rawFocus && viewKind === "real" ? rawFocus.trades.filter((trade) => !trade.is_sample && isReplayTrade(trade)) : [];
   const sampleFocusTrades = rawFocus ? rawFocus.trades.filter((trade) => trade.is_sample) : [];
 
   const summaryGroup: DayGroup = focus ?? {
@@ -101,9 +105,7 @@ function TodayView() {
     sampleOnly: false,
   };
 
-  const liveAccounts = activeAccounts.filter((account) => !isReplayAccount(account));
-  const preferredAccountId = defaultAccountId(liveAccounts.length ? liveAccounts : activeAccounts, journal.trades);
-  const activeAccount = activeAccounts.find((account) => account.id === preferredAccountId) ?? null;
+  const activeAccount = primaryViewAccount(view, accounts.accounts, journal.trades);
   const defaultRCents = Number.isFinite(prefs.riskBudgetUsd) && prefs.riskBudgetUsd >= 10
     ? Math.round(prefs.riskBudgetUsd * 100)
     : DEFAULT_R_SIZE_CENTS;
@@ -113,7 +115,7 @@ function TodayView() {
     : `1R ${formatUsdAmount(activeRCents / 100).replace(/\.00$/, "")}`;
 
   const onlySamples = journal.trades.every((trade) => trade.is_sample);
-  const reviewQueue = selectReviewQueue(journal.trades, { accounts: accounts.accounts });
+  const reviewQueue = selectReviewQueue(filterToAccountView(journal.trades, accounts.accounts, view), { accounts: accounts.accounts, includeReplay: true });
   const needsTags = reviewQueue.filter((trade) => trade.review_status === "new").length;
   const unreviewed = reviewQueue.length;
   const sessionTradesCount = focus?.stats.count ?? 0;
@@ -314,7 +316,7 @@ function TodayView() {
                     <span className="num">{focus.trades.length} {tradeWord(focus.trades.length)}</span>
                   </div>
                   <div className="trade-list">
-                    {focus.trades.map((trade) => <TradeRow key={trade.id} trade={trade} zone={prefs.timeZone} shield={prefs.shield} onOpen={open(focus)} />)}
+                    {focus.trades.map((trade) => <TradeRow key={trade.id} trade={trade} zone={prefs.timeZone} shield={prefs.shield} isReplay={isReplayTrade(trade)} onOpen={open(focus)} />)}
                   </div>
                 </section>
               ) : (
@@ -371,7 +373,7 @@ function TodayView() {
                 <section aria-label={`Last trading day, ${formatSessionDate(previous.date)}`}>
                   <div className="section-title"><h2>Last trading day</h2><Link href="/feed" style={{ minHeight: 44, minWidth: 44, display: "inline-flex", alignItems: "center" }}>All days →</Link></div>
                   <div className="card" style={{ overflow: "hidden", marginBottom: 2 }}><DayHeader group={previous} shield={prefs.shield} sticky={false} /></div>
-                  <div className="trade-list">{previous.trades.map((trade) => <TradeRow key={trade.id} trade={trade} zone={prefs.timeZone} shield={prefs.shield} onOpen={open(previous)} />)}</div>
+                  <div className="trade-list">{previous.trades.map((trade) => <TradeRow key={trade.id} trade={trade} zone={prefs.timeZone} shield={prefs.shield} isReplay={isReplayTrade(trade)} onOpen={open(previous)} />)}</div>
                 </section>
               )}
             </div>

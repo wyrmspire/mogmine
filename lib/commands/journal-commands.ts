@@ -10,7 +10,7 @@ import type {
 import { RECORD_CONTRACTS, contractFor } from "../persistence/registry.ts";
 import { DEFAULT_OWNER_USER_ID } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
-import type { TradingAccount } from "../accounts.ts";
+import { accountEnvironment, type TradingAccount } from "../accounts.ts";
 import { resolveRSize } from "../r-size.ts";
 import { sanitizeMoodRecords, sanitizeRegistry } from "../mood.ts";
 import { sanitizeCandidates } from "../mood-store-sanitize.ts";
@@ -20,6 +20,9 @@ import { sanitizeDismissal } from "../calls-sanitize.ts";
 import { sanitizePrefs } from "../prefs-sanitize.ts";
 import { sessionDate } from "../session.ts";
 import type { DailyReview } from "../daily-review.ts";
+import { reviewScopeKey } from "../daily-review-sanitize.ts";
+import { sanitizePracticeSession } from "../practice-sessions.ts";
+import { sanitizeResearchProject } from "../strategy-lab/projects.ts";
 import { PROMPT_LIBRARY_SCHEMA } from "../discretionary-prompts.ts";
 import type { PromptLibraryV1 } from "../discretionary-prompts.ts";
 import { sanitizeTagRegistry } from "../tag-registry.ts";
@@ -45,6 +48,8 @@ const COLLECTION_PARSERS: { [K in CollectionKey]: Parser<CollectionRecordTypes[K
   calls: callParser,
   prompt_dismissals: one(sanitizeDismissal, "A dismissal needs a trade, a prompt, a reason and a time."),
   daily_reviews: dailyReviewParser,
+  lab_projects: one(sanitizeResearchProject, "A research project needs an id, a name, an R size and a status."),
+  practice_sessions: one(sanitizePracticeSession, "A Practice session needs an id, a Practice account, a market date and a cursor time in that session."),
 };
 
 /** Singletons: one document per owner. Prompt library has no sanitizer yet, so only its shape is checked. */
@@ -134,12 +139,11 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
     return good({ ...record, user_id: owner } as T);
   }
 
-  /** Q-3 / docs/06 rule 5: one daily review per (session_date, account_id). Another review on that scope is a conflict. */
+  /** Q-3 / docs/06 rule 5: one daily review per (session_date, account_id, practice pass). Another on that scope is a conflict. */
   async function reviewScopeClash(review: DailyReview): Promise<PersistResult<never> | null> {
     const rows = await repoFor("daily_reviews").list(owner);
     if (!rows.ok) return rows;
-    const scope = (row: DailyReview) => `${row.session_date}|${row.account_id ?? "*"}`;
-    const clash = rows.value.find((row) => row.id !== review.id && scope(row) === scope(review));
+    const clash = rows.value.find((row) => row.id !== review.id && reviewScopeKey(row) === reviewScopeKey(review));
     return clash ? fail("conflict", `A daily review for ${review.session_date} already exists (${clash.id}).`, "daily_reviews", clash.id) : null;
   }
 
@@ -220,10 +224,14 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
       const candidate = withoutDerived(key, { ...base, ...patch, id });
       const parsed = parseAt(key, candidate);
       if (!parsed.ok) return fail("invalid", parsed.message, key, id);
+      // W10: an account's environment is fixed once created, so its history never moves between Trading and Practice.
+      if (key === "accounts" && accountEnvironment(current.value.record as TradingAccount) !== accountEnvironment(parsed.value as TradingAccount)) {
+        return fail("invalid", "An account can't move between Trading and Practice. Create a new account instead.", key, id);
+      }
       if (key === "daily_reviews") {
         const before = current.value.record as DailyReview;
         const after = parsed.value as DailyReview;
-        const scopeChanged = before.session_date !== after.session_date || (before.account_id ?? null) !== (after.account_id ?? null);
+        const scopeChanged = reviewScopeKey(before) !== reviewScopeKey(after);
         const clash = scopeChanged ? await reviewScopeClash(after) : null;
         if (clash) return clash;
       }

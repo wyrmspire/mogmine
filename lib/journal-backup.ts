@@ -2,6 +2,8 @@
 // Moved out of lib/store.ts (#190) to keep the store under the file-length target. The code is unchanged except:
 // `buildBackup` takes its trades as an argument (the old default read the store, which would be an import cycle).
 import { DEMO_TRADE_IDS } from "./fixtures.ts";
+import { sanitizePracticeSessions, type PracticeSession } from "./practice-sessions.ts";
+import { sanitizeResearchProject, type ResearchProject } from "./strategy-lab/projects.ts";
 import { sanitizeAccountsBackup } from "./accounts-store.ts";
 import type { AccountsBackup } from "./accounts-store.ts";
 import { sanitizeChallengesBackup } from "./challenge-store.ts";
@@ -57,10 +59,14 @@ export interface JournalBackup {
   daily_reviews?: DailyReview[];
   /** Setup and execution tag definitions (PL-3). Absent in older backups, which leave the device's tags untouched. */
   tag_registry?: TagRegistry;
+  /** W10-B5 Practice passes. Absent in older backups, which leave the device's sessions untouched. */
+  practice_sessions?: PracticeSession[];
+  /** W10-B7 Strategy Lab research projects. Absent in older backups. */
+  lab_projects?: ResearchProject[];
 }
 
 export type ParseBackupResult =
-  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; realCount: number; sampleCount: number; exportedAt: string | null }
+  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; practice_sessions?: PracticeSession[]; lab_projects?: ResearchProject[]; realCount: number; sampleCount: number; exportedAt: string | null }
   | { ok: false; error: string };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -132,6 +138,9 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
     note: typeof rest.note === "string" ? rest.note : "",
     playbook_id: typeof rest.playbook_id === "string" ? rest.playbook_id : null,
     account_id: typeof rest.account_id === "string" && rest.account_id ? rest.account_id : null,
+    // W10: normalizeTrade validates both (a pass link needs an account; the origin is the server's create stamp).
+    practice_session_id: rest.practice_session_id,
+    created_by: rest.created_by,
     quick_tags: quickTags,
     checklist_state: sanitizeChecklist(rest.checklist_state),
     pre_trade_thesis: typeof rest.pre_trade_thesis === "string" ? rest.pre_trade_thesis : "",
@@ -147,7 +156,7 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
 }
 
 /** Build a local backup payload of the trade journal and device preferences (no candles, no secrets). */
-export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[]): JournalBackup {
+export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[], practiceSessions?: readonly PracticeSession[] | null, labProjects?: readonly ResearchProject[] | null): JournalBackup {
   const cleanTrades = trades.map((trade) => {
     const rest: TradeRecord & { candles?: Candle[] } = { ...trade };
     delete rest.candles;
@@ -170,6 +179,8 @@ export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBac
     ...(calls && (calls.calls.length || calls.dismissals.length) ? { calls } : {}),
     ...(dailyReviews && dailyReviews.length ? { daily_reviews: dailyReviews } : {}),
     ...(tagRegistry ? { tag_registry: tagRegistry } : {}),
+    ...(practiceSessions && practiceSessions.length ? { practice_sessions: [...practiceSessions] } : {}),
+    ...(labProjects && labProjects.length ? { lab_projects: [...labProjects] } : {}),
   };
 }
 
@@ -196,6 +207,8 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   let drills: DrillRecord[] | undefined;
   let calls: CallsBackup | undefined;
   let dailyReviews: DailyReview[] | undefined;
+  let practiceSessions: PracticeSession[] | undefined;
+  let labProjects: ResearchProject[] | undefined;
   let tagRegistry: TagRegistry | undefined;
   let exportedAt: string | null = null;
 
@@ -225,6 +238,10 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
     drills = sanitizeDrillsBackup(obj.drills) ?? undefined;
     calls = sanitizeCallsBackup(obj.calls) ?? undefined;
     dailyReviews = sanitizeDailyReviewsBackup(obj.daily_reviews) ?? undefined;
+    practiceSessions = Array.isArray(obj.practice_sessions) ? sanitizePracticeSessions(obj.practice_sessions) : undefined;
+    labProjects = Array.isArray(obj.lab_projects)
+      ? obj.lab_projects.flatMap((item): ResearchProject[] => { const project = sanitizeResearchProject(item); return project ? [project] : []; })
+      : undefined;
     if (obj.tag_registry && typeof obj.tag_registry === "object" && !Array.isArray(obj.tag_registry)) {
       tagRegistry = sanitizeTagRegistry(obj.tag_registry);
     }
@@ -236,7 +253,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   }
 
   // Seeds alone are not worth restoring; a custom or edited playbook list or tag set, challenges, plans, drill answers, calls or daily reviews are.
-  if (rawTrades.length === 0 && !quarantined?.length && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
+  if (rawTrades.length === 0 && !quarantined?.length && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !practiceSessions?.length && !labProjects?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
     return { ok: false, error: "This backup file has no trades to restore." };
   }
 
@@ -257,5 +274,5 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   const sampleCount = trades.filter((t) => t.is_sample).length;
   const realCount = trades.length - sampleCount;
 
-  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), realCount, sampleCount, exportedAt };
+  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), ...(practiceSessions ? { practice_sessions: practiceSessions } : {}), ...(labProjects ? { lab_projects: labProjects } : {}), realCount, sampleCount, exportedAt };
 }

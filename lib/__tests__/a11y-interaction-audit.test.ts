@@ -102,7 +102,8 @@ test("DS-09: every <button> declares an explicit type attribute across audited s
     const missingType = buttons.filter((tag) => !/\btype="(?:button|submit)"/.test(tag));
     assert.deepEqual(missingType, [], `${file} has <button> without explicit type`);
 
-    if (file !== "components/StrategyLabMark.tsx") {
+    // Real <form> submits (Enter submits): the Mark editor and the Lab project-name form.
+    if (file !== "components/StrategyLabMark.tsx" && file !== "components/StrategyLabProjectBar.tsx") {
       const nonButtonTypes = buttons.filter((tag) => !/\btype="button"/.test(tag));
       assert.deepEqual(nonButtonTypes, [], `${file} action buttons must use type="button"`);
     }

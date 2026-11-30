@@ -312,7 +312,8 @@ test("buildAgentSessionModel isolates replay trades unless account_id explicitly
     assert.equal(replayScoped.value.replay_count, 1);
     assert.equal(replayScoped.value.data_quality.excluded_replay_count, 0);
     assert.deepEqual(replayScoped.value.moods.map((m) => m.id), ["m-replay"]);
-    assert.deepEqual(replayScoped.value.calls.map((c) => c.id), ["c-replay", "c-skip"]);
+    // W10-B9: the Skip hangs off an unscoped (legacy Trading) plan, so a Practice account read leaves it out.
+    assert.deepEqual(replayScoped.value.calls.map((c) => c.id), ["c-replay"]);
     assert.equal(replayScoped.value.summary.counts.real, 0);
     assert.equal(replayScoped.value.summary.counts.replay, 1);
   }

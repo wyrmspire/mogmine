@@ -12,14 +12,18 @@ import type { InferResult } from "@/lib/infer-times";
 import { finderMessage } from "@/lib/infer-message";
 import type { EntryDraft } from "@/lib/entry-form";
 import { formatMoney, formatPointDistance, formatPoints, formatR, formatUsdAmount } from "@/lib/format";
-import { usePrefs } from "@/lib/prefs";
-import { AccountSelect } from "./AccountSelect";
-import { defaultAccountId, isReplayAccount } from "@/lib/accounts";
+import { getPrefs, usePrefs } from "@/lib/prefs";
+import { WriteAccountBanner } from "./WriteAccountBanner";
+import { PracticePassNote } from "./PracticePassNote";
+import { recordingPass, withLinkedTrade } from "@/lib/practice-recording";
+import { getPracticeSessionsState, updatePracticeSession, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
+import { resolveActiveWriteAccount } from "@/lib/workspace-state";
+import type { WorkspaceId } from "@/lib/workspace-state";
 import { resolveRSize } from "@/lib/r-size";
-import { useAccounts } from "@/lib/accounts-store";
+import { getAccountsState, useAccounts } from "@/lib/accounts-store";
 import { ONE_TAP_MOOD_SCORE, spokeChipLabel } from "@/lib/mood";
 import { recordUserMood, useMood } from "@/lib/mood-store";
-import { addTradeAndFlush, useJournal } from "@/lib/store";
+import { addTradeAndFlush } from "@/lib/store";
 import { zoneLabel } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import { FUTURES_SPECS, MOVED_STOP_TAG, initialRiskUsd, normalizeTrade, plannedRewardRisk, specFor, tickDecimals, tradePnl, tradePoints, validateTradeInput } from "@/lib/trades";
@@ -34,10 +38,6 @@ type Finder =
   | { state: "loading"; key: string }
   | { state: "done"; key: string; result: InferResult; message: string }
   | { state: "error"; key: string; message: string };
-
-// Kept while the app is open, so closing the sheet by accident never loses what was typed.
-const DRAFT_KEY = "add-trade";
-const NOTES_DRAFT_KEY = "add-trade-notes";
 
 interface NotesDraft {
   note: string;
@@ -73,32 +73,37 @@ function PriceRow({ id, label, optional, value, placeholder, step, error, onChan
 }
 
 export function AddTradeSheet() {
+  const workspace = usePrefs().activeWorkspace ?? "trading";
+  return <WorkspaceTradeSheet key={workspace} workspace={workspace} />;
+}
+
+function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
   const router = useRouter();
   const prefs = usePrefs();
+  const DRAFT_KEY = `add-trade-${workspace}`;
+  const NOTES_DRAFT_KEY = `add-trade-notes-${workspace}`;
   const zone = prefs.timeZone;
-  const [draft, setDraft] = useState<EntryDraft>(() => upgradeDraft(readDraft<unknown>(DRAFT_KEY), new Date(), zone));
+  // In Practice a fresh draft starts at the pass's market cursor, not today's clock.
+  const [draft, setDraft] = useState<EntryDraft>(() => upgradeDraft(readDraft<unknown>(DRAFT_KEY),
+    new Date(recordingPass(workspace, getPrefs(), getAccountsState().accounts, getPracticeSessionsState().sessions)?.cursor_time ?? Date.now()), zone));
   const [notesDraft, setNotesDraft] = useState<NotesDraft>(() => readDraft<NotesDraft>(NOTES_DRAFT_KEY) ?? { note: "", preTradeThesis: "" });
   const [submitted, setSubmitted] = useState(false);
   const [finder, setFinder] = useState<Finder>({ state: "idle" });
-  /** The day bars the finder loaded, keyed by the day window they cover (UX-09 price-range warning). */
   const [dayBars, setDayBars] = useState<{ from: number; candles: Candle[] } | null>(null);
   const [finderNonce, setFinderNonce] = useState(0);
   const online = useOnline();
-  // Captured at mount and refreshed in event handlers so render stays pure (`react-hooks/purity`).
   const [nowMs, setNowMs] = useState(() => Date.now());
   const dialogRef = useRef<HTMLElement>(null);
   const firstField = useRef<HTMLButtonElement>(null);
   const accounts = useAccounts();
-  const journal = useJournal();
   const moodState = useMood();
-  // Undefined until the trader picks: the account used last (docs/21).
-  const accountId = draft.accountId !== undefined ? draft.accountId : defaultAccountId(accounts.accounts, journal.trades);
-  const selectedAccount = accounts.accounts.find((account) => account.id === accountId) ?? null;
-  const replaySession = isReplayAccount(selectedAccount);
+  const targetId = workspace === "lab" ? null : prefs.writeAccountByWorkspace?.[workspace] ?? null;
+  const destination = resolveActiveWriteAccount(workspace, prefs.writeAccountByWorkspace, accounts.accounts);
+  const pass = recordingPass(workspace, prefs, accounts.accounts, usePracticeSessionsStore().sessions);
+  const retryMismatch = !!draft.pendingTradeId && draft.accountId !== destination?.id;
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    // Focus the side, not a price: no keyboard pops up over the sheet before the trader looks at it.
     firstField.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { closeAddTrade(); return; }
@@ -119,7 +124,6 @@ export function AddTradeSheet() {
   const change = (patch: Partial<EntryDraft>) => { setNowMs(new Date().getTime()); setDraft((current) => keepDraft(DRAFT_KEY, { ...current, ...patch })); };
   const changeNotes = (patch: Partial<NotesDraft>) => setNotesDraft((current) => keepDraft(NOTES_DRAFT_KEY, { ...current, ...patch }));
   const isOpenDraft = draft.status === "open";
-  // Still open: the entry defaults to now unless the trader already set a time (R-03b).
   const setStatus = (status: TradeStatus) => {
     if (status === "open" && !draft.entryEdited && !draft.dateEdited && finder.state !== "done") {
       const now = zonedParts(new Date(), zone);
@@ -130,30 +134,24 @@ export function AddTradeSheet() {
     const now = zonedParts(new Date(), zone);
     change(which === "entry" ? { date: now.date, entryClock: now.clock, entryEdited: true, dateEdited: true } : { exitClock: now.clock, exitEdited: true });
   };
-  // A stepper on an empty stop, target or exit starts from the entry price.
   const stepPrice = (key: PriceKey, ticks: number) => change({ [key]: stepPriceText(draft[key], ticks, draft.symbol, key === "entryPrice" ? "" : draft.entryPrice) });
 
   const spec = specFor(draft.symbol);
   const entryPrice = priceOrNull(draft.entryPrice);
   const stopPrice = priceOrNull(draft.stopPrice);
   const targetPrice = priceOrNull(draft.targetPrice);
-  // Not clamped or rounded: "0", "1.5" and "" are errors the trader sees (issue #50). Under Shield, Contracts stays editable & masked (UX-e, #15).
   const quantity = Number(draft.quantity);
   const times = entryTimes(draft, zone);
   const { entry, exit: draftExit } = times;
-  // Split targets and partial exits (issue #38). Filled exit legs replace the single Exit price and time.
   const partials = resolveDraftPartials({ draft, entryPrice, quantity, isOpenDraft, entryMs: entry.getTime(), zone });
   const exitPrice = isOpenDraft ? null : partials.legged ? partials.exitPrice : priceOrNull(draft.exitPrice);
   const exit = partials.legged ? (partials.exitTime ? new Date(partials.exitTime) : null) : draftExit;
-  // Optional "I moved my stop" rows (issue #36 G2): validated against the initial stop and the trade's times.
   const draftStopMoves = draft.stopMoves ?? [];
   const resolvedStopMoves = resolveDraftStopMoves({
     stopMoves: draftStopMoves, initialStopPrice: stopPrice, entryPrice, direction: draft.direction, symbol: draft.symbol,
     date: draft.date, entryMs: entry.getTime(), exitMs: isOpenDraft || !exit ? null : exit.getTime(), zone,
   });
 
-  // Price, side, size and tick rules live in the lib, including the stop-side and target-side rules.
-  // An off-tick price is rejected, never snapped.
   const executionErrors = validateTradeInput({
     symbol: draft.symbol, direction: draft.direction, quantity,
     entry_price: entryPrice ?? Number.NaN, exit_price: isOpenDraft ? null : exitPrice ?? Number.NaN,
@@ -171,7 +169,6 @@ export function AddTradeSheet() {
   if (!isOpenDraft && exitPrice != null && !(exitPrice > 0)) errors.exitPrice = "Enter the exit price";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) errors.date = "Pick the date";
   else if (Number.isNaN(entry.getTime())) errors.entryClock = "Pick the entry time";
-  // An open trade has no exit to check (R-03b).
   if (!isOpenDraft && exit) {
     if (Number.isNaN(exit.getTime())) errors.exitClock = "Pick the exit time";
     else if (!errors.entryClock && !errors.date && exit <= entry) errors.exitClock = "The exit must be after the entry";
@@ -182,7 +179,6 @@ export function AddTradeSheet() {
   if (!isOpenDraft) errors.exitClock = errors.exitClock ?? future.exit;
   const hasErrors = Object.values(errors).some(Boolean) || statedRiskError(draft.statedRiskR) != null || resolvedStopMoves.error != null || partials.error != null;
   const show = (key: ErrorKey) => (submitted ? errors[key] : undefined);
-  // A price error shows as soon as the price is typed (wrong-side stop, off-tick), not only on save.
   const showPrice = (key: PriceKey) => (submitted || draft[key].trim() !== "" ? errors[key] : undefined);
 
   const priced = entryPrice != null && entryPrice > 0 && !errors.entryPrice
@@ -192,8 +188,7 @@ export function AddTradeSheet() {
   const riskPoints = priced && priced.stop_loss_price != null ? formatPointDistance(priced.entry_price - priced.stop_loss_price, draft.symbol) : null;
   const plan = priced ? plannedRewardRisk(priced) : null;
   const pnl = partials.metrics ? partials.metrics.pnlUsd : priced ? tradePnl(priced) : null;
-  // Result in account R (resultR, 04 §3.1): P&L ÷ the selected account's R size. Computed here because the draft is not a full TradeRecord yet.
-  const rSize = resolveRSize({ account_id: accountId }, accounts.accounts, prefs);
+  const rSize = resolveRSize({ account_id: destination?.id ?? null }, accounts.accounts, prefs);
   const r = pnl == null ? null : (pnl * 100) / rSize.cents;
 
   // Find the times from the prices (OD-41 (5), docs/20 §2.2). Runs a moment after the prices settle,
@@ -224,7 +219,7 @@ export function AddTradeSheet() {
           setFinder({ state: "error", key: finderKey, message: navigator.onLine ? `No bars for ${dateLabel} yet. Yahoo may not have published them. Set the times yourself.` : "Offline, so the bars cannot be searched. Set the times yourself." });
         });
     }, FINDER_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
+    return () => { clearTimeout(timer); finderRun.current++; };
     // finderKey carries every input; the object itself is rebuilt each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [finderKey]);
@@ -244,12 +239,23 @@ export function AddTradeSheet() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    const currentPrefs = getPrefs();
+    const currentAccounts = getAccountsState();
+    const currentDestination = resolveActiveWriteAccount(workspace, currentPrefs.writeAccountByWorkspace, currentAccounts.accounts);
+    if ((currentPrefs.activeWorkspace ?? "trading") !== workspace || !currentAccounts.hydrated || !currentDestination || currentDestination.id !== destination?.id || retryMismatch) {
+      showToast("Trade unsaved. Check the write account and try again.");
+      return;
+    }
+    const currentPass = recordingPass(workspace, currentPrefs, currentAccounts.accounts, getPracticeSessionsState().sessions);
+    if (workspace === "practice" && !currentPass) {
+      showToast("Trade unsaved. Start or resume a Practice session first.");
+      return;
+    }
     const submitNow = new Date().getTime();
     setNowMs(submitNow);
     setSubmitted(true);
     const submitFuture = validateFutureTimes(entry.getTime(), isOpenDraft || !exit ? null : exit.getTime(), submitNow, zone);
     if (hasErrors || submitFuture.entry || (!isOpenDraft && submitFuture.exit) || entryPrice == null) return;
-    // Missing is null, never 0 or the entry price (R-03).
     const exitFields = isOpenDraft
       ? { status: "open" as const, exit_time: null, exit_price: null }
       : exitPrice == null || !exit ? null : { status: "closed" as const, exit_time: exit.toISOString(), exit_price: exitPrice };
@@ -267,17 +273,19 @@ export function AddTradeSheet() {
       key_level_price: null,
       note: notesDraft.note.trim(),
       pre_trade_thesis: notesDraft.preTradeThesis.trim(),
-      account_id: accountId,
+      account_id: currentDestination.id,
+      practice_session_id: currentPass?.id ?? null,
       // 04 §2: what the trader said (never computed), and the R size frozen on save (D-B).
       stated_risk_r: statedRiskRFrom(draft.statedRiskR),
-      r_size_cents: rSize.cents,
+      r_size_cents: resolveRSize({ account_id: currentDestination.id }, currentAccounts.accounts, currentPrefs).cents,
     });
     const saved = addTradeAndFlush(trade);
+    if (saved && currentPass) void updatePracticeSession({ workspace, writeTargets: currentPrefs.writeAccountByWorkspace, accounts: currentAccounts.accounts }, currentPass.id, { trade_ids: withLinkedTrade(currentPass, trade.id) });
     if (draft.entryMoodSpoke) {
       const nowIso = new Date().toISOString();
       recordUserMood(trade.id, { [draft.entryMoodSpoke]: ONE_TAP_MOOD_SCORE }, nowIso, entry.toISOString(), nowIso);
     }
-    const nextDraft = entryDraftAfterSave(draft, trade.id, saved);
+    const nextDraft = entryDraftAfterSave({ ...draft, accountId: currentDestination.id }, trade.id, saved);
     keepDraft(DRAFT_KEY, nextDraft);
     if (nextDraft) setDraft(nextDraft);
     if (saved) {
@@ -291,7 +299,6 @@ export function AddTradeSheet() {
     router.push(`/trades/${trade.id}`);
   };
 
-  // Warning only (Q-10): a typed price far outside the loaded day's bars never blocks the save.
   const barsForDay = dayBars && dayRange && dayBars.from === dayRange.from ? dayBars.candles : [];
   const priceWarning = checkPriceAgainstDayRange(entryPrice, draft.symbol, barsForDay) ?? checkPriceAgainstDayRange(exitPrice, draft.symbol, barsForDay);
   const zoneName = Number.isNaN(entry.getTime()) ? "" : zoneLabel(entry, zone);
@@ -308,6 +315,9 @@ export function AddTradeSheet() {
           <button className="icon-button" onClick={closeAddTrade} aria-label="Close">×</button>
         </div>
         <form onSubmit={submit} noValidate>
+          <WriteAccountBanner workspace={workspace} targetId={targetId} account={destination} accounts={accounts.accounts} hydrated={accounts.hydrated} />
+          {workspace === "practice" && destination && <PracticePassNote pass={pass} />}
+          {retryMismatch && <p className="error" role="status">Choose the original write account to retry this draft.</p>}
           <div className="form-grid">
             <div className="field wide"><span>Side</span>
               <div className="segmented" role="group" aria-label="Side">
@@ -321,8 +331,6 @@ export function AddTradeSheet() {
                 <button type="button" aria-pressed={isOpenDraft} onClick={() => setStatus("open")}>Still open</button>
               </div>
             </div>
-            <AccountSelect className="field wide" value={accountId} onChange={(id) => change({ accountId: id })} />
-            {replaySession && <p className="banner wide" role="status" style={{ margin: 0 }}>Pretend / Replay session — gets full charts &amp; notes, excluded from live stats.</p>}
           </div>
 
           <fieldset className="price-ladder" aria-label="Prices">
@@ -394,7 +402,6 @@ export function AddTradeSheet() {
               </select>
               {show("symbol") && <span className="error">{show("symbol")}</span>}
             </label>
-            {/* UX-e (#15): Under Shield, Contracts stays editable and bound to state while masked on screen. */}
             <label className="field">
               <span>Contracts {prefs.shield && <i className="shield-tag" style={{ opacity: 0.6, fontSize: "0.8em", marginLeft: 4 }}>masked</i>}</span>
               <input inputMode="numeric" type={prefs.shield ? "password" : "number"} min={1} step={1} value={draft.quantity} placeholder={prefs.shield ? "••" : "1"} aria-label={prefs.shield ? "Contracts (masked under Shield)" : "Contracts"} aria-invalid={!!show("quantity")} onChange={(event) => change({ quantity: event.target.value })} />
@@ -433,7 +440,7 @@ export function AddTradeSheet() {
             </label>
             <p className="notes-hint">Commentary only — prices, stop, risk and R are saved above.</p>
           </div>
-          <button className="btn-primary btn-block" type="submit" style={{ marginTop: 14 }}>{isOpenDraft ? "Save open trade and open chart" : "Save trade and open chart"}</button>
+          <button className="btn-primary btn-block" type="submit" disabled={!accounts.hydrated || !destination || retryMismatch} style={{ marginTop: 14 }}>{isOpenDraft ? "Save open trade and open chart" : "Save trade and open chart"}</button>
         </form>
       </section>
     </div>

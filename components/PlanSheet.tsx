@@ -18,6 +18,10 @@ import {
 import { activePlaybooks, usePlaybooks } from "@/lib/playbooks-store";
 import { NO_SETUP_ID } from "@/lib/playbooks";
 import { showToast } from "@/lib/toast";
+import { getPrefs } from "@/lib/prefs";
+import { getAccountsState } from "@/lib/accounts-store";
+import { newPlanScope } from "@/lib/practice-recording";
+import { getPracticeSessionsState, updatePracticeSession } from "@/lib/practice-sessions-store";
 import { PlanLevelsEditor } from "./PlanLevelsEditor";
 import { useInlineSaveText } from "./useSaveLabel";
 
@@ -151,9 +155,15 @@ export function PlanSheet({
       });
       showToast(`Updated ${name}`);
     } else {
+      // W10: a new plan records where it belongs, so day reviews of that account (or Practice pass) can link it.
+      const prefs = getPrefs();
+      const workspace = prefs.activeWorkspace ?? "trading";
+      const { accounts } = getAccountsState();
+      const { pass, ...scope } = newPlanScope(workspace, prefs, accounts, getPracticeSessionsState().sessions);
       const newPlan = newPlanningSession({
         id: generatePlanId(),
-        session_date: sessionDate,
+        ...scope,
+        session_date: pass?.market_date ?? sessionDate,
         symbol,
         name,
         preset: preset === "custom" ? null : preset,
@@ -165,6 +175,7 @@ export function PlanSheet({
         now: new Date().toISOString(),
       });
       addPlan(newPlan);
+      if (pass && !pass.plan_id) void updatePracticeSession({ workspace, writeTargets: prefs.writeAccountByWorkspace, accounts }, pass.id, { plan_id: newPlan.id });
       showToast(`Saved ${name}`);
     }
     onClose();

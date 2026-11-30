@@ -72,7 +72,7 @@ test("archive migration extends the candle source constraint and preserves highe
   const migration = (name: string) => readFileSync(new URL(`../../supabase/migrations/${name}`, import.meta.url), "utf8");
   const existing = migration("20261126081228_mogmine_market_source_precedence_and_rolls.sql");
   assert.match(existing, /before update on public\.mogmine_market_candles\s+for each row execute function public\.mogmine_preserve_databento_candle\(\)/);
-  const next = migration("20261128141045_add_tradingview_market_source.sql");
+  const next = migration("20261129041317_add_tradingview_market_source.sql");
   assert.match(next, /add constraint mogmine_market_candles_source_check\s+check \(source in \('databento', 'tradingview', 'yahoo_finance'\)\)/);
   for (const row of ["old", "new"]) {
     assert.ok(next.includes(`case ${row}.source when 'databento' then 3 when 'tradingview' then 2 else 1 end`));

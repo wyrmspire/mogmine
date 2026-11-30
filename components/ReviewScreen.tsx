@@ -12,6 +12,7 @@ import { describeMood } from "@/lib/mood";
 import { formatDuration, formatMoney, formatPoints, formatPrice, formatR } from "@/lib/format";
 import { formatReviewQueueSummary } from "@/lib/day-counts";
 import { setPrefs, usePrefs } from "@/lib/prefs";
+import { accountViewLabel, filterToAccountView, resolveAccountView } from "@/lib/account-view";
 import { formatSessionDate, sessionDate } from "@/lib/session";
 import { dayStatus, recentTradingDays } from "@/lib/day-review-screen";
 import { useDailyReviewsStore } from "@/lib/daily-review-store";
@@ -97,7 +98,8 @@ function buildDayOptions(list: readonly TradeRecord[]) {
 
 function buildQueueIds(list: readonly TradeRecord[], selectedDay: string | null, accounts: ReviewQueueOptions["accounts"], includeSamples = false) {
   const scoped = selectedDay ? list.filter((trade) => sessionDate(trade.entry_time) === selectedDay) : list;
-  return selectReviewQueue(scoped, { accounts, includeSamples, includeReplay: includeSamples }).map((trade) => trade.id);
+  // Already scoped to the account view (or the sample preview), so replay trades in it stay.
+  return selectReviewQueue(scoped, { accounts, includeSamples, includeReplay: true }).map((trade) => trade.id);
 }
 
 /** Days strip (06 §3): last 14 trading days, each linking to its day review. */
@@ -154,11 +156,12 @@ function ReviewHub() {
   const [fallbackToday] = useState(() => sessionDate(Date.now()));
   const todayDate = todayClock || fallbackToday;
 
-  const realTrades = useMemo(() => journal.trades.filter((trade) => !trade.is_sample), [journal.trades]);
-  const hasRealTrades = realTrades.length > 0;
+  const view = prefs.accountView ?? "real";
+  const realTrades = useMemo(() => filterToAccountView(journal.trades.filter((trade) => !trade.is_sample), accounts.accounts, view), [journal.trades, accounts.accounts, view]);
+  const hasRealTrades = journal.trades.some((trade) => !trade.is_sample);
   const realPending = useMemo(
-    () => selectReviewQueue(journal.trades, { accounts: accounts.accounts }),
-    [journal.trades, accounts.accounts],
+    () => selectReviewQueue(filterToAccountView(journal.trades, accounts.accounts, view), { accounts: accounts.accounts, includeReplay: true }),
+    [journal.trades, accounts.accounts, view],
   );
   const demoPending = useMemo(
     () => selectReviewQueue(journal.trades, { accounts: accounts.accounts, includeSamples: true, includeReplay: true })
@@ -329,7 +332,7 @@ function ReviewHub() {
             </div>
           )}
 
-          {!isPreviewingDemo && <ReviewQueueSummary count={realPending.length}>{queueSummary || "Real trades only; sample and replay trades stay isolated."}</ReviewQueueSummary>}
+          {!isPreviewingDemo && <ReviewQueueSummary count={realPending.length}>{queueSummary || (resolveAccountView(view, accounts.accounts).kind === "real" ? "Real trades only; sample and replay trades stay isolated." : `Showing ${accountViewLabel(view, accounts.accounts)}.`)}</ReviewQueueSummary>}
 
           {!trade ? (
             !hasRealTrades && !isPreviewingDemo ? (

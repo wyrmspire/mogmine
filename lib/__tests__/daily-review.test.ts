@@ -30,6 +30,9 @@ import type { TradeRecord } from "../trades.ts";
 import type { PlanningSession } from "../plans.ts";
 
 const NOW = "2026-11-23T22:00:00.000Z";
+// W10-B6: proposals only count trades whose account is in the catalog (an unknown account is a broken link).
+const ACCOUNTS = [{ id: "sim-acct-eval-50k", mode: "eval" }, { id: "other-acct", mode: "eval" }] as const;
+const SCOPE = { accounts: ACCOUNTS };
 
 const trade = (id: string, entry_time: string, over: Partial<TradeRecord> = {}): TradeRecord => {
   const entryMs = Date.parse(entry_time);
@@ -68,30 +71,30 @@ describe("Rule 1: trade proposal by session date and account", () => {
   ];
 
   it("matches sessionDate(entry_time), so an 18:30 ET Globex trade belongs to the next session", () => {
-    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", null), ["t-other-account", "t-afternoon"]);
-    assert.deepEqual(proposeTradeIds(trades, "2026-11-24", null), ["t-globex"]);
+    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", null, SCOPE), ["t-other-account", "t-afternoon"]);
+    assert.deepEqual(proposeTradeIds(trades, "2026-11-24", null, SCOPE), ["t-globex"]);
   });
 
   it("filters by account_id when the scope has one, and keeps all accounts when it is null", () => {
-    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", "sim-acct-eval-50k"), ["t-afternoon"]);
-    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", "other-acct"), ["t-other-account"]);
-    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", null), ["t-other-account", "t-afternoon"]);
+    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", "sim-acct-eval-50k", SCOPE), ["t-afternoon"]);
+    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", "other-acct", SCOPE), ["t-other-account"]);
+    assert.deepEqual(proposeTradeIds(trades, "2026-11-23", null, SCOPE), ["t-other-account", "t-afternoon"]);
   });
 
   it("leaves sample trades out unless samples are shown", () => {
-    assert.ok(!proposeTradeIds(trades, "2026-11-23", null).includes("t-sample"));
-    assert.ok(proposeTradeIds(trades, "2026-11-23", null, { includeSamples: true }).includes("t-sample"));
+    assert.ok(!proposeTradeIds(trades, "2026-11-23", null, SCOPE).includes("t-sample"));
+    assert.ok(proposeTradeIds(trades, "2026-11-23", null, { ...SCOPE, includeSamples: true }).includes("t-sample"));
   });
 
   it("orders proposals chronologically", () => {
     const shuffled = [trade("late", "2026-11-23T20:30:00.000Z"), trade("early", "2026-11-23T19:30:00.000Z")];
-    assert.deepEqual(proposeTradeIds(shuffled, "2026-11-23", null), ["early", "late"]);
+    assert.deepEqual(proposeTradeIds(shuffled, "2026-11-23", null, SCOPE), ["early", "late"]);
   });
 
   it("surfaces a trade logged later for the same day as unlinked", () => {
     const review = makeDailyReview({ session_date: "2026-11-23", account_id: null, trade_ids: ["t-afternoon"], recorded_at: NOW });
     const logged = [...trades, trade("t-new", "2026-11-23T21:00:00.000Z")];
-    assert.deepEqual(unlinkedDayTradeIds(review, logged), ["t-other-account", "t-new"]);
+    assert.deepEqual(unlinkedDayTradeIds(review, logged, SCOPE), ["t-other-account", "t-new"]);
   });
 
   it("proposes plan ids for the same session date, skipping archived plans", () => {
@@ -195,7 +198,7 @@ describe("Rule 5: one review per (session_date, account_id)", () => {
     assert.equal(getDailyReviews().length, 2);
     assert.equal(dailyReviewId("2026-11-23", null), "review-2026-11-23");
     assert.equal(dailyReviewId("2026-11-23", "sim-acct-eval-50k"), "review-2026-11-23-sim-acct-eval-50k");
-    assert.equal(dailyReviewScopeKey("2026-11-23", null), "2026-11-23|*");
+    assert.equal(dailyReviewScopeKey("2026-11-23", null), JSON.stringify(["2026-11-23", null, null]));
   });
 
   it("returns the existing review instead of creating a second null-scope one", () => {

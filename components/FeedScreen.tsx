@@ -6,29 +6,22 @@ import { DayHeader } from "./DayHeader";
 import { MoodStatsCard } from "./MoodCard";
 import { NamedScreenState } from "./NamedScreenState";
 import { TradeRow } from "./TradeRow";
-import { usePrefs } from "@/lib/prefs";
+import { setPrefs, usePrefs } from "@/lib/prefs";
+import { accountViewLabel, filterToAccountView, resolveAccountView } from "@/lib/account-view";
 import { useAccounts } from "@/lib/accounts-store";
-import { applyFilters, describeFilterParts, describeFilters, filterByAccountScope, filtersToQuery, groupByDay, hasActiveFilters, isReplayTrade, parseFilters } from "@/lib/selectors";
-import type { AccountScopeFilter, FeedFilters, FilterLookup, StatusFilter } from "@/lib/selectors";
+import { applyFilters, describeFilterParts, describeFilters, filtersToQuery, groupByDay, hasActiveFilters, isReplayTrade, parseFilters } from "@/lib/selectors";
+import type { FeedFilters, FilterLookup, StatusFilter } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
 import { openAddTrade, rememberList, useOnline } from "@/lib/ui";
-
-const SCOPE_TABS: Array<{ value: AccountScopeFilter; label: string }> = [
-  { value: "real", label: "Real" },
-  { value: "replay", label: "Replay" },
-  { value: "all", label: "All" },
-];
 
 const STATUS_PILLS: Array<{ value: StatusFilter; label: string; icon?: string }> = [
   { value: "unreviewed", label: "Needs review" },
   { value: "flagged", label: "Flagged", icon: "⚑" },
 ];
 
-function buildFeedUrl(pathname: string, nextFilters: Partial<FeedFilters>, nextScope: AccountScopeFilter) {
+function buildFeedUrl(pathname: string, nextFilters: Partial<FeedFilters>) {
   const query = filtersToQuery(nextFilters);
   const params = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query);
-  if (nextScope === "real") params.delete("scope");
-  else params.set("scope", nextScope);
   const qs = params.toString();
   return qs ? `${pathname}?${qs}` : pathname;
 }
@@ -42,13 +35,13 @@ export function FeedScreen() {
   const online = useOnline();
   const searchParams = useSearchParams();
   const filters = parseFilters(searchParams);
-  const rawScope = searchParams.get("scope");
-  const scope: AccountScopeFilter = rawScope === "replay" || rawScope === "all" ? rawScope : "real";
+  // Which accounts: the header's account view (one, several, all real or all), not a Feed-only tab.
+  const view = prefs.accountView ?? "real";
+  const viewKind = resolveAccountView(view, accounts.accounts).kind;
 
   // Filters live in the URL, so back, reload and a deep link all restore the same list (UX-10).
-  const setFilters = (patch: Partial<FeedFilters>) => router.replace(buildFeedUrl(pathname, { ...filters, ...patch }, scope), { scroll: false });
-  const setScope = (nextScope: AccountScopeFilter) => router.replace(buildFeedUrl(pathname, filters, nextScope), { scroll: false });
-  const clearFilters = () => router.replace(buildFeedUrl(pathname, { status: "all" }, scope), { scroll: false });
+  const setFilters = (patch: Partial<FeedFilters>) => router.replace(buildFeedUrl(pathname, { ...filters, ...patch }), { scroll: false });
+  const clearFilters = () => router.replace(buildFeedUrl(pathname, { status: "all" }), { scroll: false });
   const tradeListRef = useRef<HTMLDivElement>(null);
   const handleTradeListKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -87,20 +80,18 @@ export function FeedScreen() {
   }
 
   const nonSamples = journal.trades.filter((trade) => !trade.is_sample);
-  const realNonReplay = filterByAccountScope(nonSamples, accounts.accounts, "real");
-  const hasRealTrades = realNonReplay.length > 0;
-  const all = scope === "replay"
-    ? filterByAccountScope(nonSamples, accounts.accounts, "replay")
-    : scope === "real"
-      ? (hasRealTrades ? realNonReplay : prefs.showSamples ? filterByAccountScope(journal.trades, accounts.accounts, "real") : [])
-      : (nonSamples.length > 0 ? filterByAccountScope(nonSamples, accounts.accounts, "all") : prefs.showSamples ? filterByAccountScope(journal.trades, accounts.accounts, "all") : []);
+  const inView = filterToAccountView(nonSamples, accounts.accounts, view);
+  // Samples have no account, so only the "all real" and "all" views fall back to them, and only with no trades yet.
+  const all = inView.length > 0 || viewKind === "some"
+    ? inView
+    : prefs.showSamples ? filterToAccountView(journal.trades, accounts.accounts, view) : [];
   const shown = applyFilters(all, filters);
   const groups = groupByDay(shown, { accounts: accounts.accounts, prefs });
   const filtered = hasActiveFilters(filters);
   const lookup: FilterLookup = { accountName: (id) => accounts.accounts.find((account) => account.id === id)?.name ?? null };
   const chips = describeFilterParts(filters, lookup).filter((part) => part.key !== "status");
   const count = (patch: Partial<FeedFilters>) => applyFilters(all, { ...filters, ...patch }).length;
-  const open = () => rememberList({ ids: shown.map((trade) => trade.id), label: describeFilters(filters, lookup), href: buildFeedUrl("/feed", filters, scope) });
+  const open = () => rememberList({ ids: shown.map((trade) => trade.id), label: describeFilters(filters, lookup), href: buildFeedUrl("/feed", filters) });
 
   return (
     <div className="page" data-screen-state={groups.length === 0 ? (filtered ? "filtered_empty" : "empty") : "ready"}>
@@ -137,21 +128,6 @@ export function FeedScreen() {
         />
       )}
 
-      <div className="seg-tabs" role="tablist" aria-label="Account scope" style={{ marginBottom: 12 }}>
-        {SCOPE_TABS.map((tab) => (
-          <button
-            key={tab.value}
-            type="button"
-            role="tab"
-            className={`seg-tab${scope === tab.value ? " active" : ""}`}
-            style={{ minHeight: 44 }}
-            aria-selected={scope === tab.value}
-            onClick={() => setScope(tab.value)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
 
       <div className="filter-bar" role="group" aria-label="Filters">
         {STATUS_PILLS.map((pill) => (
@@ -198,16 +174,16 @@ export function FeedScreen() {
             actionVariant="secondary"
             onAction={clearFilters}
           />
-        ) : scope === "replay" ? (
+        ) : viewKind === "some" ? (
           <NamedScreenState
             kind="empty"
-            title="No replay sessions yet"
-            body="Log pretend/bar-replay sessions to a Replay account (via + or your agent) so they stay out of your live stats."
+            title={`No trades in ${accountViewLabel(view, accounts.accounts)} yet`}
+            body="Trades you or your agent log to these accounts show here."
             actionKind="add_trade"
             actionLabel="＋ Add a trade"
             actionVariant="primary"
             onAction={openAddTrade}
-            secondaryAction={hasRealTrades ? { label: "View Real trades", onClick: () => setScope("real"), variant: "secondary" } : undefined}
+            secondaryAction={{ label: "Show all real accounts", onClick: () => setPrefs({ accountView: "real" }), variant: "secondary" }}
           />
         ) : (
           <NamedScreenState

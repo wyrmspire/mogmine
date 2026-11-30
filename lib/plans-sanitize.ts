@@ -109,10 +109,17 @@ export function sanitizePlanningSession(raw: unknown): PlanningSession | null {
 
   const symbol = typeof obj.symbol === "string" && specFor(obj.symbol.trim()) ? obj.symbol.trim().toUpperCase() : undefined;
 
+  // W10-B6: the plan's account and Practice pass. A pass without an account is not a valid scope, so it is dropped.
+  const accountId = typeof obj.account_id === "string" && obj.account_id.trim() ? obj.account_id.trim().slice(0, 200) : null;
+  const passId = accountId && typeof obj.practice_session_id === "string" && obj.practice_session_id.trim()
+    ? obj.practice_session_id.trim().slice(0, 200) : null;
+
   return {
     id,
     user_id: userId,
     session_date: sessionDateStr,
+    ...(accountId ? { account_id: accountId } : {}),
+    ...(passId ? { practice_session_id: passId } : {}),
     ...(symbol ? { symbol } : {}),
     name,
     preset,

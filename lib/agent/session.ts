@@ -1,11 +1,11 @@
 // Server only. Never import from a "use client" file.
 // RM-C4: canonical session read model ("ask MogMine about Tuesday"). Pure `buildAgentSessionModel` computes the
 // session snapshot from repository records without duplicating `buildSessionSummary` (RM-C2) or trade derivation.
-import { isReplayAccount, pnlCents, type TradingAccount } from "../accounts.ts";
+import { pnlCents, type TradingAccount } from "../accounts.ts";
+import { filterToAccountView, splitTradesByEnvironment } from "../account-view.ts";
 import type { DiscretionCall } from "../calls.ts";
 import { createJournalCommands, type AgentListFilters, type JournalCommands } from "../commands/journal-commands.ts";
 import type { DailyReview } from "../daily-review.ts";
-import { coveringDailyReview } from "../day-review-screen.ts";
 import { readArchiveStatus, type ArchiveStatus } from "../market-data/archive.ts";
 import type { MoodRecord } from "../mood.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
@@ -14,14 +14,15 @@ import type { PlanningSession } from "../plans.ts";
 import { PLAYBOOK_SEEDS, playbookName, type Playbook } from "../playbooks.ts";
 import type { Prefs } from "../prefs-sanitize.ts";
 import { resolveRSize, resultR, riskCents, riskR, type RSizeSource } from "../r-size.ts";
-import { isReplayTrade } from "../selectors.ts";
 import { previousRegularSessionDate, sessionDate } from "../session.ts";
 import { buildSessionSummary, type SessionSummary } from "../session-summary.ts";
 import { deriveTrade, fromLegacy, type DerivedFact, type EventBasis, type StructuralError, type TradeOutcome } from "../trade-document.ts";
 import { holdSeconds, isOpen, processRead, type TradeRecord } from "../trades.ts";
-import { agentError, agentFail, agentOk, isSessionDate, statusFor, type AgentResponse, type RateLimiter } from "./http.ts";
+import { agentError, agentOk, statusFor, type AgentErrorCode, type AgentResponse, type RateLimiter } from "./http.ts";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, recordAgentUse, sharedReadLimiter, type AgentServerDeps } from "./server-auth.ts";
 import { UNTRUSTED_TEXT_FIELDS, withUntrustedTextMeta } from "./untrusted-text.ts";
+import { filterAgentSessionRecords, filterAgentTrades, parseAccountScopeParams, readAgentPracticeSession, rejectAgentScope, resolveAgentAccountScope, resolveAgentSessionDate,
+  type AppliedAccountScope, type ResolvedAgentAccountScope } from "./account-scope-params.ts";
 
 export interface SessionArchiveCoverage {
   session_date: string;
@@ -31,6 +32,7 @@ export interface SessionArchiveCoverage {
 export interface AgentSessionInput {
   date?: string | null;
   accountId?: string | null;
+  scope?: ResolvedAgentAccountScope;
   accounts: readonly TradingAccount[];
   trades: readonly TradeRecord[];
   plans: readonly PlanningSession[];
@@ -94,6 +96,8 @@ export interface AgentSessionPayload {
   account_id: string | null;
   account: (TradingAccount & { _untrusted_user_text_fields?: readonly string[] }) | null;
   summary: SessionSummary;
+  scope: AppliedAccountScope;
+  summaries: { trading: SessionSummary; practice: SessionSummary } | null;
   plans: Array<PlanningSession & { _untrusted_user_text_fields?: readonly string[] }>;
   trades: SessionTradeOut[];
   replay_count: number;
@@ -135,14 +139,6 @@ function collectUntrustedPaths(input: {
   pushAll("calls[]", input.calls, ["reasons", "note", "prompt_question", ...UNTRUSTED_TEXT_FIELDS.calls]);
   if (input.dailyReview) pushAll("daily_review", [input.dailyReview], UNTRUSTED_TEXT_FIELDS.daily_reviews);
   return paths;
-}
-
-function resolveRequestedDate(rawDate: string | null | undefined, nowMs: number): { ok: true; date: string } | { ok: false; message: string } {
-  if (rawDate === undefined || rawDate === null) return { ok: true, date: sessionDate(nowMs) };
-  const msg = "date must be a real date as YYYY-MM-DD, such as 2026-11-24.";
-  if (typeof rawDate !== "string") return { ok: false, message: msg };
-  const trimmed = rawDate.trim();
-  return isSessionDate(trimmed) ? { ok: true, date: trimmed } : { ok: false, message: msg };
 }
 
 function buildTradeDerived(
@@ -214,64 +210,48 @@ function resolveMissingArchiveSessions(
 /** Pure canonical session read model over repository inputs. Delegates summary math to `buildSessionSummary`. */
 export function buildAgentSessionModel(input: AgentSessionInput): AgentSessionResult {
   const nowMs = input.nowMs ?? Date.now();
-  const dateCheck = resolveRequestedDate(input.date, nowMs);
-  if (!dateCheck.ok) {
-    return { ok: false, status: 400, error: { code: "invalid", message: dateCheck.message } };
-  }
-  const sessionDateStr = dateCheck.date;
-  const accountId = typeof input.accountId === "string" && input.accountId.trim() !== "" ? input.accountId.trim() : null;
+  const invalid = (message: string): AgentSessionResult => ({ ok: false, status: 400, error: { code: "invalid", message } });
+  const accountId = input.accountId?.trim() || null;
+  const resolved = input.scope ? { ok: true as const, value: input.scope } : resolveAgentAccountScope({
+    workspace: null, accountId, accountIds: null, practiceSessionId: null, includeReplay: false,
+  }, input.accounts);
+  if (!resolved.ok) return invalid(resolved.message);
+  const scope = resolved.value;
+  const pass = scope.practiceSession;
+  const dateCheck = resolveAgentSessionDate(input.date, nowMs, pass?.market_date);
+  if (!dateCheck.ok) return invalid(dateCheck.message);
+  const sessionDateStr = dateCheck.value;
   const selectedAccount = accountId ? input.accounts.find((account) => account.id === accountId) ?? null : null;
-  const explicitReplayAccount = selectedAccount != null && isReplayAccount(selectedAccount);
-
-  const sessionTradesAll = input.trades.filter((trade) => sessionDate(trade.entry_time) === sessionDateStr);
-  const scopedAll = accountId ? sessionTradesAll.filter((trade) => trade.account_id === accountId) : sessionTradesAll;
-  const excludedSamples = scopedAll.filter((trade) => trade.is_sample);
-  const scopedNonSample = scopedAll.filter((trade) => !trade.is_sample);
-
-  const replayTrades = scopedNonSample.filter((trade) => isReplayTrade(trade, input.accounts));
-  const realTrades = scopedNonSample.filter((trade) => !isReplayTrade(trade, input.accounts));
-  const includedTrades = (explicitReplayAccount ? scopedNonSample : realTrades).slice().sort(byTime((t) => t.entry_time));
-  const sessionPlans = input.plans.filter((plan) => plan.session_date === sessionDateStr && !plan.archived).slice().sort(byTime((p) => p.created_at));
-  const dailyReview = coveringDailyReview(input.dailyReviews, sessionDateStr, accountId) ?? null;
-
-  const process = includedTrades.reduce((acc, trade) => {
-    const state = processRead(trade);
-    return state == null ? acc : { followed: acc.followed + (state === "clean" ? 1 : 0), total: acc.total + 1 };
-  }, { followed: 0, total: 0 });
-
-  const missingArchiveSessions = resolveMissingArchiveSessions(sessionDateStr, sessionDate(nowMs), input.archiveStatus, input.sessionCoverage);
-  const unresolvedFillTimes = includedTrades.filter((trade) =>
-    !Number.isFinite(Date.parse(trade.entry_time)) || (trade.status === "closed" && (!trade.exit_time || !Number.isFinite(Date.parse(trade.exit_time)))),
-  ).length;
-  const unverifiedFillTimes = includedTrades.length === 0 ? 0 : null;
-
-  const summary = buildSessionSummary({
-    sessionDate: sessionDateStr,
-    plans: sessionPlans,
-    trades: scopedNonSample,
-    accounts: input.accounts,
-    review: dailyReview,
-    process: process.total > 0 ? process : null,
-    dataConfidence: { unresolvedFillTimes, missingArchiveSessions, unverifiedFillTimes },
+  const onDate = input.trades.filter((trade) => sessionDate(trade.entry_time) === sessionDateStr);
+  const scopedTrades = filterAgentTrades(onDate, input.accounts, scope);
+  const includedTrades = scopedTrades.filter((trade) => !trade.is_sample).sort(byTime((t) => t.entry_time));
+  const { practice: replayTrades } = splitTradesByEnvironment(includedTrades, input.accounts);
+  const legacyExcluded = scope.applied.source === "default"
+    ? filterToAccountView(onDate, input.accounts, "practice").filter((trade) => !trade.is_sample) : [];
+  const { plans, reviews, dailyReview, calls, environment } = filterAgentSessionRecords({
+    ...input, scope, date: sessionDateStr, trades: includedTrades,
   });
-
+  const sessionPlans = plans.sort(byTime((plan) => plan.created_at));
+  const missingArchiveSessions = resolveMissingArchiveSessions(sessionDateStr, sessionDate(nowMs), input.archiveStatus, input.sessionCoverage);
+  const summarize = (trades: readonly TradeRecord[], plans: readonly PlanningSession[], review: DailyReview | null,
+    excluded: readonly TradeRecord[] = []) => {
+    const process = trades.map(processRead).filter((state) => state != null);
+    return buildSessionSummary({ sessionDate: sessionDateStr, plans, trades: [...trades, ...excluded], accounts: input.accounts, review,
+      process: { followed: process.filter((state) => state === "clean").length, total: process.length },
+      dataConfidence: { missingArchiveSessions, unverifiedFillTimes: trades.length ? null : 0,
+        unresolvedFillTimes: trades.filter((trade) => trade.status === "closed" && (!trade.exit_time || !Number.isFinite(Date.parse(trade.exit_time)))).length },
+    });
+  };
+  const summarizeEnvironment = (workspace: "trading" | "practice") => summarize(
+    includedTrades.filter((trade) => environment(trade) === workspace),
+    sessionPlans.filter((plan) => plan.account_id != null && environment(plan) === workspace),
+    reviews.find((review) => review.account_id != null && environment(review) === workspace) ?? null,
+  );
+  const summaries = scope.applied.workspace === null ? { trading: summarizeEnvironment("trading"), practice: summarizeEnvironment("practice") } : null;
+  const summary = summaries?.trading ?? summarize(includedTrades, sessionPlans, dailyReview, legacyExcluded);
   const includedTradeIds = new Set(includedTrades.map((trade) => trade.id));
-  const sessionPlanIds = new Set(sessionPlans.map((plan) => plan.id));
-  const plansById = new Map(input.plans.map((plan) => [plan.id, plan] as const));
-
-  const moods = input.moods.filter((mood) => includedTradeIds.has(mood.trade_id)).slice().sort(byTime((m) => m.created_at));
-  const calls = input.calls
-    .filter((call) => {
-      if (call.trade_id != null) return includedTradeIds.has(call.trade_id);
-      if (call.plan_session_id != null) {
-        if (sessionPlanIds.has(call.plan_session_id)) return true;
-        if (plansById.has(call.plan_session_id)) return false;
-      }
-      return sessionDate(call.made_at) === sessionDateStr;
-    })
-    .slice()
-    .sort(byTime((c) => c.made_at));
-
+  const moods = input.moods.filter((mood) => includedTradeIds.has(mood.trade_id)).sort(byTime((m) => m.created_at));
+  calls.sort(byTime((call) => call.made_at));
   const playbooks = input.playbooks && input.playbooks.length > 0 ? input.playbooks : PLAYBOOK_SEEDS;
   const derivedTrades = includedTrades.map((trade) =>
     withUntrustedTextMeta("trades", { ...trade, derived: buildTradeDerived(trade, input.accounts, input.prefs, playbooks) }) as SessionTradeOut,
@@ -286,9 +266,11 @@ export function buildAgentSessionModel(input: AgentSessionInput): AgentSessionRe
         ? (withUntrustedTextMeta("accounts", selectedAccount) as TradingAccount & { _untrusted_user_text_fields?: readonly string[] })
         : null,
       summary,
+      scope: scope.applied,
+      summaries,
       plans: sessionPlans.map((plan) => withUntrustedTextMeta("plans", plan)) as AgentSessionPayload["plans"],
       trades: derivedTrades,
-      replay_count: replayTrades.length,
+      replay_count: replayTrades.length + legacyExcluded.length,
       moods,
       calls: calls.map((call) => withUntrustedTextMeta("calls", call)) as AgentSessionPayload["calls"],
       daily_review: dailyReview ? (withUntrustedTextMeta("daily_reviews", dailyReview) as AgentSessionPayload["daily_review"]) : null,
@@ -297,12 +279,12 @@ export function buildAgentSessionModel(input: AgentSessionInput): AgentSessionRe
         unverified: summary.dataConfidence.unverified,
         missing_archive_sessions: missingArchiveSessions,
         unresolved_fill_times: summary.dataConfidence.unresolvedFillTimes,
-        unverified_fill_times: unverifiedFillTimes,
+        unverified_fill_times: includedTrades.length ? null : 0,
         archive_status: input.archiveStatus ?? null,
         trades_missing_initial_stop: includedTrades.filter((trade) => trade.initial_stop_price == null).length,
         unreviewed_trades: includedTrades.filter((trade) => trade.review_status !== "reviewed").length,
-        excluded_sample_count: excludedSamples.length,
-        excluded_replay_count: explicitReplayAccount ? 0 : replayTrades.length,
+        excluded_sample_count: scopedTrades.length - includedTrades.length,
+        excluded_replay_count: legacyExcluded.length,
       },
       _untrusted_user_text_fields: collectUntrustedPaths({
         account: selectedAccount, plans: sessionPlans, trades: includedTrades, moods, calls, dailyReview,
@@ -358,27 +340,32 @@ export async function handleAgentSessionRoute(
     const audit = (status: number, outcome: string) =>
       recordAgentUse(deps, auth.ctx, { method: req.method, path, status, outcome, recordType: "session" });
 
-    const dateCheck = resolveRequestedDate(url.searchParams.get("date"), nowMs);
-    if (!dateCheck.ok) {
-      await audit(400, "invalid");
-      return respond(agentFail(400, "invalid", dateCheck.message));
-    }
-    const requestedDate = dateCheck.date;
-    const rawAccountId = url.searchParams.get("account_id");
-    const accountId = typeof rawAccountId === "string" && rawAccountId.trim() !== "" ? rawAccountId.trim() : null;
-
+    const scopeError = async (message: string, status?: 400 | 500) => respond(await rejectAgentScope(audit, message, status));
+    const parsed = parseAccountScopeParams(url.searchParams);
+    if (!parsed.ok) return scopeError(parsed.message);
+    const { accountId, practiceSessionId } = parsed.value;
+    if (url.searchParams.getAll("date").length > 1) return scopeError("date may only be supplied once.");
     const commands = options.commands ?? createJournalCommands(
       createSupabaseAdapter({ client: auth.ctx.db, candles: createMemoryCandleStore() }).repositories,
       auth.ctx.userId,
     );
-
-    // Scope trades, plans, and daily_reviews by `session_date` (CME 18:00 ET rollover via `sessionDate`; any UTC-timestamp
-    // query would require ±1 calendar day padding so evening Globex trades are never dropped).
-    // Omit `account_id` from daily_reviews so `coveringDailyReview` can fall back to the whole-day (`null`) review.
-    // `calls` lacks `session_date`/`parent` filters in JournalCommands and can have `trade_id: null` (`skip`/`flip`).
-    const tradeFilters: AgentListFilters = { session_date: requestedDate, ...(accountId ? { account_id: accountId } : {}) };
-    const [accountsRes, tradesRes, plansRes, dailyReviewsRes, callsRes, playbooksRes, prefsRes, archiveStatus] = await Promise.all([
-      commands.list("accounts", { includeArchived: true, includeSamples: false }),
+    const pass = await readAgentPracticeSession(commands, auth.ctx.userId, practiceSessionId);
+    if (!pass.ok) return scopeError(pass.message, pass.status);
+    const dateCheck = resolveAgentSessionDate(url.searchParams.get("date"), nowMs, pass.value?.market_date);
+    if (!dateCheck.ok) return scopeError(dateCheck.message);
+    const requestedDate = dateCheck.value;
+    const readFailure = async (error: { code: AgentErrorCode; message: string }) => {
+      await audit(statusFor(error.code), error.code);
+      return respond(agentError(error.code, error.message));
+    };
+    const accountsRes = await commands.list("accounts", { includeArchived: true, includeSamples: false });
+    if (!accountsRes.ok) return readFailure(accountsRes.error);
+    const scope = resolveAgentAccountScope(parsed.value, accountsRes.value, pass.value);
+    if (!scope.ok) return scopeError(scope.message);
+    // JournalCommands applies CME session-date semantics, including the previous evening's Globex trades.
+    const tradeAccountId = pass.value?.account_id ?? accountId;
+    const tradeFilters: AgentListFilters = { session_date: requestedDate, ...(tradeAccountId ? { account_id: tradeAccountId } : {}) };
+    const [tradesRes, plansRes, dailyReviewsRes, callsRes, playbooksRes, prefsRes, archiveStatus] = await Promise.all([
       commands.listFiltered("trades", { includeArchived: false, includeSamples: true }, tradeFilters),
       commands.listFiltered("plans", { includeArchived: true, includeSamples: false }, { session_date: requestedDate }),
       commands.listFiltered("daily_reviews", { includeArchived: false, includeSamples: false }, { session_date: requestedDate }),
@@ -388,32 +375,18 @@ export async function handleAgentSessionRoute(
       options.archiveStatus !== undefined ? Promise.resolve(options.archiveStatus) : readArchiveStatus("MES=F", nowMs),
     ]);
 
-    const failed = [accountsRes, tradesRes, plansRes, dailyReviewsRes, callsRes, playbooksRes, prefsRes].find((res) => !res.ok);
-    if (failed && !failed.ok) {
-      await audit(statusFor(failed.error.code), failed.error.code);
-      return respond(agentError(failed.error.code, failed.error.message));
-    }
-    if (!accountsRes.ok || !tradesRes.ok || !plansRes.ok || !dailyReviewsRes.ok || !callsRes.ok || !playbooksRes.ok || !prefsRes.ok) {
-      return respond(agentError("unknown", "Something went wrong. Try again."));
-    }
-
-    const explicitReplay = accountId != null && accountsRes.value.some((account) => account.id === accountId && isReplayAccount(account));
-    const sessionTradeIds = Array.from(new Set(
-      tradesRes.value
-        .filter((trade) => !trade.is_sample && sessionDate(trade.entry_time) === requestedDate
-          && (!accountId || trade.account_id === accountId)
-          && (explicitReplay || !isReplayTrade(trade, accountsRes.value)))
-        .map((trade) => trade.id),
-    ));
-    const moodResults = sessionTradeIds.length > 0
-      ? await Promise.all(sessionTradeIds.map((tradeId) =>
-        commands.list("mood_records", { includeArchived: false, includeSamples: false, parentId: tradeId })))
-      : [];
+    if (!tradesRes.ok) return readFailure(tradesRes.error);
+    if (!plansRes.ok) return readFailure(plansRes.error);
+    if (!dailyReviewsRes.ok) return readFailure(dailyReviewsRes.error);
+    if (!callsRes.ok) return readFailure(callsRes.error);
+    if (!playbooksRes.ok) return readFailure(playbooksRes.error);
+    if (!prefsRes.ok) return readFailure(prefsRes.error);
+    const sessionTradeIds = new Set(filterAgentTrades(tradesRes.value, accountsRes.value, scope.value)
+      .filter((trade) => !trade.is_sample && sessionDate(trade.entry_time) === requestedDate).map((trade) => trade.id));
+    const moodResults = await Promise.all([...sessionTradeIds].map((tradeId) =>
+      commands.list("mood_records", { includeArchived: false, includeSamples: false, parentId: tradeId })));
     const failedMood = moodResults.find((res) => !res.ok);
-    if (failedMood && !failedMood.ok) {
-      await audit(statusFor(failedMood.error.code), failedMood.error.code);
-      return respond(agentError(failedMood.error.code, failedMood.error.message));
-    }
+    if (failedMood && !failedMood.ok) return readFailure(failedMood.error);
     const moods = Array.from(new Map(
       moodResults.flatMap((res) => (res.ok ? res.value : [])).map((mood) => [mood.id, mood] as const),
     ).values());
@@ -421,6 +394,7 @@ export async function handleAgentSessionRoute(
     const result = buildAgentSessionModel({
       date: requestedDate,
       accountId,
+      scope: scope.value,
       accounts: accountsRes.value,
       trades: tradesRes.value,
       plans: plansRes.value,
@@ -434,10 +408,7 @@ export async function handleAgentSessionRoute(
       nowMs,
     });
 
-    if (!result.ok) {
-      await audit(result.status, result.error.code);
-      return respond(agentFail(result.status, result.error.code, result.error.message));
-    }
+    if (!result.ok) return scopeError(result.error.message);
 
     await audit(200, "ok");
     return respond(agentOk(result.value));

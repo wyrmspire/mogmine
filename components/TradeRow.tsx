@@ -8,9 +8,9 @@ import { playbookName } from "@/lib/playbooks";
 import type { Playbook } from "@/lib/playbooks";
 import { usePlaybooks } from "@/lib/playbooks-store";
 import { useAccounts } from "@/lib/accounts-store";
+import { accountClassificationBadges, isPracticeAccount } from "@/lib/accounts";
 import { usePrefs } from "@/lib/prefs";
 import { resolveRSize, resultR } from "@/lib/r-size";
-import { isReplayTrade } from "@/lib/selectors";
 import { formatListTime } from "@/lib/time";
 import { adherence, holdSeconds, isOpen, tradePnl, tradePoints } from "@/lib/trades";
 import type { TradeRecord } from "@/lib/trades";
@@ -38,7 +38,9 @@ export function TradeRow({ trade, zone, shield, current, isReplay, onOpen }: Pro
   const pnl = tradePnl(trade);
   const accounts = useAccounts();
   const prefs = usePrefs();
-  const replay = isReplay ?? isReplayTrade(trade, accounts.accounts);
+  const account = accounts.accounts.find((item) => item.id === trade.account_id);
+  const practice = account ? isPracticeAccount(account) : isReplay;
+  const badge = account ? accountClassificationBadges(account).join(" · ") : "Practice";
   const rSize = resolveRSize(trade, accounts.accounts, prefs);
   const r = resultR(trade, rSize);
   const tone = (pnl ?? 0) > 0 ? "positive" : (pnl ?? 0) < 0 ? "negative" : "";
@@ -55,7 +57,7 @@ export function TradeRow({ trade, zone, shield, current, isReplay, onOpen }: Pro
         <span className="row-title">
           <strong>{trade.symbol}</strong>
           <span className={`direction ${trade.direction === "LONG" ? "long" : "short"}`}><span aria-hidden="true">{trade.direction === "LONG" ? "▲ " : "▼ "}</span>{trade.direction}</span>
-          {replay && <span className="replay-badge" title="Replay / pretend session">REPLAY</span>}
+          {practice && <span className="replay-badge">{badge.toUpperCase()}</span>}
           {trade.is_sample && <span className="tag-chip" title={SAMPLE_CAPTION}>{SAMPLE_CHIP}</span>}
           {score && <span className={`seal ${score.followed === score.total ? "full" : ""}`} title="Rules followed">{score.followed}/{score.total}<span className="visually-hidden"> rules followed</span></span>}
           {trade.flagged && <span className="status-mark reviewed" title="Flagged"><span aria-hidden="true">⚑</span><span className="visually-hidden">Flagged</span></span>}

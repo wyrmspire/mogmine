@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { CHART_TOKENS, FILLED_CANDLE_DIRECTION_CUES } from "../chart-paint.ts";
+import { CHART_TOKENS, FILLED_CANDLE_DIRECTION_CUES, filledCandleColors } from "../chart-paint.ts";
 import { DESIGN_CONTRAST } from "../design-contrast.ts";
 import { DEFAULT_CARD_THEME } from "../shareCard.ts";
 
@@ -242,12 +242,12 @@ test("DS-02: filled candles and direction cues maintain grayscale luminance sepa
   const borderSep = Math.abs(
     wcagRelativeLuminance(FILLED_CANDLE_DIRECTION_CUES.upBorder) - wcagRelativeLuminance(FILLED_CANDLE_DIRECTION_CUES.downBorder),
   );
-  const wickSep = Math.abs(
-    wcagRelativeLuminance(FILLED_CANDLE_DIRECTION_CUES.upWick) - wcagRelativeLuminance(FILLED_CANDLE_DIRECTION_CUES.downWick),
-  );
+  // Wicks take the fill colour, so they keep the fills' separation.
+  const wicks = filledCandleColors(CHART_TOKENS.candle.up, CHART_TOKENS.candle.down);
+  assert.equal(wicks.wickUpColor, CHART_TOKENS.candle.up);
+  assert.equal(wicks.wickDownColor, CHART_TOKENS.candle.down);
 
   assert.ok(classicSep >= 0.08, `Classic candle grayscale |ΔY| too small: ${classicSep.toFixed(4)}`);
   assert.ok(blueOrangeSep >= 0.08, `Blue-orange candle grayscale |ΔY| too small: ${blueOrangeSep.toFixed(4)}`);
   assert.ok(borderSep >= 0.4, `Filled candle border grayscale |ΔY| too small: ${borderSep.toFixed(4)}`);
-  assert.ok(wickSep >= 0.4, `Filled candle wick grayscale |ΔY| too small: ${wickSep.toFixed(4)}`);
 });

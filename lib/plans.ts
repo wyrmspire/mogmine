@@ -92,7 +92,42 @@ export interface PlanRevision {
   levels: readonly PlannedLevel[];
 }
 
-export interface PlanningSession {
+export interface SessionScope {
+  session_date: string;
+  account_id?: string | null;
+  practice_session_id?: string | null;
+}
+
+type ScopeLinks = Omit<SessionScope, "session_date">;
+
+function isScopeId(id: unknown): id is string {
+  return typeof id === "string" && id.length > 0 && id.trim() === id;
+}
+
+/** Missing legacy links stay unset. Invalid links must never broaden a scope. */
+export function normalizeSessionScope(scope: SessionScope): Required<SessionScope> | null {
+  const { session_date, account_id = null, practice_session_id = null } = scope;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(session_date)) return null;
+  const time = Date.parse(session_date);
+  if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== session_date) return null;
+  if (account_id !== null && !isScopeId(account_id)) return null;
+  if (practice_session_id !== null && (account_id === null || !isScopeId(practice_session_id))) return null;
+  return { session_date, account_id, practice_session_id };
+}
+
+export function sessionScopeKey(scope: SessionScope): string {
+  return JSON.stringify([scope.session_date, scope.account_id ?? null, scope.practice_session_id ?? null]);
+}
+
+/** A date can contain several checkpoints. IDs identify checkpoints within their exact scope. */
+export function plansInSessionScope(plans: readonly PlanningSession[], scope: SessionScope): PlanningSession[] {
+  const normalized = normalizeSessionScope(scope);
+  if (!normalized?.account_id) return [];
+  const key = sessionScopeKey(normalized);
+  return plans.filter((plan) => !plan.archived && sessionScopeKey(plan) === key);
+}
+
+export interface PlanningSession extends SessionScope {
   id: string;
   user_id: string;
   session_date: string; // YYYY-MM-DD
@@ -165,8 +200,9 @@ export function createPlannedLevel(input: {
 /** A new planning session as the plan sheet saves it: owner id (Invariant 7) and instrument (PS-3, OD-15). */
 export function newPlanningSession(input: Pick<PlanningSession,
   "id" | "session_date" | "name" | "preset" | "anchor_time_utc" | "observations" | "bias" | "watch_playbook_ids" | "levels"
-> & { symbol: string; now: string }): PlanningSession {
+> & ScopeLinks & { symbol: string; now: string }): PlanningSession {
   const { now, symbol, ...rest } = input;
+  if (!normalizeSessionScope(rest)) throw new Error("Invalid planning session scope");
   return {
     ...rest,
     user_id: DEFAULT_OWNER_USER_ID,

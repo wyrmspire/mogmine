@@ -31,18 +31,20 @@ export const CHART_TOKENS = {
 export const FILLED_CANDLE_DIRECTION_CUES = {
   upBorder: "#F4F6F9",
   downBorder: "#667180",
-  upWick: "#E2E6EC",
-  downWick: "#667180",
 } as const;
 
+/**
+ * Wicks take their candle's own colour (owner, 2026-11-29: near-white up wicks read as odd). The fills already keep
+ * up and down apart in grayscale (DS-02, pinned in contrast.test.ts), and the borders add a second cue.
+ */
 export function filledCandleColors(upColor: string, downColor: string) {
   return {
     upColor,
     downColor,
     borderUpColor: FILLED_CANDLE_DIRECTION_CUES.upBorder,
     borderDownColor: FILLED_CANDLE_DIRECTION_CUES.downBorder,
-    wickUpColor: FILLED_CANDLE_DIRECTION_CUES.upWick,
-    wickDownColor: FILLED_CANDLE_DIRECTION_CUES.downWick,
+    wickUpColor: upColor,
+    wickDownColor: downColor,
   } as const;
 }
 

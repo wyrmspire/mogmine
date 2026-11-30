@@ -52,6 +52,8 @@ Do not guess requirements or invent schemas. Read the matching spec doc before i
 | Planning sessions ("pre-anything"), levels and indicators on the chart, after-session review, the `D-011` build slices | [24 — Planning Sessions & After-Session Review](docs/24-planning-sessions-and-after-session-review.md) (`D-011`, `OD-51`) |
 | Discretionary calls: skip a setup, flip the signal, cut, early take, stop placement, hold, size; reason chips, call colours, hindsight grades | [25 — Discretionary Calls](docs/25-discretionary-calls.md) (proposal `OD-52`) |
 | Storage-portable persistence contract, repository interfaces, `mogmine_` tables, RLS owner rules, persist-or-defer per record type | [26 — Persistence Contract & DB Readiness](docs/26-persistence-contract-and-db-readiness.md) (#173, `D-012`) |
+| Closed-loop design principles, `DS-01`–`DS-12` UI gates, progressive disclosure & responsive verification | [27 — Design Principles](docs/27-design-principles.md), [28 — Disclosure Audit](docs/28-progressive-disclosure-audit.md), [29 — Responsive Plan](docs/29-responsive-regression-plan.md), [ROADMAP.md](ROADMAP.md) |
+| **Three working environments (`Trading \| Practice \| Lab`)**, account classification (`environment` × `purpose`), read-scope vs write-account separation, resumable historical `PracticeSession`s, Strategy Lab `ResearchProject`s, 3-tier Playbook evidence (`AS-1`–`AS-10`) | [30 — Workspaces, Account Classification & Scope Architecture](docs/30-account-scope.md) (`OD-57`) |
 | A naming conflict between specs, or a choice that looks undecided | [DECISIONS.md](DECISIONS.md) |
 | Branching, lanes, handoffs, fixtures, environments | [CONTRIBUTING.md](CONTRIBUTING.md) |
 

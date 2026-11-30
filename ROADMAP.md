@@ -282,9 +282,25 @@ Each track has **Round out** items, needed for the feature to be complete, and *
 | **RM-M3** | Journal recovery on a fresh device, including historical candle evidence from `mogmine_market_candles` (scenario step 11). | Records, R units, plans, reviews, and trade charts restore cleanly on a fresh profile/device. | review (automated in `MM-W9`; real-phone check pending) |
 | **RM-M4** | Accessibility interaction audit across touched screens: touch targets, focus order, keyboard navigation, labels and screen-reader names. | No critical action is pointer-only; focus is visible and ordered; controls have accessible names; the audit covers Today, Trade Detail, Review, Feed, Tools and Strategy Lab. | done (`MM-W9`) |
 
+### Track W: Three Working Environments, Account Classification & Practice Campaigns (`docs/30`, `OD-57`)
+*Architectural intervention 2026-11-29 — settles persistent workspaces (`trading | practice | lab`), separates read views from write targets, adds dual-clock historical practice sessions, Strategy Lab research projects, and 3-tier Playbook evidence (`AS-1`–`AS-10`).*
+
+| ID | Round out (`docs/30` package) | Acceptance criteria | Status |
+|---|---|---|---|
+| **RM-W1** (`AS-1`) | **Canonical account scoping & zero silent mixing.** Route mood stats (`lib/mood.ts`), whole-day reviews (`lib/daily-review.ts`), past reviews (`PastSessionReviews.tsx`), drills (`lib/drills.ts`), playbook cards (`lib/playbook-card.ts`), share/day cards (`lib/day-card.ts`, `lib/day-sheet.ts`), and `RunningStatsCard` (`lib/split-stats.ts`) through `filterToAccountView` with split `{ trading, practice }` totals (`DS-05`). | Default Trading view includes zero practice trades on every surface; selecting a Practice account shows its stats; mixed views render separate Trading and Practice lines. | ready |
+| **RM-W2** (`AS-2`) | **Account classifications, badges & grouped directory.** Extend `TradingAccount` backward-compatibly with `environment` (`trading \| practice`), `purpose` (`eval \| funded \| personal \| sim \| practice`), `simulated_rules_kind` (`none \| eval \| funded`), `playbook_ids`, `target_reps` / `target_sessions`, and `lifecycle`; group `AccountsSection` into Trading, Practice campaigns (`34/100 reps`, `Practice · Eval`), and Archived/Completed; rename `"Replay"` UI copy to `"Practice"`. | Stored `mode: "replay"` stays compatible; a Practice account can simulate 50K Eval rules without touching real Eval totals. | ready |
+| **RM-W3** (`AS-3`) | **Persistent three-workspace state & navigation (`trading \| practice \| lab`).** Add `lib/workspace-state.ts`, `<WorkspaceSwitcher />`, workspace-scoped `AccountViewPicker`, and `workspaceResume` in `prefs-sanitize.ts`. First launch opens `Today` in `trading`; subsequent launches restore the last workspace, campaign/session, or Lab project (archived practice account opens Practice directory; explicit `Today` tap opens live session). | Reloading preserves active workspace and resume cursor; explicit user navigation always wins. | ready |
+| **RM-W4** (`AS-4`) | **Strict separation of read scope (`viewByWorkspace`) from active write account (`writeAccountByWorkspace`).** Fix `primaryViewAccount()` (`lib/account-view.ts:101`) so `"real"` never falls back to a practice account and vanished IDs never silently mutate scope; update `AddTradeSheet.tsx` (`<WriteAccountBanner />`) to write strictly to `writeAccountByWorkspace` rather than inferring from a multi-account read filter. | Viewing multiple accounts or receiving `/api/v1` agent writes never alters `writeAccountByWorkspace`; cross-environment fallback is impossible. | ready |
+| **RM-W5** (`AS-5`) | **Practice campaigns & resumable historical `PracticeSession`s (dual clock).** Build `lib/practice-sessions.ts` + store + additive `mogmine_practice_sessions` migration + `<PracticeWorkspaceHome />` distinguishing **Actual time** (`started_at` / `recorded_at`, `AGENTS.md §6.5`) from **Practice time** (`market_date` + `cursor_time`), supporting multiple distinct passes on the same historical date, campaign rep progress, and 1-tap `Resume practice session`. | Practice home never says `"Today"`; pausing mid-session on Oct 14 and reopening restores exact `PracticeSession`, cursor, reps, `+R`, and `followed/total` process. | ready |
+| **RM-W6** (`AS-6`) | **Context-aware `Today`, session-scoped plans/reviews (`D6`) & quiet agent-activity banner.** Add `account_id` + `practice_session_id` to `PlanningSession` (`lib/plans.ts`) and `DailyReview` (`lib/daily-review.ts`); group `Today` activity by account when multiple Trading accounts traded today; remove legacy inline `replayFocusTrades` block; surface quiet `<AgentActivityBanner />` (`"2 new trades in Eval 50K — #02 · Recorded by your agent · [View]"`) without switching workspaces. | Three backtest passes on Oct 14 keep independent plans/reviews; agent writes inform navigation quietly without hijacking focus or write destination. | ready |
+| **RM-W7** (`AS-7`) | **Persistent Strategy Lab `ResearchProject` containers (`D7`).** Add `lib/strategy-lab/projects.ts` + store + `<StrategyLabProjectBar />` + additive `mogmine_lab_projects` table linking `playbook_id`, `playbook_version`, R basis, `recipe_ids[]`, `pinned_run_ids[]`, holdout ranges, hypothesis/conclusion, and `workspaceResume.lab` restoration while keeping all outputs strictly hypothetical (`DS-05`). | Reopening `lab` restores the active `ResearchProject`, recipe, holdout split, and runs; zero simulated matches enter journal trades. | ready |
+| **RM-W8** (`AS-8`) | **Three-tier Playbook evidence (`Strategy Lab \| Practice \| Trading`).** Build `lib/playbook-evidence.ts` and `<PlaybookEvidenceStrip />` in `PlaybookBinder` / `PlaybookLab` comparing hypothetical Lab edge, discretionary Practice execution, and real-pressure Trading retention side-by-side (`DS-03` denominators + `"early"` under `n = 10`, zero pooling). | Every Playbook surfaces all three evidence columns cleanly without blending numbers. | ready |
+| **RM-W9** (`AS-9`) | **Workspace-, `account_ids`-, and `practice_session_id`-aware Agent API (`D8`).** Extend `/api/v1/session`, `/api/v1/review-queue`, `/api/v1/records/*`, OpenAPI, and `house-rules.ts` to accept `account_ids[]`, `workspace`, and `practice_session_id` while keeping `include_replay` working as a deprecated alias for one release. | Agents query multi-account views and practice sessions cleanly and never mutate browser workspace/write preferences. | ready |
+| **RM-W10** (`AS-10`) | **Cross-workspace isolation, resume & source-scan regression suite.** Add `lib/__tests__/workspace-and-account-scope.test.ts` testing multi-account/campaign/project fixtures across every surface + source-scan rule banning `isReplayAccount` / `isPracticeAccount` inside `.filter(` outside `lib/account-view.ts` and badge helpers. | All 10 `AS-*` invariants and source-scan checks are merge-blocking green. | ready |
+
 ---
 
-## 4b. Sequenced Execution Plan (Waves 6–10)
+## 4b. Sequenced Execution Plan (Waves 6–11)
 
 All `ready` items above group into **five conflict-free waves** ordered strictly by [MOGMINE-BLUEPRINT.md](MOGMINE-BLUEPRINT.md) §3. Each wave uses disjoint writable file ownership so 5–8 workers can run in parallel git worktrees, followed by one Integrator pass.
 
@@ -335,9 +351,22 @@ The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` a
 6. **Lane 6 (`RM-E6`):** Finish mobile Trade Detail hierarchy and disclosure while keeping initial stop/risk visible at level one.
 7. **Integrator:** Cross-check R/cost consistency across journal and Strategy Lab, full gate.
 
-### Wave 10 — 11-Step End-to-End Acceptance & Real-Phone Sign-Off
+### Wave 10 — Three Working Environments, Account Classification, Practice Campaigns & 3-Tier Playbook Evidence (`MM-W10`, 9 Flash Bots + Master Integrator)
+*Blueprint §3.6 (`docs/30-account-scope.md`, `OD-57`) · Full disjoint file specs in `BOARD.md §1b`.*
+1. **Bot 1 (`RM-W2a` + `W3a` + `W4a`):** Core account classification (`environment` × `purpose` × `simulated_rules_kind` × campaign targets × `lifecycle`), 3-pointer `lib/workspace-state.ts`, `primaryViewAccount()` cross-environment fallback fix, and `prefs-sanitize.ts` resume fields.
+2. **Bot 2 (`RM-W1`):** Stop silent mixing across `mood.ts`, `drills.ts`, `day-card.ts`, `day-sheet.ts` + split `{ trading, practice }` `RunningStatsCard` (`lib/split-stats.ts`).
+3. **Bot 3 (`RM-W2b` + `W4b`):** Grouped Account Directory (`Trading`, `Practice` campaigns with `34/100 reps` & `Practice · Eval` badges, `Archived`), `"Practice"` wording, and explicit `<WriteAccountBanner />` in `AddTradeSheet.tsx`.
+4. **Bot 4 (`RM-W3b` + `W6a`):** `<WorkspaceSwitcher />` (`Trading | Practice | Lab`), workspace-aware `AccountViewPicker` (read view vs write target), and quiet `<AgentActivityBanner />`.
+5. **Bot 5 (`RM-W5`):** Dual-clock resumable `PracticeSession`s (`Actual time` vs `Practice time`, multiple passes per market date), `<PracticeWorkspaceHome />`, and additive `mogmine_practice_sessions` + `mogmine_lab_projects` SQL migration.
+6. **Bot 6 (`RM-W6b`):** Session-scoped `PlanningSession` (`lib/plans.ts`) & `DailyReview` (`lib/daily-review.ts`), `<DayReviewScopeBar />`, `PastSessionReviews` scope fix, and `<TodayAccountGroups />`.
+7. **Bot 7 (`RM-W7`):** Persistent Strategy Lab `ResearchProject` containers (`projects.ts`, `projects-store.ts`, `<StrategyLabProjectBar />`, `StrategyLabWorkspace` resume).
+8. **Bot 8 (`RM-W8`):** Side-by-side 3-tier Playbook evidence (`Lab` edge · `Practice` execution · `Trading` pressure) + `playbook-card.ts` scope fix.
+9. **Bot 9 (`RM-W9` + `W10`):** `account_ids[]` / `workspace` / `practice_session_id`-aware `/api/v1` (`session`, `review-queue`, OpenAPI, house rules) + cross-workspace isolation & source-scan regression suite.
+10. **Master Integrator (`MM-W10-INT`):** Merge `bot-1`..`bot-9`, wire `AppShell.tsx`, `TodayScreen.tsx`, and `lib/persistence/*`, run full verification gate.
+
+### Wave 11 — Commissions & 11-Step Real-Phone Sign-Off
 *Blueprint §6 · Final convergence milestone.*
-- Execute and record every step of Blueprint §6 (`1` fixed `$300` 1R account → `2` pre-session plan → `3` agent-logged trade via `/api/v1` → `4` phone chart verification `RM-E1`/`RM-E3` → `5` stop move → `6` close & cross-surface R/excursion match → `7` concurrent multi-device edit → `8` daily review → `9` Shielded Trade Card export `RM-L1` → `10` playbook investigation → `11` fresh-device recovery `RM-M3`), plus owner real-phone checks (`RM-M1`, `RM-M2`).
+- Land `RM-E4` + `RM-J1` (`commission_cents`, Gross R vs Net R) once owner locks default per-contract fee rates, and complete real-phone verification of Blueprint §6 (`RM-E1`, `E3`, `L1`, `M1`–`M3`; automated suite `blueprint-acceptance-e2e.test.ts` already green from `MM-W9`).
 
 ---
 
@@ -347,11 +376,12 @@ A reply pasted into the 2026-11-26 session made suggestions on several of these.
 
 | Decision | Suggestion on record | Blocks |
 |---|---|---|
+| Three workspaces, account classification, read/write separation & revised `docs/30` `D1`–`D8` (`OD-57`) | Specified in `docs/30-account-scope.md` (2026-11-29 intervention) | `RM-W1`–`RM-W10` (`MM-W10`) |
 | Keep the `#07080c` canvas, soften primary text to `#e6e8ec` | Keep the canvas, soften the text | RM-B1, DS-12 |
 | Review badge: number or dot | Keep the number | RM-D4 |
 | Blind review default (OD-25) | Keep off until BET-03 settles it | RM-D3 |
-| Shield display-only in the API | Yes, strictly display-only | RM-A8 |
-| Hollow candles as the default or an option | Rejected 2026-11-27; filled candles plus grayscale/sign redundancy are required | — |
+| Shield display-only in the API | Yes, strictly display-only | RM-A8 (built) |
+| Hollow candles as the default or an option | Rejected 2026-11-27 (`D-013`); filled candles plus grayscale/sign redundancy are required | — |
 | Drill ground truth | Playbook or owner labels, never P&L | RM-G1 |
 | Strategy Lab default commission per side | — (e.g. `$0.62`/side MES micro?) | RM-J1 |
 | Backfill Jan–Aug Databento bars | — | RM-A5 |
@@ -367,13 +397,13 @@ A reply pasted into the 2026-11-26 session made suggestions on several of these.
 
 | ID | Change | Status |
 |---|---|---|
-| **RM-N1** | Blueprint: replace the PR #71 standing rule with #282 (RM-A1) and #296 (RM-A2). Add ROADMAP.md to the §5 hierarchy at BOARD's level. | ready (owner edits the Blueprint) |
-| **RM-N2** | docs/20 stale Shield line (same as RM-B3) | ready |
-| **RM-N3** | docs/06's 5-phase roadmap: mark it superseded by the Blueprint and this file | ready |
-| **RM-N4** | Write `docs/27-design-principles.md`: the audit's product loop (plan → record → review → patterns → practice → test → playbook → transfer) plus the `DS-` standards with links to code and a "Current invariant vs. historical incident" table. Then §1 here shortens to pointers. | ready |
+| **RM-N1** | Blueprint: replace the PR #71 standing rule with #282 (RM-A1) and #296 (RM-A2). Add ROADMAP.md to the §5 hierarchy at BOARD's level. | done (`2026-11-29`) |
+| **RM-N2** | docs/20 stale Shield line (same as RM-B3) | done (`MM-W7`) |
+| **RM-N3** | docs/06's 5-phase roadmap: mark it superseded by the Blueprint and this file | done (`MM-W7`) |
+| **RM-N4** | Write `docs/27-design-principles.md`: the audit's product loop (plan → record → review → patterns → practice → test → playbook → transfer) plus the `DS-` standards with links to code and a "Current invariant vs. historical incident" table. Then §1 here shortens to pointers. | done (`1cb660d`, `MM-W9`) |
 | **RM-N5** | The charter (now Markdown) and the two audits stay as background reading. Known errors: the charter skips Microsoft guideline G14 and shifts G15–G18 by one; the audit's `fileciteturn…` citations and `utm_source=chatgpt.com` links don't resolve. Fix them if the documents are regenerated. | ready |
-| **RM-N6** | Check docs/01 against the code (Supabase, agent API, Databento/Yahoo archive) and update it in place | ready |
-| **RM-N7** | BOARD.md: when launching a wave from §4b, the planner copies that wave's `ready` `RM-` lanes into BOARD §1 | ready |
+| **RM-N6** | Check docs/01 against the code (Supabase, agent API, Databento/Yahoo archive) and update it in place | done (`MM-W7`) |
+| **RM-N7** | BOARD.md: when launching a wave from §4b, the planner copies that wave's `ready` `RM-` lanes into BOARD §1 | done (`MM-W10` staged) |
 | **RM-N8** | [MogMine Comprehensive Codebase Audit.md](<MogMine Comprehensive Codebase Audit.md>) was written **without the repo**, so its checklist items are to-dos, not findings. Checked 2026-11-26: already done are SHA-256 key hashes, `(select auth.uid())` in RLS, `vertTouchDrag: false`, primitive `detached()` cleanup, per-trade `r_size_cents` and Chicago time. Its gaps are tracked as RM-A7, A12, A13, B1, B2, B6, E4, J7, K1, K5. Do not adopt its floor-sizing default (Blueprint §2 wins) or FSRS (drills use 1/3/7 days, not SM-2) without an owner decision. | done (`0016263`) |
 
 ---

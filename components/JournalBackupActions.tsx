@@ -7,13 +7,15 @@ import type { ParseBackupResult } from "@/lib/store";
 import type { TradeRecord } from "@/lib/trades";
 import { getChallengesBackup, restoreChallenges } from "@/lib/challenge-store";
 import { getMoodBackup, restoreMood } from "@/lib/mood-store";
-import { getAccountsBackup, restoreAccounts } from "@/lib/accounts-store";
+import { getAccountsBackup, getAccountsState, restoreAccounts } from "@/lib/accounts-store";
 import { getPlaybooksBackup, restorePlaybooks } from "@/lib/playbooks-store";
 import { getTagRegistryBackup, restoreTagRegistry } from "@/lib/tag-registry-store";
 import { getPlansBackup, restorePlans } from "@/lib/plans-store";
 import { getDrillsBackup, restoreDrills } from "@/lib/drills-store";
 import { getCallsBackup, restoreCalls } from "@/lib/calls-store";
 import { getDailyReviewsBackup, restoreDailyReviews } from "@/lib/daily-review-store";
+import { getPracticeSessionsBackup, restorePracticeSessions } from "@/lib/practice-sessions-store";
+import { getLabProjectsBackup, restoreLabProjects } from "@/lib/strategy-lab/projects-store";
 
 export type ParsedBackup = Extract<ParseBackupResult, { ok: true }>;
 
@@ -31,6 +33,8 @@ export function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quaranti
     getDailyReviewsBackup(),
     getTagRegistryBackup(),
     quarantined,
+    getPracticeSessionsBackup(),
+    getLabProjectsBackup(),
   );
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -54,6 +58,9 @@ export function applyDeviceBackupRestore(pending: ParsedBackup): boolean {
   if (pending.drills) restoreDrills(pending.drills);
   if (pending.calls) restoreCalls(pending.calls);
   if (pending.daily_reviews) restoreDailyReviews(pending.daily_reviews);
+  // After accounts: a pass is restored only onto a same-owner Practice account (B5 contract).
+  if (pending.practice_sessions) void restorePracticeSessions(pending.practice_sessions, getAccountsState().accounts);
+  if (pending.lab_projects) restoreLabProjects(pending.lab_projects);
   return true;
 }
 

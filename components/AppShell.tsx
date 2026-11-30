@@ -9,6 +9,11 @@ import { HomeScreenHint } from "./HomeScreenHint";
 import { SignOutButton } from "./SignOutButton";
 import { hydratePrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { selectReviewQueue } from "@/lib/review-queue";
+import { filterToAccountView, viewIncludesReplay } from "@/lib/account-view";
+import { AccountViewPicker } from "./AccountViewPicker";
+import { WorkspaceBar } from "./WorkspaceBar";
+import { WORKSPACE_HOME } from "@/lib/workspace-state";
+import { hydratePracticeSessions } from "@/lib/practice-sessions-store";
 import { hydrateJournal, useJournal } from "@/lib/store";
 import { useHeaderSaveLabel } from "./useSaveLabel";
 import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
@@ -55,11 +60,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const save = useHeaderSaveLabel(journal.saveState);
   useBarStoreAutoTopUp(journal.trades, journal.hydrated, online);
 
-  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); void hydrateStoragePersist(); }, []);
+  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); void hydrateStoragePersist(); }, []);
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  // The first tab is the active workspace's home: Today (Trading), Session (Practice) or Lab.
+  const workspace = prefs.activeWorkspace ?? "trading";
+  const home = { href: WORKSPACE_HOME[workspace], label: workspace === "trading" ? "Today" : workspace === "practice" ? "Session" : "Lab", icon: icons.today };
+  const nav = [home, ...NAV.slice(1)];
   const waiting = journal.hydrated
-    ? selectReviewQueue(journal.trades, { accounts: accounts.accounts }).length
+    ? selectReviewQueue(filterToAccountView(journal.trades, accounts.accounts, prefs.accountView ?? "real"), { accounts: accounts.accounts, includeReplay: viewIncludesReplay(prefs.accountView ?? "real", accounts.accounts) }).length
     : 0;
   const reviewBadge = waiting > 0 ? <span className="badge"><span aria-hidden="true">{waiting}</span><span className="visually-hidden">{`, ${waiting} ${waiting === 1 ? "trade needs" : "trades need"} tags`}</span></span> : null;
 
@@ -69,10 +78,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="topbar" role="banner">
         <Link href="/" className="brand" aria-label="MogMine, Today" style={{ flexShrink: 0 }}><span className="brand-gem" aria-hidden="true">M</span><span>MOGMINE</span></Link>
         <nav className="topnav" aria-label="Desktop navigation">
-          {NAV.map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.label}{item.href === "/review" && reviewBadge}</Link>)}
+          {nav.map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.label}{item.href === "/review" && reviewBadge}</Link>)}
         </nav>
         <span className="topbar-spacer" />
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
+          <AccountViewPicker />
           <span className="save-status" data-state={save.state} role="status" title={save.title} style={{ minWidth: 0, overflow: "hidden" }}>
             <i aria-hidden="true" style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{save.text}</span>
@@ -84,15 +94,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </header>
 
+      <WorkspaceBar />
       <HomeScreenHint />
       {!online && <div className="banner warn" role="status">{REMOTE_SYNC ? "You are offline. Changes are saved on this device and sync when you're back." : "You are offline. Trades and notes on this device stay readable; new market data waits."}</div>}
 
       <main id="main-content" tabIndex={-1} role="main">{children}</main>
 
       <nav className="dock" aria-label="Bottom dock navigation">
-        {NAV.slice(0, 2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span></Link>)}
+        {nav.slice(0, 2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span></Link>)}
         <button type="button" className="dock-add" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade"><span className="plus" aria-hidden="true">＋</span></button>
-        {NAV.slice(2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{item.href === "/review" && reviewBadge}</Link>)}
+        {nav.slice(2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{item.href === "/review" && reviewBadge}</Link>)}
       </nav>
 
       {ui.addOpen && <AddTradeSheet />}

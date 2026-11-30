@@ -1,14 +1,10 @@
 "use client";
-// The day review screen, /review/day/[date] (docs/06 §3, Q-3 and Q-4 in 92). Saves go through lib/daily-review-store.ts.
-// Trade totals come from dailyReviewTotals (Shield-aware). "Done for the day" never changes a trade's review_status.
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { useAccounts } from "@/lib/accounts-store";
-import { DAILY_REVIEW_LIMITS, dailyReviewTotals, findExistingDailyReview, makeDailyReview, proposePlanIds, proposeTradeIds, unlinkedDayTradeIds } from "@/lib/daily-review";
-import type { DailyReview, ReviewPoint, ReviewPointKind } from "@/lib/daily-review";
+import { DAILY_REVIEW_LIMITS, dailyReviewTotals, findExistingDailyReview, isReviewScopeAvailable, makeDailyReview, scopedReviewPlans, scopedReviewTrades, type DailyReview, type ReviewPoint, type ReviewPointKind, type SessionScopedTrade } from "@/lib/daily-review";
 import { retryDailyReviews, updateDailyReview, upsertDailyReview, useDailyReviewsStore } from "@/lib/daily-review-store";
 import { markLinkedTradesReviewed } from "@/lib/day-review-screen";
 import { buildDaySheetModel, daySheetFileName, encodeDaySheet } from "@/lib/day-sheet";
@@ -16,8 +12,11 @@ import type { DaySheetSnapshots } from "@/lib/day-sheet";
 import { formatRateWithCount, formatUsdAmount } from "@/lib/format";
 import { isValidRSizeCents } from "@/lib/r-size";
 import { sessionDate } from "@/lib/session";
-import { parseSessionDateParam, stepRegularSessionDate } from "@/lib/selectors";
+import { parseSessionDateParam } from "@/lib/selectors";
 import { usePlansStore } from "@/lib/plans-store";
+import { sessionScopeKey, type SessionScope, type PlanningSession } from "@/lib/plans";
+import { practiceSessionMatchesAccount } from "@/lib/practice-sessions";
+import { hydratePracticeSessions, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
 import { setPrefs, usePrefs } from "@/lib/prefs";
 import type { ReviewCardOrientation } from "@/lib/prefs-sanitize";
 import { formatListTime } from "@/lib/time";
@@ -28,7 +27,7 @@ import type { LocalSave } from "@/lib/save-label";
 import { useInlineSaveText } from "./useSaveLabel";
 import { ReviewCard, ReviewCardStyles } from "./ReviewCard";
 import { DayReviewIndicatorBar } from "./DayReviewIndicatorBar";
-import { DayReviewHeader, DayReviewSaveStatus } from "./DayReviewChrome";
+import { DayReviewScopeBar, DayReviewPointGroup, DayReviewConnectionStatus, dayReviewHref } from "./DayReviewScopeBar";
 const POINT_GROUPS: { kind: ReviewPointKind; title: string; placeholder: string }[] = [
   { kind: "went_well", title: "Went well", placeholder: "What worked in your process and why (commentary only — no prices or R)" },
   { kind: "mistake", title: "Mistakes", placeholder: "What went wrong in execution or discipline (no prices or R)" },
@@ -36,7 +35,6 @@ const POINT_GROUPS: { kind: ReviewPointKind; title: string; placeholder: string 
   { kind: "next_time", title: "Next time", placeholder: "What concrete habit to adjust next session" },
 ];
 
-const pathFor = (date: string, account: string | null) => `/review/day/${date}${account ? `?account=${encodeURIComponent(account)}` : ""}`;
 const newPointId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 const ORIENTATIONS: ReadonlyArray<[ReviewCardOrientation, string]> = [["portrait", "Portrait 4:5"], ["landscape", "Landscape 16:9"]];
 const SHEET_STYLE: CSSProperties = {
@@ -46,25 +44,26 @@ const SHEET_STYLE: CSSProperties = {
 const snapshotKey = (tradeId: string, shield: boolean) => `${tradeId}|${shield ? 1 : 0}`;
 const fmtRUsd = (cents: number) => formatUsdAmount(cents / 100).replace(/\.00$/, "");
 
-/** Online state for the offline note. Server render assumes online (the screen waits for hydration anyway). */
-function useOnline() {
-  const [online, setOnline] = useState(true);
-  useEffect(() => {
-    const sync = () => setOnline(navigator.onLine);
-    sync();
-    window.addEventListener("online", sync);
-    window.addEventListener("offline", sync);
-    return () => { window.removeEventListener("online", sync); window.removeEventListener("offline", sync); };
-  }, []);
-  return online;
+/** Scoped persistence must preserve the full tuple and upsert atomically by it. */
+export interface DayReviewPersistence {
+  reviews: readonly DailyReview[];
+  save: (review: DailyReview) => boolean;
+  retry: () => Promise<boolean>;
 }
 
-/** Entry point. Waits for the journal and the day store, then renders the review for this (date, account) scope. */
-export function DayReviewScreen({ date }: { date: string }) {
+type ScopedReviewSources = { scopedPlans?: readonly PlanningSession[]; scopedTrades?: readonly SessionScopedTrade[] };
+
+export function DayReviewScreen({ date, persistence, ...sources }: ScopedReviewSources & {
+  date: string; persistence?: DayReviewPersistence;
+}) {
   const journal = useJournal();
+  const { accounts, hydrated: accountsHydrated } = useAccounts();
   const { hydrated } = useDailyReviewsStore();
+  const practice = usePracticeSessionsStore();
   const params = useSearchParams();
-  const accountParam = params.get("account") || null;
+  const scope: SessionScope = { session_date: date, account_id: params.get("account"), practice_session_id: params.get("practice_session_id") };
+  const isPractice = scope.practice_session_id != null;
+  useEffect(() => { if (isPractice) hydratePracticeSessions(); }, [isPractice]);
   if (!parseSessionDateParam(date)) {
     return (
       <div className="page day-review" style={{ maxWidth: 720 }}>
@@ -73,25 +72,42 @@ export function DayReviewScreen({ date }: { date: string }) {
       </div>
     );
   }
-  if (!journal.hydrated || !hydrated) {
+  if (!journal.hydrated || !hydrated || !accountsHydrated || (isPractice && !practice.hydrated)) {
     return <div className="page day-review" style={{ maxWidth: 720 }}><div className="page-head"><div><span className="eyebrow">Day review</span><h1>Loading…</h1></div></div><div className="skeleton" style={{ height: 380 }} /></div>;
   }
-  // The key resets the unsaved link draft when the day or the account scope changes.
-  return <DayReview key={`${date}|${accountParam ?? "*"}`} date={date} accountId={accountParam} />;
+  const account = accounts.find(({ id }) => id === scope.account_id);
+  const pass = account && practice.saved ? practice.sessions.find((item) =>
+    item.id === scope.practice_session_id && item.market_date === date && practiceSessionMatchesAccount(item, account)) : undefined;
+  if (!isReviewScopeAvailable(scope, accounts) || (isPractice && !pass)) {
+    return <div className="page day-review" style={{ maxWidth: 720 }}>
+      <h1>Review scope unavailable</h1><p role="status">The requested account or Practice pass could not be resolved for this date.</p>
+      <Link href="/review">Back to Review</Link>
+    </div>;
+  }
+  return <DayReview key={sessionScopeKey(scope)} scope={scope} persistence={persistence} {...sources} />;
 }
 
-function DayReview({ date, accountId }: { date: string; accountId: string | null }) {
+function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedReviewSources & {
+  scope: SessionScope; persistence?: DayReviewPersistence;
+}) {
+  const { session_date: date, account_id: accountId = null, practice_session_id: passId = null } = scope;
   const journal = useJournal();
   const prefs = usePrefs();
   const accounts = useAccounts();
   const plans = usePlansStore();
+  const { sessions } = usePracticeSessionsStore();
   const { reviews } = useDailyReviewsStore();
   const router = useRouter();
-  const online = useOnline();
   const [today] = useState(() => sessionDate(Date.now()));
-  const review = findExistingDailyReview(reviews, date, accountId);
-  const [draftIds, setDraftIds] = useState(() => proposeTradeIds(journal.trades, date, accountId, { includeSamples: prefs.showSamples }));
-  const linkedIds = review ? review.trade_ids : draftIds;
+  const review = findExistingDailyReview(persistence?.reviews ?? reviews, date, accountId, passId);
+  const scopeTrades = useMemo(() => scopedReviewTrades(scopedTrades ?? journal.trades, scope, accounts.accounts, true), [scopedTrades, journal.trades, scope, accounts.accounts]);
+  const [draftIds, setDraftIds] = useState(() => scopeTrades.filter((trade) => prefs.showSamples || !trade.is_sample).map((trade) => trade.id));
+  const byId = useMemo(() => new Map(scopeTrades.map((trade) => [trade.id, trade] as const)), [scopeTrades]);
+  const storedIds = review?.trade_ids ?? draftIds;
+  const linkedIds = useMemo(() => storedIds.filter((id) => byId.has(id)), [storedIds, byId]);
+  const dayPlans = scopedReviewPlans(scopedPlans ?? plans.plans, scope, accounts.accounts);
+  // The review store keys by (date, account, pass) and keeps the pass link, so Practice reviews save like any other.
+  const canSave = true;
   const [lessonDraft, setLessonDraft] = useState(review?.lesson ?? "");
   const [saveState, setSaveState] = useState<LocalSave>("idle");
   const [saveRetryMessage, setSaveRetryMessage] = useState<string | null>(null);
@@ -111,23 +127,16 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
     setSnapshots((prev) => ({ ...prev, [snapshotKey(tradeId, shield)]: canvas }));
   }, []);
 
-  // Writes one patch. With no saved review yet, the first write creates it from the current draft (rule 5 keeps one per scope).
-  const save = (patch: Partial<DailyReview>) => {
+  const save = (patch: Partial<Pick<DailyReview, "trade_ids" | "plan_ids" | "points" | "lesson" | "status">>) => {
+    if (!canSave) return;
     setSaveRetryMessage(null);
     setSaveState("saving");
-    const saved = review
-      ? updateDailyReview(review.id, patch)
-      : upsertDailyReview(makeDailyReview({
-        session_date: date,
-        account_id: accountId,
-        trade_ids: draftIds,
-        plan_ids: proposePlanIds(plans.plans, date),
-        points: [],
-        lesson: "",
-        status: "draft",
-        recorded_at: new Date().toISOString(),
-        ...patch,
-      }));
+    const now = new Date().toISOString();
+    const updated = review ? { ...review, ...patch, updated_at: now } : makeDailyReview({
+      ...scope, trade_ids: linkedIds, plan_ids: dayPlans.map((plan) => plan.id), recorded_at: now, ...patch,
+    });
+    const saved = persistence ? persistence.save(updated) : review
+      ? updateDailyReview(review.id, patch) : upsertDailyReview(updated);
     setSaveState(saved ? "saved" : "error");
     return saved;
   };
@@ -135,7 +144,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
     if (saveState === "saving") return;
     setSaveState("saving");
     setSaveRetryMessage("Retrying save… Your form stays here while we try again.");
-    const saved = await retryDailyReviews();
+    const saved = await (persistence?.retry() ?? retryDailyReviews());
     setSaveState(saved ? "saved" : "error");
     setSaveRetryMessage(saved ? "Retry succeeded — saved on this device." : "Retry failed — your latest change is still in the form.");
   };
@@ -151,26 +160,19 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
 
   const points = review?.points ?? [];
   const totals = dailyReviewTotals(
-    { session_date: date, trade_ids: linkedIds },
-    journal.trades,
+    { ...scope, trade_ids: linkedIds },
+    scopeTrades,
     prefs.shield,
     { accounts: accounts.accounts, prefs },
   );
-  const byId = new Map(journal.trades.map((trade) => [trade.id, trade] as const));
-  const candidateIds = [...new Set([...linkedIds, ...proposeTradeIds(journal.trades, date, accountId, { includeSamples: prefs.showSamples })])];
-  const candidates = candidateIds.map((id) => byId.get(id)).filter((trade): trade is TradeRecord => Boolean(trade));
+  const candidates = scopeTrades.filter((trade) => prefs.showSamples || !trade.is_sample || linkedIds.includes(trade.id));
   const linkedTrades = linkedIds.map((id) => byId.get(id)).filter((trade): trade is TradeRecord => Boolean(trade && !trade.is_sample));
   const unreviewed = linkedTrades.filter((trade) => trade.review_status !== "reviewed");
   // Only trades entered after the review was first written count as "new" (no logged-at field on a trade).
-  const newTradeIds = review
-    ? unlinkedDayTradeIds(review, journal.trades, { includeSamples: prefs.showSamples }).filter((id) => {
-      const trade = byId.get(id);
-      return trade ? Date.parse(trade.entry_time) > Date.parse(review.recorded_at) : false;
-    })
+  const newTradeIds = review && !passId
+    ? candidates.filter((trade) => !linkedIds.includes(trade.id) && Date.parse(trade.entry_time) > Date.parse(review.recorded_at)).map((trade) => trade.id)
     : [];
-  const dayPlans = plans.plans.filter((plan) => plan.session_date === date && !plan.archived);
   const done = review?.status === "done";
-  const nextDate = stepRegularSessionDate(date, 1);
   const hasLinkedCards = candidates.some((trade) => linkedIds.includes(trade.id));
   const scopedAccount = accountId ? accounts.accounts.find((account) => account.id === accountId) ?? null : null;
   const defaultCents = Math.round(prefs.riskBudgetUsd * 100);
@@ -190,8 +192,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
     if (!shareOpen) return;
     let cancelled = false;
     let objectUrl: string | null = null;
-    const byTrade = new Map(journal.trades.map((trade) => [trade.id, trade] as const));
-    const shareTrades = linkedIds.map((id) => byTrade.get(id)).filter((trade): trade is TradeRecord => Boolean(trade && !trade.is_sample));
+    const shareTrades = linkedIds.map((id) => byId.get(id)).filter((trade): trade is TradeRecord => Boolean(trade && !trade.is_sample));
     const picked: DaySheetSnapshots = {};
     for (const trade of shareTrades) picked[trade.id] = snapshots[snapshotKey(trade.id, exportShield)] ?? null;
     const model = buildDaySheetModel(date, shareTrades, orientation, exportShield, { accounts: accounts.accounts, prefs, zone: prefs.timeZone });
@@ -207,7 +208,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
       cancelled = true;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [shareOpen, shareKey, exportShield, orientation, linkedIds, journal.trades, snapshots, date, accounts.accounts, prefs, shareRetry]);
+  }, [shareOpen, shareKey, exportShield, orientation, linkedIds, byId, snapshots, date, accounts.accounts, prefs, shareRetry]);
   // Escape closes the Share day sheet, as SessionReview and CloseTradeSheet do.
   useEffect(() => {
     if (!shareOpen) return;
@@ -237,7 +238,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
   const toggleLink = (id: string) => {
-    const next = linkedIds.includes(id) ? linkedIds.filter((item) => item !== id) : [...linkedIds, id];
+    const next = storedIds.includes(id) ? storedIds.filter((item) => item !== id) : [...storedIds, id];
     if (review) save({ trade_ids: next });
     else setDraftIds(next);
   };
@@ -256,15 +257,13 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
 
   return (
     <div className="page day-review" style={{ maxWidth: 720 }}>
-      <DayReviewHeader
-        date={date}
-        accountId={accountId}
-        accounts={accounts.accounts}
-        previousHref={pathFor(stepRegularSessionDate(date, -1), accountId)}
-        nextHref={nextDate <= today ? pathFor(nextDate, accountId) : null}
-        onAccountChange={(nextAccountId) => router.replace(pathFor(date, nextAccountId))}
-      />
-      <DayReviewSaveStatus online={online} saveState={saveState} retryMessage={saveRetryMessage} onRetry={() => { void retrySave(); }} />
+      <DayReviewScopeBar scope={scope} accounts={accounts.accounts} today={today} timeZone={prefs.timeZone}
+        practiceSession={sessions.find((pass) => pass.id === passId)} practiceSessions={sessions}
+        recordedAt={review?.recorded_at} onChange={(next) => router.replace(dayReviewHref(next))} />
+      <DayReviewConnectionStatus saveState={saveState} retryMessage={saveRetryMessage} onRetry={() => { void retrySave(); }} />
+      {review && linkedIds.length < storedIds.length && <p role="status">Some saved trade links are outside this scope or unavailable. They are kept in the record.</p>}
+      <fieldset disabled={!canSave} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+      <legend className="sr-only">Review editor</legend>
 
       <p className="day-review-summary num">
         {totals.tradeCount} {totals.tradeCount === 1 ? "trade" : "trades"} · {totals.formattedNetR} net · rules {formatRateWithCount(totals.rulesFollowed, totals.rulesTotal)}{totals.closedTradeCount > 0 ? ` · win ${formatRateWithCount(totals.winCount, totals.closedTradeCount)}` : ""} · From your journal · gross
@@ -275,7 +274,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
       {newTradeIds.length > 0 && (
         <div className="day-review-banner" role="status">
           <span>{newTradeIds.length === 1 ? "1 new trade for this day" : `${newTradeIds.length} new trades for this day`}: Add {newTradeIds.length === 1 ? "it" : "them"}?</span>
-          <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={() => save({ trade_ids: [...linkedIds, ...newTradeIds] })}>Add</button>
+          <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={() => save({ trade_ids: [...storedIds, ...newTradeIds] })}>Add</button>
         </div>
       )}
 
@@ -325,7 +324,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
       <section className="day-review-plans" aria-label="Plans today">
         <div className="day-review-plans-head">
           <h2>Session plans</h2>
-          <Link href={`/?date=${date}`}>Open day →</Link>
+          {!passId && <Link href={`/?date=${date}`}>Open day →</Link>}
         </div>
         {dayPlans.length > 0 ? (
           <ul>
@@ -338,14 +337,14 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
             ))}
           </ul>
         ) : (
-          <p className="day-review-empty">No planning session logged for this date.</p>
+          <p className="day-review-empty">No plans in this review scope.</p>
         )}
       </section>
 
       <p className="day-review-hr1-hint">Commentary only (HR-1): write reasoning, mistakes, and lessons — no prices, stop distances, risk, or R.</p>
 
       {POINT_GROUPS.map((group) => (
-        <PointGroup
+        <DayReviewPointGroup
           key={group.kind}
           title={group.title}
           placeholder={group.placeholder}
@@ -362,7 +361,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
 
       <section className="day-review-lesson">
         <label>
-          <span>Lesson for tomorrow</span>
+          <span>{passId ? "Lesson for the next pass" : "Lesson for tomorrow"}</span>
           <textarea
             value={lessonDraft}
             maxLength={DAILY_REVIEW_LIMITS.lesson}
@@ -377,7 +376,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
 
       <div className="day-review-actions">
         <button type="button" className="btn-primary" style={{ minHeight: 44 }} aria-pressed={done} onClick={toggleDone}>
-          {done ? "✓ Done for the day" : "Done for the day"}
+          {passId ? (done ? "✓ Pass reviewed" : "Complete pass review") : (done ? "✓ Done for the day" : "Done for the day")}
         </button>
         {unreviewed.length > 0 && (
           <button type="button" className="btn-secondary" style={{ minHeight: 44 }} onClick={markReviewed}>
@@ -405,45 +404,7 @@ function DayReview({ date, accountId }: { date: string; accountId: string | null
           <button type="button" className="btn-primary" style={{ minHeight: 44 }} disabled={!readyShare} onClick={shareDay}>Share image</button>
         </section>
       )}
+      </fieldset>
     </div>
-  );
-}
-
-function PointGroup(props: {
-  title: string; placeholder: string; points: ReviewPoint[]; trades: TradeRecord[]; timeZone: string;
-  open: boolean; onOpen: () => void; onCancel: () => void; onAdd: (text: string, tradeId: string | null) => void; onRemove: (id: string) => void;
-}) {
-  const [text, setText] = useState("");
-  const [tradeId, setTradeId] = useState("");
-  const label = (id: string) => props.trades.find((trade) => trade.id === id)?.symbol ?? "a trade";
-  return (
-    <section className="day-review-group">
-      <div className="day-review-group-head">
-        <h2>{props.title}</h2>
-        {!props.open && <button type="button" className="btn-ghost day-review-add" style={{ minHeight: 44, minWidth: 44 }} onClick={props.onOpen}>+ Add</button>}
-      </div>
-      <ul className="day-review-points">
-        {props.points.length === 0 && !props.open && <li className="day-review-group-empty">No notes yet.</li>}
-        {props.points.map((point) => (
-          <li key={point.id}>
-            <span>{point.text}{point.trade_id ? <span className="muted"> · about {label(point.trade_id)}</span> : null}</span>
-            <button type="button" className="btn-ghost" style={{ minHeight: 44, minWidth: 44 }} onClick={() => props.onRemove(point.id)} aria-label={`Delete ${props.title} point`}>Delete</button>
-          </li>
-        ))}
-      </ul>
-      {props.open && (
-        <form className="day-review-point-form" onSubmit={(event) => { event.preventDefault(); props.onAdd(text, tradeId || null); setText(""); setTradeId(""); }}>
-          <textarea value={text} maxLength={DAILY_REVIEW_LIMITS.pointText} rows={2} placeholder={props.placeholder} onChange={(event) => setText(event.target.value)} aria-label={props.title} />
-          <div className="day-review-point-row">
-            <select value={tradeId} onChange={(event) => setTradeId(event.target.value)} aria-label="About trade">
-              <option value="">Whole day</option>
-              {props.trades.map((trade) => <option key={trade.id} value={trade.id}>About {trade.symbol} · {formatListTime(trade.entry_time, props.timeZone)}</option>)}
-            </select>
-            <button type="submit" className="btn-primary" style={{ minHeight: 44 }} disabled={!text.trim()} aria-label={`Save ${props.title} point`}>Save point</button>
-            <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={props.onCancel} aria-label={`Cancel ${props.title} point`}>Cancel</button>
-          </div>
-        </form>
-      )}
-    </section>
   );
 }

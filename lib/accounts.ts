@@ -41,16 +41,64 @@ export interface AccountRules {
 export type AccountMode = "live" | "eval" | "sim" | "replay";
 export const ACCOUNT_MODES: readonly AccountMode[] = ["eval", "live", "sim", "replay"] as const;
 
+export type AccountEnvironment = "trading" | "practice";
+export type AccountPurpose = "eval" | "funded" | "personal" | "sim" | "practice";
+export type SimulatedRulesKind = "none" | "eval" | "funded";
+export type AccountLifecycle = "active" | "completed" | "passed" | "breached" | "archived";
+
 export function isAccountMode(value: unknown): value is AccountMode {
   return typeof value === "string" && (ACCOUNT_MODES as readonly string[]).includes(value);
 }
 
-export function accountMode(account?: Pick<TradingAccount, "mode"> | null): AccountMode {
-  return account && isAccountMode(account.mode) ? account.mode : "eval";
+/** A valid explicit environment wins. Legacy mode, never the account name or rules, supplies the default. */
+export function accountEnvironment(account?: { mode?: string; environment?: string } | null): AccountEnvironment {
+  if (account?.environment === "trading" || account?.environment === "practice") return account.environment;
+  return account?.mode === "replay" ? "practice" : "trading";
 }
 
-export function isReplayAccount(account?: Pick<TradingAccount, "mode"> | null): boolean {
-  return accountMode(account) === "replay";
+export function isPracticeAccount(account?: { mode?: string; environment?: string } | null): boolean {
+  return accountEnvironment(account) === "practice";
+}
+
+export function accountMode(account?: Pick<TradingAccount, "mode" | "environment" | "purpose"> | null): AccountMode {
+  if (isPracticeAccount(account)) return "replay";
+  if (isAccountMode(account?.mode) && account.mode !== "replay") return account.mode;
+  if (account?.purpose === "funded" || account?.purpose === "personal") return "live";
+  return account?.purpose === "sim" ? "sim" : "eval";
+}
+
+/** Compatibility predicate for existing journal consumers. */
+export function isReplayAccount(account?: Pick<TradingAccount, "mode" | "environment"> | null): boolean {
+  return isPracticeAccount(account);
+}
+
+export const ACCOUNT_PURPOSES: readonly AccountPurpose[] = ["eval", "funded", "personal", "sim", "practice"];
+export const ACCOUNT_LIFECYCLES: readonly AccountLifecycle[] = ["active", "completed", "passed", "breached", "archived"];
+export const SIMULATED_RULES_KINDS: readonly SimulatedRulesKind[] = ["none", "eval", "funded"];
+const PURPOSES = ACCOUNT_PURPOSES;
+const LIFECYCLES = ACCOUNT_LIFECYCLES;
+const SIMULATED_RULES = SIMULATED_RULES_KINDS;
+
+export function accountPurpose(account?: Pick<TradingAccount, "mode" | "environment" | "purpose"> | null): AccountPurpose {
+  if (account?.purpose && PURPOSES.includes(account.purpose)) return account.purpose;
+  const mode = accountMode(account);
+  if (mode === "replay") return "practice";
+  return mode === "live" ? "personal" : mode;
+}
+
+const PURPOSE_LABEL: Record<AccountPurpose, string> = {
+  eval: "Eval", funded: "Funded", personal: "Personal", sim: "Sim", practice: "Practice",
+};
+
+export function accountClassificationBadges(account: Pick<TradingAccount, "mode" | "environment" | "purpose" | "simulated_rules_kind">): string[] {
+  const purpose = accountPurpose(account);
+  if (!isPracticeAccount(account)) return ["Trading", PURPOSE_LABEL[purpose]];
+  const rules = account.simulated_rules_kind;
+  return rules === "eval" || rules === "funded" ? ["Practice", PURPOSE_LABEL[rules]] : ["Practice"];
+}
+
+export function isArchivedAccount(account: { archived?: boolean; lifecycle?: AccountLifecycle }): boolean {
+  return account.archived === true || account.lifecycle === "archived";
 }
 
 export interface TradingAccount {
@@ -67,6 +115,45 @@ export interface TradingAccount {
   r_size_cents: number | null;
   /** Defaults to `"eval"` when omitted on legacy accounts via `accountMode(account)`. */
   mode?: AccountMode;
+  environment?: AccountEnvironment;
+  purpose?: AccountPurpose;
+  simulated_rules_kind?: SimulatedRulesKind;
+  playbook_ids?: readonly string[];
+  target_reps?: number | null;
+  target_sessions?: number | null;
+  lifecycle?: AccountLifecycle;
+}
+
+type AccountClassification = Pick<TradingAccount, "mode" | "environment" | "purpose" | "simulated_rules_kind" |
+  "playbook_ids" | "target_reps" | "target_sessions" | "lifecycle">;
+
+function campaignTarget(value: unknown): number | null | undefined {
+  if (value === null) return null;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+function sanitizeClassification(account: AccountClassification & { archived?: boolean }): AccountClassification & { archived: boolean } {
+  const environment = account.environment === "trading" || account.environment === "practice" ? account.environment : undefined;
+  const purpose = account.purpose && PURPOSES.includes(account.purpose) ? account.purpose : undefined;
+  const lifecycle = account.lifecycle && LIFECYCLES.includes(account.lifecycle) ? account.lifecycle : undefined;
+  const simulatedRules = account.simulated_rules_kind;
+  const targetReps = campaignTarget(account.target_reps);
+  const targetSessions = campaignTarget(account.target_sessions);
+  const archived = isArchivedAccount(account);
+  return {
+    mode: accountMode({ mode: account.mode, environment, purpose }),
+    archived,
+    // Leave legacy fields absent so a legacy mode or archive edit still works after hydration.
+    ...(environment && { environment }),
+    ...(purpose && { purpose }),
+    ...(lifecycle && { lifecycle }),
+    ...(simulatedRules && SIMULATED_RULES.includes(simulatedRules) && { simulated_rules_kind: simulatedRules }),
+    ...(Array.isArray(account.playbook_ids) && {
+      playbook_ids: [...new Set(account.playbook_ids.filter((id): id is string => typeof id === "string" && !!id.trim()))],
+    }),
+    ...(targetReps !== undefined && { target_reps: targetReps }),
+    ...(targetSessions !== undefined && { target_sessions: targetSessions }),
+  };
 }
 
 /**
@@ -83,7 +170,9 @@ export interface BalanceCheck {
 
 export const NO_RULES: AccountRules = { max_loss_cents: null, drawdown: "trailing", daily_loss_cents: null, profit_target_cents: null };
 
-export function makeAccount(input: { id: string; name: string; starting_balance_cents: number; now: string; rules?: Partial<AccountRules>; r_size_cents?: number | null; mode?: AccountMode }): TradingAccount {
+export function makeAccount(input: AccountClassification & {
+  id: string; name: string; starting_balance_cents: number; now: string; rules?: Partial<AccountRules>; r_size_cents?: number | null;
+}): TradingAccount {
   return {
     id: input.id,
     user_id: DEFAULT_OWNER_USER_ID,
@@ -91,9 +180,8 @@ export function makeAccount(input: { id: string; name: string; starting_balance_
     starting_balance_cents: Math.round(input.starting_balance_cents),
     rules: { ...NO_RULES, ...input.rules },
     created_at: input.now,
-    archived: false,
     r_size_cents: isValidRSizeCents(input.r_size_cents) ? input.r_size_cents : null,
-    mode: accountMode(input),
+    ...sanitizeClassification(input),
   };
 }
 
@@ -251,14 +339,14 @@ export function accountSummary(account: TradingAccount, trades: TradeRecord[], c
 }
 
 /** The account a new trade defaults to: the one used last, if it still exists and is not archived. */
-export function defaultAccountId(accounts: TradingAccount[], trades: TradeRecord[]): string | null {
-  const live = new Set(accounts.filter((account) => !account.archived).map((account) => account.id));
+export function defaultAccountId(accounts: readonly TradingAccount[], trades: readonly TradeRecord[]): string | null {
+  const active = accounts.filter((account) => !isArchivedAccount(account));
+  const live = new Set(active.map((account) => account.id));
   const latest = trades
     .filter((trade) => !trade.is_sample && trade.account_id && live.has(trade.account_id))
     .sort((a, b) => Date.parse(b.entry_time) - Date.parse(a.entry_time))[0];
   if (latest?.account_id) return latest.account_id;
-  const first = accounts.find((account) => !account.archived);
-  return first ? first.id : null;
+  return active[0]?.id ?? null;
 }
 
 const isCents = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
@@ -280,9 +368,8 @@ export function sanitizeAccounts(raw: unknown): TradingAccount[] {
       starting_balance_cents: Math.round(account.starting_balance_cents),
       rules: { max_loss_cents: centsOrNull(rules.max_loss_cents), drawdown, daily_loss_cents: centsOrNull(rules.daily_loss_cents), profit_target_cents: centsOrNull(rules.profit_target_cents) },
       created_at: typeof account.created_at === "string" ? account.created_at : "",
-      archived: account.archived === true,
       r_size_cents: isValidRSizeCents(account.r_size_cents) ? account.r_size_cents : null,
-      mode: accountMode(account),
+      ...sanitizeClassification(account),
     }];
   });
 }
