@@ -1,17 +1,12 @@
-// CD-4 Day Card pure builder and canvas renderer (docs/23 §2, §6, OD-46).
-// Shared card frame (CARD_LAYOUT_TABLE for 4:5, 9:16, 1:1), 1px specular gold top edge,
-// process beats outcome (rules adherence %, net R, Shield privacy mode).
-import { formatDuration, formatMoney, formatPoints, formatR } from "./format.ts";
-import { playbookName } from "./playbooks.ts";
-import { formatSessionDate, sessionDate } from "./session.ts";
+// CD-4 Day Card and shared card graphics (docs/23 §2, §6, OD-46).
+import { clampScore } from "./mood.ts";
+import type { EnvironmentBands } from "./split-stats.ts";
 import { DEFAULT_CARD_THEME, getCardLayout } from "./shareCard.ts";
 import type { CardLayoutDimensions, CardSize } from "./shareCard.ts";
 import { getTheme } from "./theme.ts";
 import type { ChartTheme } from "./theme.ts";
-import { adherence, holdSeconds, isOpen, tradePnl, tradePoints } from "./trades.ts";
-import type { RSizeOptions, TradeRecord } from "./trades.ts";
-import { resolveRSize, resultR } from "./r-size.ts";
 
+export { buildDayCardData } from "./split-stats.ts";
 export interface DayCardTradeItem {
   id: string;
   symbol: string;
@@ -48,6 +43,7 @@ export interface DayCardData {
   closedTradeCount: number;
   openTradeCount: number;
   netR: number | null;
+  scoredTradeCount: number;
   formattedNetR: string;
   netPoints: number;
   formattedNetPoints: string;
@@ -62,8 +58,13 @@ export interface DayCardData {
   adherencePercent: number | null;
   playbookBreakdown: PlaybookDayCount[];
   trades: DayCardTradeItem[];
+  byEnvironment?: EnvironmentBands<DayCardData>;
 }
 
+export function formatDayBand(summary: DayCardData): string {
+  const money = summary.formattedNetMoney ? ` · ${summary.formattedNetMoney}` : "";
+  return `${summary.formattedNetR} (${summary.scoredTradeCount} scored) · ${summary.tradeCount} trades · ${summary.winCount}/${summary.closedTradeCount} W · ${summary.rulesFollowed}/${summary.rulesTotal} rules${money}`;
+}
 /**
  * File name for an exported Day Card PNG (docs/23 §2, §6, UX-72).
  * Never includes dollar figures, contract quantity, account IDs or balance.
@@ -73,161 +74,112 @@ export function dayCardFileName(sessionDateStr: string, size: CardSize = "4:5"):
   const sizeSuffix = size === "4:5" ? "" : `-${size.replace(":", "x")}`;
   return `day-${cleanDate}-card${sizeSuffix}.png`;
 }
+// Mood Shape drawing and pointer geometry.
+export interface MoodPathOptions {
+  /** Width and height of the square drawing, in user units. */
+  size: number;
+  /** Space kept clear around the outermost radius. */
+  padding?: number;
+  /** Radius fraction used for a score of 0, so a low spoke does not collapse into the centre. */
+  floor?: number;
+  /** Radius fraction an unknown spoke is drawn at. It is dashed and carries no meaning. */
+  unknownRadius?: number;
+}
+
+export interface MoodPoint {
+  x: number;
+  y: number;
+  /** Radians, 0 = right, measured clockwise in screen space. */
+  angle: number;
+  known: boolean;
+  /** Where the spoke ends at a score of 1. */
+  axisX: number;
+  axisY: number;
+}
+
+export interface MoodGeometry {
+  center: number;
+  radius: number;
+  /** Closed blob for the fill. */
+  fill: string;
+  /** Outline segments whose two ends are both scored. */
+  solid: string;
+  /** Outline segments that touch an unknown spoke. */
+  dashed: string;
+  points: MoodPoint[];
+}
+
+const fmt = (value: number) => (Math.round(value * 100) / 100).toString();
+
+/** Angle of spoke `index` of `count`, first spoke at the top, clockwise. */
+export function spokeAngle(index: number, count: number) {
+  return -Math.PI / 2 + (index * 2 * Math.PI) / count;
+}
+
+/** Map a 0–1 score to a radius fraction above the floor. */
+export function scoreRadius(value: number, floor: number) {
+  return floor + clampScore(value) * (1 - floor);
+}
 
 /**
- * Pure data builder for a trading day (docs/23 §6, CD-4).
- * Filters real trades for the given session date, computes Net R, integer-tick points,
- * process checklist adherence, and strips all dollars / contract sizes when shield is true.
+ * The blob outline: a closed uniform Catmull-Rom curve through one point per spoke, as cubic Béziers.
+ * Same family as d3-shape's `curveCatmullRomClosed`, written out so segments can be split into
+ * solid (both ends scored) and dashed (an end is unknown). Returns null below three spokes.
  */
-export function buildDayCardData(
-  targetDate: string,
-  trades: readonly TradeRecord[],
-  shield = true,
-  opts?: RSizeOptions,
-): DayCardData {
-  const matchingTrades = trades
-    .filter((trade) => {
-      if (trade.is_sample) return false;
-      if (!trade.entry_time) return false;
-      try {
-        const d = sessionDate(trade.entry_time);
-        return d === targetDate || trade.entry_time.startsWith(targetDate);
-      } catch {
-        return trade.entry_time.startsWith(targetDate);
-      }
-    })
-    .sort((a, b) => Date.parse(a.entry_time) - Date.parse(b.entry_time));
-
-  let closedTradeCount = 0;
-  let openTradeCount = 0;
-  let winCount = 0;
-  let lossCount = 0;
-  let scratchCount = 0;
-  let netPoints = 0;
-  let netMoneyTotal = 0;
-  let tradesWithMoney = 0;
-  let rulesFollowed = 0;
-  let rulesTotal = 0;
-
-  const rValues: number[] = [];
-  const playbookMap = new Map<string, { name: string; count: number; rList: number[] }>();
-
-  const tradeItems: DayCardTradeItem[] = matchingTrades.map((t) => {
-    const tradeOpen = isOpen(t);
-    if (tradeOpen) {
-      openTradeCount++;
-    } else {
-      closedTradeCount++;
-    }
-
-    const r = tradeOpen ? null : resultR(t, resolveRSize(t, opts?.accounts, opts?.prefs));
-    if (r != null) {
-      rValues.push(r);
-    }
-
-    const pts = tradeOpen ? null : tradePoints(t);
-    if (!tradeOpen && pts != null) {
-      netPoints += pts;
-      const rawPnl = tradePnl(t);
-      if (rawPnl != null) {
-        netMoneyTotal += rawPnl;
-        tradesWithMoney++;
-      }
-
-      if (pts > 0) winCount++;
-      else if (pts < 0) lossCount++;
-      else scratchCount++;
-    }
-
-    const score = adherence(t);
-    if (score) {
-      rulesFollowed += score.followed;
-      rulesTotal += score.total;
-    }
-
-    const resolvedPlaybookName =
-      playbookName(t.playbook_id) ??
-      (t.playbook_id ? playbookName(t.playbook_id.replace(/^pb-/, "")) ?? t.playbook_id : null);
-
-    const pbKey = t.playbook_id || "unassigned";
-    const pbEntry = playbookMap.get(pbKey) ?? {
-      name: resolvedPlaybookName || "Unassigned",
-      count: 0,
-      rList: [],
-    };
-    pbEntry.count++;
-    if (r != null) pbEntry.rList.push(r);
-    playbookMap.set(pbKey, pbEntry);
-
-    const pnlVal = shield || tradeOpen ? null : tradePnl(t);
-
+export function moodPath(values: Array<number | null>, options: MoodPathOptions): MoodGeometry | null {
+  const count = values.length;
+  if (count < 3) return null;
+  const padding = options.padding ?? 2;
+  const floor = options.floor ?? 0.12;
+  const unknownRadius = options.unknownRadius ?? 0.5;
+  const center = options.size / 2;
+  const radius = Math.max(0, center - padding);
+  const points: MoodPoint[] = values.map((value, index) => {
+    const angle = spokeAngle(index, count);
+    const fraction = value == null ? scoreRadius(unknownRadius, floor) : scoreRadius(value, floor);
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
     return {
-      id: t.id,
-      symbol: t.symbol,
-      direction: t.direction,
-      entryTime: t.entry_time,
-      exitTime: t.exit_time,
-      holdTimeText: formatDuration(holdSeconds(t)),
-      resultR: r,
-      formattedR: tradeOpen ? "OPEN" : formatR(r),
-      points: pts,
-      formattedPoints: tradeOpen ? "" : formatPoints(pts, t.symbol),
-      pnl: pnlVal,
-      formattedPnl: pnlVal != null ? formatMoney(pnlVal) : null,
-      playbookName: resolvedPlaybookName,
-      rulesFollowed: score ? score.followed : 0,
-      rulesTotal: score ? score.total : 0,
-      adherenceText: score ? `${score.followed}/${score.total}` : "—",
-      status: tradeOpen ? "open" : "closed",
+      x: center + cos * radius * fraction,
+      y: center + sin * radius * fraction,
+      angle,
+      known: value != null,
+      axisX: center + cos * radius,
+      axisY: center + sin * radius,
     };
   });
-
-  const netR = rValues.length > 0 ? rValues.reduce((sum, val) => sum + val, 0) : null;
-  const formattedNetR = formatR(netR);
-  const formattedNetPoints = formatPoints(netPoints);
-  const netMoney = shield || tradesWithMoney === 0 ? null : netMoneyTotal;
-  const formattedNetMoney = netMoney != null ? formatMoney(netMoney) : null;
-
-  const winRate = closedTradeCount > 0 ? Math.round((winCount / closedTradeCount) * 100) : null;
-  const adherencePercent = rulesTotal > 0 ? Math.round((rulesFollowed / rulesTotal) * 100) : null;
-
-  const playbookBreakdown: PlaybookDayCount[] = Array.from(playbookMap.entries()).map(([key, val]) => ({
-    playbookId: key,
-    name: val.name,
-    count: val.count,
-    netR: val.rList.length > 0 ? val.rList.reduce((s, r) => s + r, 0) : null,
-  }));
-
-  let formattedDateLabel = targetDate;
-  try {
-    formattedDateLabel = formatSessionDate(targetDate, true);
-  } catch {
-    formattedDateLabel = targetDate;
-  }
-
-  return {
-    sessionDate: targetDate,
-    dateLabel: formattedDateLabel,
-    shield,
-    tradeCount: matchingTrades.length,
-    closedTradeCount,
-    openTradeCount,
-    netR,
-    formattedNetR,
-    netPoints,
-    formattedNetPoints,
-    netMoney,
-    formattedNetMoney,
-    winCount,
-    lossCount,
-    scratchCount,
-    winRate,
-    rulesFollowed,
-    rulesTotal,
-    adherencePercent,
-    playbookBreakdown,
-    trades: tradeItems,
+  const at = (index: number) => points[(index + count) % count];
+  const segment = (index: number) => {
+    const p0 = at(index - 1);
+    const p1 = at(index);
+    const p2 = at(index + 1);
+    const p3 = at(index + 2);
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    return `C${fmt(c1x)},${fmt(c1y)} ${fmt(c2x)},${fmt(c2y)} ${fmt(p2.x)},${fmt(p2.y)}`;
   };
+  const move = (point: MoodPoint) => `M${fmt(point.x)},${fmt(point.y)}`;
+  const fill = `${move(points[0])}${points.map((_, index) => segment(index)).join("")}Z`;
+  const solid: string[] = [];
+  const dashed: string[] = [];
+  points.forEach((point, index) => {
+    const piece = `${move(point)}${segment(index)}`;
+    (point.known && at(index + 1).known ? solid : dashed).push(piece);
+  });
+  return { center, radius, fill, solid: solid.join(""), dashed: dashed.join(""), points };
+}
+
+/** Score at a point dragged along spoke `index`: the projection onto the axis, clamped to 0–1. */
+export function scoreAtPoint(x: number, y: number, index: number, count: number, size: number, options: Pick<MoodPathOptions, "padding" | "floor"> = {}) {
+  const padding = options.padding ?? 2;
+  const floor = options.floor ?? 0.12;
+  const center = size / 2;
+  const radius = Math.max(1e-9, center - padding);
+  const angle = spokeAngle(index, count);
+  const along = ((x - center) * Math.cos(angle) + (y - center) * Math.sin(angle)) / radius;
+  return Number(fmt(clampScore((along - floor) / (1 - floor))));
 }
 
 function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
@@ -238,7 +190,6 @@ function fitText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) 
   }
   return `${shortened}…`;
 }
-
 export interface RenderDayCardOptions {
   theme?: ChartTheme;
   size?: CardSize;
@@ -270,7 +221,6 @@ export function renderDayCardCanvas(
 
   const layout: CardLayoutDimensions = getCardLayout(size);
 
-  // 1. Frame: Background gradient
   const gradient = ctx.createLinearGradient(0, 0, layout.width, layout.height);
   gradient.addColorStop(0, theme.elevated);
   gradient.addColorStop(1, theme.chartBg);
@@ -281,12 +231,10 @@ export function renderDayCardCanvas(
   ctx.fillStyle = theme.goldMid;
   ctx.fillRect(0, 0, layout.width, 1);
 
-  // Carbon hairline border
   ctx.strokeStyle = theme.chartBorder;
   ctx.lineWidth = 1;
   ctx.strokeRect(0.5, 0.5, layout.width - 1, layout.height - 1);
 
-  // 2. Header Band: DAY · session date on left; SHIELD on right
   const headerY = layout.header.y;
   ctx.fillStyle = theme.textMuted;
   ctx.font = "700 24px system-ui";
@@ -300,13 +248,25 @@ export function renderDayCardCanvas(
     ctx.textAlign = "left";
   }
 
-  // Session Date Label in bold
   ctx.fillStyle = theme.textPrimary;
   ctx.font = "850 54px system-ui";
   const dateHeading = fitText(ctx, data.dateLabel, layout.width - layout.paddingX * 2 - 160);
   ctx.fillText(dateHeading, layout.paddingX, headerY + 92);
 
-  // 3. Main Area: Session Trades breakdown or empty discipline state (55%–60% of card height)
+  if (data.byEnvironment) {
+    const bands = [["Trading", data.byEnvironment.trading], ["Practice", data.byEnvironment.practice]] as const;
+    for (const [index, [label, summary]] of bands.entries()) {
+      const y = layout.main.y + 90 + index * Math.floor(layout.main.height / 2);
+      ctx.font = "800 32px system-ui";
+      ctx.fillStyle = theme.goldMid;
+      ctx.fillText(label, layout.paddingX, y);
+      ctx.font = "650 24px ui-monospace, monospace";
+      ctx.fillStyle = theme.textPrimary;
+      ctx.fillText(fitText(ctx, formatDayBand(summary), layout.main.width), layout.paddingX, y + 48);
+    }
+    return;
+  }
+
   ctx.fillStyle = theme.surface;
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") {
@@ -326,7 +286,6 @@ export function renderDayCardCanvas(
   const mainTopY = layout.main.y + 40;
 
   if (data.tradeCount === 0) {
-    // Zero-trade session: clean disciplined state (process beats outcome)
     const centerY = layout.main.y + layout.main.height / 2;
     ctx.textAlign = "center";
     ctx.fillStyle = theme.goldMid;
@@ -341,7 +300,6 @@ export function renderDayCardCanvas(
     ctx.fillText("n = 0 trades", layout.width / 2, centerY + 54);
     ctx.textAlign = "left";
   } else {
-    // Header inside main container
     ctx.fillStyle = theme.goldMid;
     ctx.font = "800 22px system-ui";
     ctx.fillText(`SESSION TRADES (${data.tradeCount})`, mainX, mainTopY);
@@ -353,7 +311,6 @@ export function renderDayCardCanvas(
     tradesToRender.forEach((tr, idx) => {
       const rowY = mainTopY + 24 + idx * rowH;
 
-      // Subtle row card surface
       ctx.fillStyle = theme.elevated;
       ctx.beginPath();
       if (typeof ctx.roundRect === "function") {
@@ -363,20 +320,17 @@ export function renderDayCardCanvas(
       }
       ctx.fill();
 
-      // Hairline border for row
       ctx.strokeStyle = theme.chartBorder;
       ctx.lineWidth = 1;
       ctx.stroke();
 
       const itemMidY = rowY + (rowH - 10) / 2;
 
-      // Col 1: Symbol & Direction arrow
       ctx.fillStyle = tr.direction === "LONG" ? theme.profit : theme.risk;
       ctx.font = "800 22px ui-monospace, monospace";
       const dirSymbol = tr.direction === "LONG" ? "▲" : "▼";
       ctx.fillText(`${tr.symbol} ${dirSymbol}`, mainX + 16, itemMidY + 6);
 
-      // Col 2: Playbook tag pill
       if (tr.playbookName) {
         ctx.font = "700 16px system-ui";
         const pbText = tr.playbookName.toUpperCase();
@@ -392,7 +346,6 @@ export function renderDayCardCanvas(
         ctx.fillText(pbText, pillLeft + 8, itemMidY + 5);
       }
 
-      // Col 3: Rules adherence text
       if (tr.rulesTotal > 0) {
         ctx.fillStyle = tr.rulesFollowed === tr.rulesTotal ? theme.profit : theme.textMuted;
         ctx.font = "650 18px system-ui";
@@ -408,7 +361,6 @@ export function renderDayCardCanvas(
       ctx.textAlign = "left";
     });
 
-    // Overflow note if trades exceed visible rows
     if (data.tradeCount > maxRows) {
       const overflowCount = data.tradeCount - maxRows;
       ctx.fillStyle = theme.textMuted;
@@ -419,11 +371,9 @@ export function renderDayCardCanvas(
     }
   }
 
-  // 4. Stats Row: 3 cells max (docs/23 §2)
   const statsY = layout.stats.y;
   const colWidth = Math.floor(layout.main.width / 3);
 
-  // Cell 1: TRADES count
   const x0 = layout.paddingX + 16;
   ctx.fillStyle = theme.textMuted;
   ctx.font = "650 22px system-ui";
@@ -433,7 +383,6 @@ export function renderDayCardCanvas(
   ctx.font = "750 32px ui-monospace, monospace";
   ctx.fillText(`n = ${data.tradeCount}`, x0, statsY + 68);
 
-  // Cell 2: NET R (Process outcome)
   const x1 = layout.paddingX + colWidth + 16;
   ctx.fillStyle = theme.textMuted;
   ctx.font = "650 22px system-ui";
@@ -444,12 +393,10 @@ export function renderDayCardCanvas(
   ctx.font = "750 32px ui-monospace, monospace";
   ctx.fillText(data.formattedNetR, x1, statsY + 68);
 
-  // Secondary detail under Net R: net points (safe under Shield)
   ctx.fillStyle = theme.textMuted;
   ctx.font = "600 18px ui-monospace, monospace";
   ctx.fillText(data.formattedNetPoints, x1, statsY + 94);
 
-  // Cell 3: PROCESS ADHERENCE (Process beats outcome!)
   const x2 = layout.paddingX + colWidth * 2 + 16;
   ctx.fillStyle = theme.textMuted;
   ctx.font = "650 22px system-ui";
@@ -465,7 +412,6 @@ export function renderDayCardCanvas(
   const rulesDetail = data.rulesTotal > 0 ? `${data.rulesFollowed}/${data.rulesTotal} RULES` : "NO RULES";
   ctx.fillText(rulesDetail, x2, statsY + 94);
 
-  // 5. Context Band: Playbooks, Win/Loss breakdown, discipline reminder
   let ctxY = layout.context.y + 24;
 
   if (data.playbookBreakdown.length > 0) {
@@ -480,7 +426,6 @@ export function renderDayCardCanvas(
     ctxY += 34;
   }
 
-  // Win / Loss / Scratch summary
   if (data.closedTradeCount > 0) {
     ctx.fillStyle = theme.textMuted;
     ctx.font = "650 20px system-ui";
@@ -490,12 +435,10 @@ export function renderDayCardCanvas(
     ctxY += 30;
   }
 
-  // Core philosophy badge
   ctx.fillStyle = theme.goldLight;
   ctx.font = "700 20px system-ui";
   ctx.fillText("PROCESS BEATS OUTCOME · DISCIPLINED EXECUTION", layout.paddingX + 16, ctxY);
 
-  // 6. Footer Band: MOGMINE · session date · n = sample
   const footerY = layout.footer.y + 24;
   ctx.fillStyle = theme.textMuted;
   ctx.font = "500 20px ui-monospace, monospace";

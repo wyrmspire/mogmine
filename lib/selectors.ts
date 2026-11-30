@@ -1,6 +1,7 @@
 // Pure list logic: grouping, filtering, day statistics, and running statistics across days (R-08a).
 // Lists never see candles (B-42).
-import { isReplayAccount } from "./accounts.ts";
+import { isPracticeAccount } from "./accounts.ts";
+import { filterToAccountView } from "./account-view.ts";
 import type { TradingAccount } from "./accounts.ts";
 import { formatSessionDate, offsetSessionDate, sessionDate, sessionWeekMonday } from "./session.ts";
 import { SETUP_TAGS, playbookName } from "./playbooks.ts";
@@ -10,27 +11,22 @@ import { resolveRSize, resultR } from "./r-size.ts";
 
 export type AccountScopeFilter = "real" | "replay" | "all";
 
-/** True when a trade belongs to an account whose mode is `"replay"`. */
+/** True when a trade belongs to a Practice account. */
 export function isReplayTrade(
   trade: Pick<TradeRecord, "account_id">,
-  accounts: readonly Pick<TradingAccount, "id" | "mode">[],
+  accounts: readonly Pick<TradingAccount, "id" | "mode" | "environment">[],
 ): boolean {
   if (trade.account_id == null) return false;
-  return isReplayAccount(accounts.find((item) => item.id === trade.account_id));
+  return isPracticeAccount(accounts.find((item) => item.id === trade.account_id));
 }
 
-/** Filter trades by account scope: `"real"` (non-replay + unassigned), `"replay"`, or `"all"`. */
+/** Filter trades by the corresponding journal read view. */
 export function filterByAccountScope<T extends Pick<TradeRecord, "account_id">>(
   trades: readonly T[],
-  accounts: readonly Pick<TradingAccount, "id" | "mode">[],
+  accounts: readonly Pick<TradingAccount, "id" | "mode" | "environment">[],
   scope: AccountScopeFilter,
 ): T[] {
-  if (scope === "all") return [...trades];
-  const replayIds = new Set(accounts.filter(isReplayAccount).map((account) => account.id));
-  return trades.filter((trade) => {
-    const replay = trade.account_id != null && replayIds.has(trade.account_id);
-    return scope === "replay" ? replay : !replay;
-  });
+  return filterToAccountView(trades, accounts, scope === "replay" ? "practice" : scope);
 }
 
 export interface DayStats {
@@ -317,16 +313,13 @@ export interface RunningStats {
 }
 
 export interface RunningStatsOptions {
-  accounts?: readonly (Pick<TradingAccount, "id" | "mode"> & Partial<Pick<TradingAccount, "r_size_cents">>)[];
+  accounts?: readonly (Pick<TradingAccount, "id" | "mode" | "environment"> & Partial<Pick<TradingAccount, "r_size_cents">>)[];
   prefs?: RSizeOptions["prefs"];
-  /** Include trades on `mode: "replay"` accounts. Default false (excluded when `accounts` is supplied). */
+  /** Accept pre-scoped or explicitly unfiltered input. For account views use computeScopedRunningStats. */
   includeReplay?: boolean;
 }
 
 function summarizeTrades(trades: TradeRecord[], opts?: RunningStatsOptions): SummaryStats {
-  const rSizeOpts: RSizeOptions | undefined = opts
-    ? { accounts: opts.accounts as RSizeOptions["accounts"], prefs: opts.prefs }
-    : undefined;
   let wins = 0, losses = 0, scratches = 0, grossCents = 0, pricedCount = 0, unpriceableCount = 0;
   let totalR = 0, withR = 0, checklistFollowedSum = 0, checklistTotalSum = 0, perfectTrades = 0, gradedTrades = 0;
 
@@ -341,7 +334,7 @@ function summarizeTrades(trades: TradeRecord[], opts?: RunningStatsOptions): Sum
     } else {
       unpriceableCount += 1;
     }
-    const r = resultR(trade, resolveRSize(trade, rSizeOpts?.accounts, rSizeOpts?.prefs));
+    const r = resultR(trade, resolveRSize(trade, opts?.accounts, opts?.prefs));
     if (r != null) { totalR += r; withR += 1; }
     const score = adherence(trade);
     if (score) {
@@ -367,14 +360,14 @@ function summarizeTrades(trades: TradeRecord[], opts?: RunningStatsOptions): Sum
 /**
  * Running statistics across closed real trades (R-08a). The caller supplies the
  * current instant and calendar windows use New York session dates at exit.
- * Excludes `mode: "replay"` account trades when `opts?.accounts` is passed unless `opts.includeReplay` is true.
+ * Defaults to the Trading view when a catalog is supplied.
  */
 export function runningStats(
   trades: readonly TradeRecord[],
   now: number | string,
   opts?: RunningStatsOptions,
 ): RunningStats {
-  const scoped = !opts?.includeReplay && opts?.accounts?.length
+  const scoped = !opts?.includeReplay && opts?.accounts
     ? filterByAccountScope(trades, opts.accounts, "real")
     : trades;
   let excludedSampleCount = 0, excludedOpenCount = 0;
