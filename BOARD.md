@@ -12,13 +12,18 @@
 > - **Never** blend `trading`, `practice`, and `lab` hypothetical totals (`DS-05`).
 > - **Never** call `isReplayAccount` / `isPracticeAccount` inside ad-hoc screen `.filter(` — route read scoping through `lib/account-view.ts`.
 
+> **2026-11-30 — Wave MM-W10 integrated** (B1–B7, B9 merged and wired; B8 not started). Workspace shell and landing,
+> `/practice`, pass-linked trades/plans/reviews, `practice_sessions` + `lab_projects` collections with sync and backup,
+> agent `created_by` stamp and acknowledgement, API account-classification checks. **Before deploy: apply
+> `20261129230000_mogmine_practice_and_lab_containers.sql`.** Details: [notes/handoffs/2026-11-30-w10-integration.md](notes/handoffs/2026-11-30-w10-integration.md).
+
 ## 0. Current Baseline & Ops Context (2026-11-29)
 
 1. **Completed on `main` / current branch (`c2a607b`):**
    - Waves `MM-W6` (`1cb660d`, `d473e43`, `3b27d9a`), `MM-W7` (`d071b97`), `MM-W8` (`2edd1ae`), `MM-W9` (`1c10979`, `2,011/2,011` tests green), Daily Review full-indicator charts (`dd2a98f`), initial `account-view.ts` header filter (`5b0fed2`), and the revised Three-Workspace & Account-Scope spec (`docs/30-account-scope.md`, `OD-57`).
    - Vercel `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` are live (`D-015`). `mogmine_agent_write_safety` and `add_tradingview_market_source` are applied on `showmob-dev`.
 2. **External ops items still queued (non-blocking for `MM-W10`):**
-   - One-click SQL execution of `20261128141048_retire_legacy_bars_table.sql` (and `MM-W10`'s additive `20261129230000_mogmine_practice_and_lab_containers.sql` once merged) on `showmob-dev`.
+   - One-click SQL execution of `20261129041330_retire_legacy_bars_table.sql` (and `MM-W10`'s additive `20261129230000_mogmine_practice_and_lab_containers.sql` once merged) on `showmob-dev`.
    - Set `TRADINGVIEW_WEBHOOK_SECRET` in Vercel before enabling the `"MogMine Bar Streamer"` TradingView alert.
 3. **Hard guardrails enforced by CI tests:**
    - **No hollow candles (`D-013`)** and **continuous ~1px zoom (`D-014`)** are locked owner decisions — never revert them.

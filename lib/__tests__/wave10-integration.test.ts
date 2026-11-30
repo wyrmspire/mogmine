@@ -20,6 +20,8 @@ import { sanitizePrefs } from "../prefs-sanitize.ts";
 import { DEFAULT_OWNER_USER_ID, normalizeTrade } from "../trades.ts";
 import { workspaceForPath, WORKSPACE_HOME } from "../workspace-state.ts";
 import { createFakeSupabase } from "./fake-supabase.ts";
+import { computeDefaultHoldoutSplit } from "../strategy-lab/holdout.ts";
+import { createResearchProject } from "../strategy-lab/projects.ts";
 
 const owner = DEFAULT_OWNER_USER_ID;
 const day = "2026-10-14";
@@ -166,5 +168,51 @@ describe("Backups carry Practice sessions", () => {
     assert.ok(parsed.ok);
     assert.deepEqual(parsed.ok && parsed.practice_sessions?.map((session) => session.id), ["pass-1"]);
     assert.equal(parsed.ok && parsed.trades[0].practice_session_id, "pass-1");
+  });
+
+  it("round-trips Strategy Lab research projects", () => {
+    const project = createResearchProject({ name: "Morning study", playbook_id: null, playbook_version: null, r_size_cents: 30_000,
+      r_basis_account_id: null, hypothesis: null }, "study", owner, now, computeDefaultHoldoutSplit(["2026-11-23", "2026-11-24"]));
+    assert.ok(project);
+    const backup = buildBackup([trade("t")], undefined, undefined, undefined, undefined, undefined,
+      undefined, undefined, undefined, undefined, undefined, undefined, null, [project]);
+    const parsed = parseBackupFile(JSON.stringify(backup));
+    assert.ok(parsed.ok);
+    assert.deepEqual(parsed.ok && parsed.lab_projects?.map((item) => item.id), ["study"]);
+  });
+});
+
+describe("Account classification at the API boundary", () => {
+  const base = { id: "x", name: "X", starting_balance_cents: 5_000_000 };
+  const setup = async () => {
+    const db = createFakeSupabase(owner);
+    const repo = createSupabaseAdapter({ client: db, candles: createMemoryCandleStore() }).repositories;
+    return createJournalCommands(repo, owner);
+  };
+
+  it("refuses unknown values and contradictions instead of reinterpreting them", async () => {
+    const commands = await setup();
+    const refused = [
+      { environment: "lab" }, { purpose: "casino" }, { lifecycle: "done" }, { simulated_rules_kind: "prop" },
+      { target_reps: 0 }, { target_reps: 2.5 }, { playbook_ids: [1] },
+      { environment: "trading", mode: "replay" }, { environment: "practice", mode: "eval" },
+      { environment: "trading", purpose: "practice" }, { environment: "practice", purpose: "eval" },
+      { environment: "trading", simulated_rules_kind: "eval" },
+    ];
+    for (const extra of refused) {
+      const result = await commands.create("accounts", { ...base, id: `x-${JSON.stringify(extra)}`, ...extra });
+      assert.equal(result.ok, false, JSON.stringify(extra));
+    }
+    const ok = await commands.create("accounts", { ...base, environment: "practice", purpose: "practice", simulated_rules_kind: "eval", target_reps: 100 });
+    assert.ok(ok.ok, JSON.stringify(ok));
+  });
+
+  it("keeps an account's environment fixed after creation", async () => {
+    const commands = await setup();
+    assert.ok((await commands.create("accounts", { ...base, mode: "eval" })).ok);
+    const moved = await commands.update("accounts", "x", { mode: "replay" });
+    assert.equal(moved.ok, false);
+    const renamed = await commands.update("accounts", "x", { name: "Eval 50K" });
+    assert.ok(renamed.ok, JSON.stringify(renamed));
   });
 });

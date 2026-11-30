@@ -1,6 +1,9 @@
 import type { WorkspaceResumeState } from "../workspace-state.ts";
 import { normalizeSessions, type HoldoutSplit } from "./holdout.ts";
 
+export const LAB_PROJECTS_STORAGE_KEY = "mogmine-strategy-lab-projects-v1";
+export const labProjectsStorageKey = (ownerId: string) => `${LAB_PROJECTS_STORAGE_KEY}:${encodeURIComponent(ownerId)}`;
+
 export const LAB_PROJECTS_TABLE = "mogmine_lab_projects";
 const STATUSES = ["exploring", "frozen", "validated", "rejected", "archived"] as const;
 const TABS = ["mark", "recipes", "runs"] as const;

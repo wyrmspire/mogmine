@@ -5,7 +5,7 @@ import { contractFor } from "../persistence/registry.ts";
 import { isStopMove, normalizeTrade, toTicks, validateTradeInput } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
 import { validateFutureTimes } from "../entry-form.ts";
-import { isAccountMode, sanitizeAccounts, sanitizeBalanceChecks } from "../accounts.ts";
+import { ACCOUNT_LIFECYCLES, ACCOUNT_PURPOSES, SIMULATED_RULES_KINDS, isAccountMode, sanitizeAccounts, sanitizeBalanceChecks } from "../accounts.ts";
 import type { BalanceCheck, TradingAccount } from "../accounts.ts";
 import { isValidRSizeCents, isValidStatedRiskR, resolveRSize, riskCents } from "../r-size.ts";
 import { stopMoveError } from "../stop-facts.ts";
@@ -106,12 +106,40 @@ export function parseTrade(raw: unknown, nowMs = Date.now()): Parsed<TradeRecord
 }
 
 /** Money is integer cents. The sanitizer rounds a fractional amount silently, so the command layer refuses it first. */
+/**
+ * W10 boundary check: the classification fields must be known values and must agree with each other, so a write is
+ * refused rather than silently reinterpreted (the reconciler lets `environment` win over `mode`).
+ */
+function classificationProblem(raw: Record<string, unknown>): string | null {
+  const { environment, purpose, simulated_rules_kind: rules, lifecycle, mode, playbook_ids: playbooks } = raw;
+  if (environment !== undefined && environment !== "trading" && environment !== "practice") return "Account environment must be trading or practice.";
+  if (purpose !== undefined && !(ACCOUNT_PURPOSES as readonly unknown[]).includes(purpose)) return `Account purpose must be one of ${ACCOUNT_PURPOSES.join(", ")}.`;
+  if (rules !== undefined && !(SIMULATED_RULES_KINDS as readonly unknown[]).includes(rules)) return `simulated_rules_kind must be one of ${SIMULATED_RULES_KINDS.join(", ")}.`;
+  if (lifecycle !== undefined && !(ACCOUNT_LIFECYCLES as readonly unknown[]).includes(lifecycle)) return `Account lifecycle must be one of ${ACCOUNT_LIFECYCLES.join(", ")}.`;
+  for (const field of ["target_reps", "target_sessions"] as const) {
+    const value = raw[field];
+    if (value != null && !(typeof value === "number" && Number.isSafeInteger(value) && value > 0)) return `${field} must be a whole number above 0, or null.`;
+  }
+  if (playbooks !== undefined && (!Array.isArray(playbooks) || playbooks.some((id) => typeof id !== "string"))) return "playbook_ids must be a list of playbook ids.";
+  const practice = environment === undefined ? (mode === undefined ? undefined : mode === "replay") : environment === "practice";
+  if (environment !== undefined && mode !== undefined && (mode === "replay") !== (environment === "practice")) {
+    return "mode and environment disagree: a Practice account has mode replay, a Trading account does not.";
+  }
+  if (purpose !== undefined && practice !== undefined && (purpose === "practice") !== practice) {
+    return "purpose and environment disagree: purpose practice belongs to Practice accounts only.";
+  }
+  if (rules !== undefined && rules !== "none" && practice === false) return "simulated_rules_kind is for Practice accounts.";
+  return null;
+}
+
 export const accountParser = (raw: unknown): Parsed<TradingAccount> => {
   const rules = isObject(raw) && isObject(raw.rules) ? raw.rules : {};
   const wholeOrAbsent = (value: unknown) => value === undefined || value === null || Number.isInteger(value);
   if (!isObject(raw) || !Number.isInteger(raw.starting_balance_cents)) return bad("An account needs a whole-cent starting balance.");
   if (raw.r_size_cents != null && !isValidRSizeCents(raw.r_size_cents)) return bad("Account R size must be whole cents between $1 and $100,000.");
   if (raw.mode !== undefined && !isAccountMode(raw.mode)) return bad("Account mode must be eval, live, sim, or replay.");
+  const classification = classificationProblem(raw);
+  if (classification) return bad(classification);
   if (!["max_loss_cents", "daily_loss_cents", "profit_target_cents"].every((field) => wholeOrAbsent(rules[field]))) {
     return bad("Account limits are whole cents only.");
   }

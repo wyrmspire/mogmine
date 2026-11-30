@@ -78,7 +78,7 @@ function TodayView() {
   const rolledOver = viewingToday && todayDate > closedDate;
 
   const trades = withSamples(journal.trades, prefs.showSamples);
-  const preOpen = viewingToday && isPreOpenWarmupWindow(journal.trades, now).show;
+  const preOpen = viewingToday && isPreOpenWarmupWindow(journal.trades, now, { accounts: accounts.accounts, prefs }).show;
   const groups = groupByDay(trades, { accounts: accounts.accounts, prefs });
 
   const replayAccountIds = new Set(accounts.accounts.filter((account) => isReplayAccount(account)).map((account) => account.id));

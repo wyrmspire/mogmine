@@ -113,7 +113,7 @@ export function DrillScreen() {
   const trade = deck ? byId.get(deck.trade_ids[position]) : undefined;
 
   if (!deck) {
-    const warm = warmupDeck(journal.trades, now, hasBars, now);
+    const warm = warmupDeck(journal.trades, now, hasBars, now, undefined, rSize);
     const hasReadyDeck = warm.trade_ids.length > 0 || Boolean(misses?.trade_ids.length);
     return (
       <div className="page drill-page">
@@ -131,7 +131,7 @@ export function DrillScreen() {
               <option value="">Choose a playbook…</option>
               {playbooks.map((id) => <option key={id} value={id}>{playbookName(id) ?? id}</option>)}
             </select>
-            <button type="button" className="btn-secondary" disabled={!playbook} onClick={() => start(playbookDeck(journal.trades, playbook, now, hasBars), playbookName(playbook) ?? "Playbook", playbook)} aria-label={playbook ? `Start drill for playbook ${playbookName(playbook) ?? playbook}` : "Start playbook drill"}>Start</button>
+            <button type="button" className="btn-secondary" disabled={!playbook} onClick={() => start(playbookDeck(journal.trades, playbook, now, hasBars, rSize), playbookName(playbook) ?? "Playbook", playbook)} aria-label={playbook ? `Start drill for playbook ${playbookName(playbook) ?? playbook}` : "Start playbook drill"}>Start</button>
           </div>
           <SkipLine skipped={warm.skipped} />
         </div>

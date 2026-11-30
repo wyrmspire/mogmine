@@ -3,7 +3,7 @@
 import { TIMEFRAME_MINUTES, isOpen, processRead } from "./trades.ts";
 import { resolveRSize, resultR } from "./r-size.ts";
 import type { Candle, RSizeOptions, Timeframe, TradeRecord } from "./trades.ts";
-import { clampScore, spokeById, spokeIdFor, userSetSpokes } from "./mood.ts";
+import { spokeById, spokeIdFor, userSetSpokes } from "./mood.ts";
 import type { MoodRecord, MoodSpokeRegistry } from "./mood.ts";
 import { summarizeAccountView } from "./split-stats.ts";
 import type { AccountScopeOptions, EnvironmentBands } from "./split-stats.ts";

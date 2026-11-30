@@ -72,9 +72,12 @@ export function isReplayAccount(account?: Pick<TradingAccount, "mode" | "environ
   return isPracticeAccount(account);
 }
 
-const PURPOSES: readonly AccountPurpose[] = ["eval", "funded", "personal", "sim", "practice"];
-const LIFECYCLES: readonly AccountLifecycle[] = ["active", "completed", "passed", "breached", "archived"];
-const SIMULATED_RULES: readonly SimulatedRulesKind[] = ["none", "eval", "funded"];
+export const ACCOUNT_PURPOSES: readonly AccountPurpose[] = ["eval", "funded", "personal", "sim", "practice"];
+export const ACCOUNT_LIFECYCLES: readonly AccountLifecycle[] = ["active", "completed", "passed", "breached", "archived"];
+export const SIMULATED_RULES_KINDS: readonly SimulatedRulesKind[] = ["none", "eval", "funded"];
+const PURPOSES = ACCOUNT_PURPOSES;
+const LIFECYCLES = ACCOUNT_LIFECYCLES;
+const SIMULATED_RULES = SIMULATED_RULES_KINDS;
 
 export function accountPurpose(account?: Pick<TradingAccount, "mode" | "environment" | "purpose"> | null): AccountPurpose {
   if (account?.purpose && PURPOSES.includes(account.purpose)) return account.purpose;

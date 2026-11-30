@@ -32,10 +32,7 @@ const TRADE_BASE_PROPERTIES: Record<string, OpenApiSchema> = {
   id: { type: "string", minLength: 1 },
   user_id: { type: "string" },
   account_id: { type: ["string", "null"] },
-  practice_session_id: {
-    type: ["string", "null"],
-    description: "W10: the Practice pass this trade belongs to. Requires a Practice account_id. Omit for Trading trades.",
-  },
+  practice_session_id: { type: ["string", "null"], description: "W10: the Practice pass this trade belongs to; needs a Practice account_id." },
   symbol: { type: "string", enum: [...SYMBOLS] },
   yahoo_ticker: { type: "string" },
   direction: { type: "string", enum: ["LONG", "SHORT"] },
@@ -83,7 +80,6 @@ const TRADE_BASE_PROPERTIES: Record<string, OpenApiSchema> = {
 
 export const TradeRecordSchema: OpenApiSchema = {
   type: "object",
-  // created_by is read-only: the server stamps it on an agent create and ignores it on writes.
   description:
     "Journal trade shape for /records/trades and /checks/trade. Commentary-only note fields (HR-1): never restate prices, " +
     "stop distance, contract count, dollar risk, R, or exit_reason. Standard R unit is $300 (r_size_cents = 30000); " +

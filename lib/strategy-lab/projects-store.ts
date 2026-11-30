@@ -1,8 +1,9 @@
-import { useMemo, useSyncExternalStore } from "react";
-import { projectObject, sanitizeResearchProject, type ResearchProject } from "./projects.ts";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { createCollectionSync, type CollectionSync } from "../persistence/store-sync.ts";
+import { DEFAULT_OWNER_USER_ID } from "../trades.ts";
+import { labProjectsStorageKey, projectObject, sanitizeResearchProject, type ResearchProject } from "./projects.ts";
 
-export const LAB_PROJECTS_STORAGE_KEY = "mogmine-strategy-lab-projects-v1";
-export const labProjectsStorageKey = (ownerId: string) => `${LAB_PROJECTS_STORAGE_KEY}:${encodeURIComponent(ownerId)}`;
+export { LAB_PROJECTS_STORAGE_KEY, labProjectsStorageKey } from "./projects.ts";
 
 export interface ResearchProjectsState {
   selectedProjectId: string | null;
@@ -101,7 +102,39 @@ function subscribe(listener: () => void) {
   };
 }
 
+// Remote sync (#190 pattern, W10 integration) for the device owner: the device blob is written first, then the list
+// is copied to `mogmine_lab_projects` in the background. Pulled rows are stamped with the device owner, because the
+// parser refuses a blob whose projects name another owner.
+let labSync: CollectionSync | null = null;
+
+function syncFor(ownerId: string): CollectionSync | null {
+  if (ownerId !== DEFAULT_OWNER_USER_ID || typeof window === "undefined") return null;
+  labSync ??= createCollectionSync<ResearchProject>({
+    key: "lab_projects",
+    getLocal: () => {
+      const state = parseResearchProjects(window.localStorage.getItem(labProjectsStorageKey(ownerId)), ownerId);
+      return state.ok ? state.value.projects : [];
+    },
+    apply: (next) => {
+      const key = labProjectsStorageKey(ownerId);
+      const current = parseResearchProjects(window.localStorage.getItem(key), ownerId);
+      const projects = next.flatMap((raw) => {
+        const project = sanitizeResearchProject({ ...raw, user_id: ownerId });
+        return project ? [project] : [];
+      });
+      const selected = current.ok && projects.some((project) => project.id === current.value.selectedProjectId)
+        ? current.value.selectedProjectId : null;
+      try {
+        window.localStorage.setItem(key, JSON.stringify({ selectedProjectId: selected, projects }));
+        window.dispatchEvent(new Event(CHANGED));
+      } catch { /* device storage full or blocked: the remote copy stays for the next pull */ }
+    },
+  });
+  return labSync;
+}
+
 export function useResearchProjects(ownerId: string) {
+  useEffect(() => { syncFor(ownerId)?.start(); }, [ownerId]);
   const raw = useSyncExternalStore(subscribe, () => {
     try { return window.localStorage.getItem(labProjectsStorageKey(ownerId)); } catch { return UNAVAILABLE; }
   }, serverSnapshot);
@@ -115,12 +148,48 @@ export async function dispatchResearchProjectAction(
 ): Promise<StoreResult<ResearchProjectsState>> {
   const save = () => {
     const result = saveResearchProjectAction(window.localStorage, ownerId, action, new Date().toISOString());
-    if (result.ok) window.dispatchEvent(new Event(CHANGED));
+    if (result.ok) {
+      window.dispatchEvent(new Event(CHANGED));
+      if (action.type !== "select") syncFor(ownerId)?.changed();
+    }
     return result;
   };
   try {
     return await (navigator.locks ? navigator.locks.request(labProjectsStorageKey(ownerId), save) : save());
   } catch {
     return unavailable;
+  }
+}
+
+/** Backup (W10): the device owner's research projects. */
+export function getLabProjectsBackup(ownerId = DEFAULT_OWNER_USER_ID): ResearchProject[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const state = parseResearchProjects(window.localStorage.getItem(labProjectsStorageKey(ownerId)), ownerId);
+    return state.ok ? state.value.projects : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Restore: merge by id, the backup's copy wins; projects only on this device stay. Rows are stamped with the owner. */
+export function restoreLabProjects(raw: readonly unknown[], ownerId = DEFAULT_OWNER_USER_ID): boolean {
+  if (typeof window === "undefined") return false;
+  const key = labProjectsStorageKey(ownerId);
+  try {
+    const current = parseResearchProjects(window.localStorage.getItem(key), ownerId);
+    const kept = current.ok ? current.value : { selectedProjectId: null, projects: [] };
+    const incoming = raw.flatMap((item) => {
+      const project = sanitizeResearchProject({ ...(item as object), user_id: ownerId });
+      return project ? [project] : [];
+    });
+    const ids = new Set(incoming.map((project) => project.id));
+    const projects = [...kept.projects.filter((project) => !ids.has(project.id)), ...incoming];
+    window.localStorage.setItem(key, JSON.stringify({ selectedProjectId: kept.selectedProjectId, projects }));
+    window.dispatchEvent(new Event(CHANGED));
+    syncFor(ownerId)?.changed();
+    return true;
+  } catch {
+    return false;
   }
 }

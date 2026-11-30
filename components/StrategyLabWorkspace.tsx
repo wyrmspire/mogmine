@@ -180,7 +180,7 @@ function LabWorkspace({ lab, persistence, playbookParam, tradeParam }: {
     lab.update((current) => attachProjectRecipes(current, added.map((recipe) => recipe.id)));
     setNotice(`Loaded ${added.length} starter MES recipe${added.length === 1 ? "" : "s"}.`);
   }
-  async function executeRun(recipe: Recipe, anchorDate = archiveAnchor ?? sessionDate(Date.now())) {
+  async function executeRun(recipe: Recipe, anchorDate = archiveAnchor ?? sessionDate(new Date().getTime())) {
     if (running.current) return;
     running.current = true;
     setTab("runs");
@@ -219,7 +219,7 @@ function LabWorkspace({ lab, persistence, playbookParam, tradeParam }: {
       const runId = newProjectId();
       const persisted = toPersistedRun(result, {
         id: runId,
-        createdAt: Date.now(),
+        createdAt: new Date().getTime(),
         accountName: runAcct?.name ?? null,
       });
       if (persisted) persistence.persistRun(persisted);
