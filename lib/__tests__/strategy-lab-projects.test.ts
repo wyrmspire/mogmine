@@ -83,7 +83,7 @@ test("holdout and run attachments survive reload and preserve inspected sessions
 });
 
 test("maps only the writable columns of the frozen Lab SQL table with matching owner and ID", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261129230000_mogmine_practice_and_lab_containers.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../supabase/migrations/20261130051555_mogmine_practice_and_lab_containers.sql", import.meta.url), "utf8");
   const table = sql.slice(sql.indexOf(`create table public.${LAB_PROJECTS_TABLE} (`)).split("\n);")[0];
   assert.match(table, /primary key \(user_id, id\)/);
   assert.match(table, /status text not null generated always as \(record->>'status'\)/);

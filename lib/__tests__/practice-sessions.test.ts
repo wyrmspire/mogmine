@@ -181,7 +181,7 @@ test("campaign results count only distinct, owned session reps and expose actual
 });
 
 test("migration adds only the two MogMine containers and extends owner-scoped restore", () => {
-  const path = "../../supabase/migrations/20261129230000_mogmine_practice_and_lab_containers.sql";
+  const path = "../../supabase/migrations/20261130051555_mogmine_practice_and_lab_containers.sql";
   const sql = readFileSync(new URL(path, import.meta.url), "utf8");
   const tables = ["mogmine_practice_sessions", "mogmine_lab_projects"];
   const predicate = "user_id = (select auth.uid()) and (select public.mogmine_is_allowed())";

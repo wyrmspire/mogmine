@@ -285,7 +285,7 @@ test("migration: bars are written only by service_role; authenticated reads only
   assert.match(archive, /force row level security/);
   assert.match(archive, /grant select on table public\.mogmine_market_candles to authenticated/);
   assert.match(archive, /grant select, insert, update, delete on table public\.mogmine_market_candles to service_role/);
-  const retirement = migration("20261129041330_retire_legacy_bars_table.sql");
+  const retirement = migration("20261130051600_retire_legacy_bars_table.sql");
   assert.match(retirement, /to_regclass\('public\.mogmine_bars_1m'\)/);
   assert.match(retirement, /if exists \(select 1 from public\.mogmine_bars_1m\) then\s+raise exception/);
   assert.deepEqual(retirement.match(/drop table [^;]+/g), ["drop table public.mogmine_bars_1m"]);

@@ -32,14 +32,16 @@ account and pass, Practice day reviews save, Strategy Lab resumes its project th
 - **B1's explicit-empty views stand**: a selection whose accounts are gone stays empty rather than becoming "real".
 - **Migration files renamed to the applied versions** (`20261129041303_mogmine_agent_write_safety`,
   `20261129041317_add_tradingview_market_source`) and the unapplied retire-bars migration moved after them
-  (`20261129041330`), so `supabase db push` neither re-applies nor rejects out-of-order files. SQL unchanged.
+  (`20261130051600`), so `supabase db push` neither re-applies nor rejects out-of-order files. SQL unchanged.
 
-## Must happen before deploying this branch
+## Database
 
-1. Apply `supabase/migrations/20261129230000_mogmine_practice_and_lab_containers.sql` on `showmob-dev` (creates
-   `mogmine_practice_sessions` and `mogmine_lab_projects`). Without it, sync for those two collections reports an error
-   (device copies are unaffected).
-2. `20261129041330_retire_legacy_bars_table.sql` is still unapplied (unchanged from before).
+1. **Applied 2026-11-30** on `showmob-dev`: `20261130051555_mogmine_practice_and_lab_containers` (recorded version;
+   the repo file was renamed from `20261129230000` to match). Verified: both tables exist with RLS, policies
+   `mogmine_practice_sessions_own` / `mogmine_lab_projects_own`, touch triggers, and `mogmine_replace_rows` allows all
+   14 tables. Security advisors list nothing new for `mogmine_`.
+2. `20261130051600_retire_legacy_bars_table.sql` is still unapplied (owner has not approved it). Renamed so it sorts
+   after the latest applied version.
 
 ## Verification (this machine)
 
