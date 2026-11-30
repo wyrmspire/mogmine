@@ -2,6 +2,10 @@
 import { DEFAULT_TIME_ZONE, TIME_ZONE_OPTIONS } from "./time.ts";
 import { DEFAULT_ACCOUNT_VIEW, sanitizeAccountView } from "./account-view.ts";
 import type { AccountView } from "./account-view.ts";
+import {
+  DEFAULT_WORKSPACE_RESUME, DEFAULT_WORKSPACE_VIEWS, DEFAULT_WORKSPACE_WRITE_TARGETS, isWorkspaceId,
+} from "./workspace-state.ts";
+import type { WorkspaceId, WorkspaceResumeState, WorkspaceViews, WorkspaceWriteTargets } from "./workspace-state.ts";
 
 export type GoldPreset = "bullion" | "champagne" | "amber" | "platinum";
 export type Palette = "classic" | "blue-orange";
@@ -49,8 +53,12 @@ export interface Prefs {
   reviewCardOrientation: ReviewCardOrientation;
   /** Account-scoped, remotely synced focus pins. `*` is the all-accounts scope. */
   currentFocusByAccount?: Record<string, CurrentFocusPreference>;
-  /** Which accounts the app is looking at: "real" (default), "all", or chosen account ids (lib/account-view.ts). */
+  /** Legacy journal read scope. Mirrors the active journal view when per-workspace views are saved. */
   accountView?: AccountView;
+  activeWorkspace?: WorkspaceId;
+  viewByWorkspace?: WorkspaceViews;
+  writeAccountByWorkspace?: WorkspaceWriteTargets;
+  workspaceResume?: WorkspaceResumeState;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -71,6 +79,9 @@ export const DEFAULT_PREFS: Prefs = {
   reviewCardOrientation: "portrait",
   currentFocusByAccount: {},
   accountView: DEFAULT_ACCOUNT_VIEW,
+  activeWorkspace: DEFAULT_WORKSPACE_RESUME.lastWorkspace,
+  writeAccountByWorkspace: DEFAULT_WORKSPACE_WRITE_TARGETS,
+  workspaceResume: DEFAULT_WORKSPACE_RESUME,
 };
 
 export const GOLD_PRESETS: GoldPreset[] = ["bullion", "champagne", "amber", "platinum"];
@@ -97,6 +108,63 @@ function sanitizeCurrentFocus(raw: unknown): Record<string, CurrentFocusPreferen
   return result;
 }
 
+function objectFields(raw: unknown): Record<string, unknown> {
+  return raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+}
+
+function nonblankString(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** Read effective journal views even before a legacy client saves a per-workspace map. */
+export function resolveWorkspaceViews(prefs: Pick<Prefs, "accountView" | "viewByWorkspace">): WorkspaceViews {
+  if (prefs.viewByWorkspace === undefined) {
+    return { ...DEFAULT_WORKSPACE_VIEWS, trading: sanitizeAccountView(prefs.accountView) };
+  }
+  const views = objectFields(prefs.viewByWorkspace);
+  return {
+    trading: sanitizeAccountView(views.trading, DEFAULT_WORKSPACE_VIEWS.trading),
+    practice: sanitizeAccountView(views.practice, DEFAULT_WORKSPACE_VIEWS.practice),
+  };
+}
+
+function sanitizeWorkspacePrefs(raw: Partial<Prefs>) {
+  const resume = objectFields(raw.workspaceResume);
+  const practice = objectFields(resume.practice);
+  const lab = objectFields(resume.lab);
+  const activeWorkspace = isWorkspaceId(raw.activeWorkspace) ? raw.activeWorkspace
+    : isWorkspaceId(resume.lastWorkspace) ? resume.lastWorkspace : DEFAULT_WORKSPACE_RESUME.lastWorkspace;
+  // Keep accepting legacy accountView-only patches until the workspace picker saves an explicit map.
+  const viewByWorkspace = raw.viewByWorkspace === undefined && activeWorkspace === "trading"
+    ? undefined : resolveWorkspaceViews(raw);
+  const writeTargets = objectFields(raw.writeAccountByWorkspace);
+  const workspaceResume: WorkspaceResumeState = {
+    lastWorkspace: activeWorkspace,
+    practice: {
+      accountId: nonblankString(practice.accountId),
+      sessionId: nonblankString(practice.sessionId),
+      marketDate: nonblankString(practice.marketDate),
+      cursorTime: nonblankString(practice.cursorTime),
+    },
+    lab: {
+      projectId: nonblankString(lab.projectId),
+      recipeId: nonblankString(lab.recipeId),
+      runId: nonblankString(lab.runId),
+      tab: nonblankString(lab.tab),
+    },
+  };
+  return {
+    activeWorkspace,
+    ...(viewByWorkspace && { viewByWorkspace }),
+    accountView: activeWorkspace === "lab" ? [] : viewByWorkspace?.[activeWorkspace] ?? sanitizeAccountView(raw.accountView),
+    writeAccountByWorkspace: {
+      trading: nonblankString(writeTargets.trading),
+      practice: nonblankString(writeTargets.practice),
+    },
+    workspaceResume,
+  };
+}
+
 /** Validate a stored or imported prefs object. Used by the persistence adapter (#175) as well as hydration. */
 export function sanitizePrefs(raw: unknown): Prefs {
   return sanitize(raw && typeof raw === "object" ? raw as Partial<Prefs> : {});
@@ -120,6 +188,6 @@ export function sanitize(raw: Partial<Prefs>): Prefs {
     showVolume: raw.showVolume !== false,
     reviewCardOrientation: raw.reviewCardOrientation === "landscape" ? "landscape" : DEFAULT_PREFS.reviewCardOrientation,
     currentFocusByAccount: sanitizeCurrentFocus(raw.currentFocusByAccount),
-    accountView: sanitizeAccountView(raw.accountView),
+    ...sanitizeWorkspacePrefs(raw),
   };
 }
