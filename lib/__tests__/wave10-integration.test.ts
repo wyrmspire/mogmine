@@ -122,6 +122,7 @@ describe("Agent create stamp and pass write rule", () => {
 
   it("refuses a pass link on a Trading account or without an account", async () => {
     const commands = await setup();
+    assert.ok((await commands.create("practice_sessions", pass("pass-1"))).ok);
     const trading = await dispatchAgentRoute({ kind: "create", type: "trades", body: body("b", { account_id: "eval", practice_session_id: "pass-1" }) }, commands, who, { nowMs: Date.parse(now) });
     assert.equal(trading.status, 422, JSON.stringify(trading.body));
     const unassigned = await dispatchAgentRoute({ kind: "create", type: "trades", body: body("c", { account_id: null, practice_session_id: "pass-1" }) }, commands, who, { nowMs: Date.parse(now) });
