@@ -1,7 +1,7 @@
 // Three-tier Playbook Evidence model (docs/30 §3.5 AS-8). Pure: no React, no DOM.
 // Strictly unblended evidence tiers (never pooled, DS-05; DS-03 num/den denominators and "early" when n < 10).
 import type { TradingAccount } from "./accounts.ts";
-import { splitTradesByEnvironment, type AccountView } from "./account-view.ts";
+import { filterToAccountView, inAccountView, splitTradesByEnvironment, type AccountView } from "./account-view.ts";
 import { formatRateWithCount } from "./format.ts";
 import { resolveRSize, resultR } from "./r-size.ts";
 import { adherence, isOpen } from "./trades.ts";
@@ -83,14 +83,7 @@ export function buildPlaybookEvidence(
   // Filter trades for this playbook, drop samples
   const mine = trades.filter((t) => t.playbook_id === playbookId && !t.is_sample
     && (playbookVersion == null || t.playbook_version == null || t.playbook_version === playbookVersion));
-  const split = splitTradesByEnvironment(mine, accounts);
-  const scoped = options.accountView == null ? mine : mine.filter((trade) => {
-    const account = accounts.find((item) => item.id === trade.account_id);
-    if (!account) return options.accountView === "real";
-    if (options.accountView === "all") return true;
-    if (Array.isArray(options.accountView)) return options.accountView.includes(account.id);
-    return (options.accountView === "practice") === (account.environment === "practice" || account.mode === "replay");
-  });
+  const scoped = options.accountView == null ? mine : filterToAccountView(mine, accounts, options.accountView);
   const scopedSplit = splitTradesByEnvironment(scoped, accounts);
 
   // Helper for rules followed
@@ -126,8 +119,7 @@ export function buildPlaybookEvidence(
     return account && practiceSessionMatchesAccount(session, account)
       && session.playbook_id === playbookId
       && (playbookVersion == null || session.playbook_version == null || session.playbook_version === playbookVersion)
-      && (options.accountView == null || options.accountView === "all" || (Array.isArray(options.accountView)
-        ? options.accountView.includes(account.id) : options.accountView === "practice"));
+      && (options.accountView == null || inAccountView({ account_id: account.id }, accounts, options.accountView));
   });
   const validPracticeTradeIds = new Set(validPracticeSessions.flatMap((session) => session.trade_ids));
   const practiceTrades = scopedSplit.practice.filter((trade) => trade.practice_session_id != null && validPracticeTradeIds.has(trade.id));

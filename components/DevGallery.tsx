@@ -115,9 +115,9 @@ export function DevGallery() {
               evidence={{
                 playbookId: "pb-1",
                 playbookVersion: 1,
-                lab: { runs: 5, early: true, matches: 4, avgNetR: 1.2, sessions: 2, validatedCount: 3, hypothetical: true },
-                practice: { reps: 8, early: true, campaigns: 1, rulesFollowed: { followed: 7, total: 8, formatted: "7/8" }, avgResultR: 0.9 },
-                trading: { trades: 3, early: true, accounts: 1, rulesFollowed: { followed: 3, total: 3, formatted: "3/3" }, avgResultR: 1.5 },
+                lab: { runs: 5, early: true, matches: 4, avgNetR: 1.2, pricedCount: 4, sessions: 2, validatedCount: 3, hypothetical: true },
+                practice: { reps: 8, early: true, campaigns: 1, rulesFollowed: { followed: 7, total: 8, formatted: "7/8" }, avgResultR: 0.9, pricedCount: 8 },
+                trading: { trades: 3, early: true, accounts: 1, rulesFollowed: { followed: 3, total: 3, formatted: "3/3" }, avgResultR: 1.5, pricedCount: 3 },
               }}
             />
           </div>
@@ -127,9 +127,9 @@ export function DevGallery() {
               evidence={{
                 playbookId: "pb-1",
                 playbookVersion: 2,
-                lab: { runs: 24, early: false, matches: 20, avgNetR: 1.8, sessions: 8, validatedCount: 18, hypothetical: true },
-                practice: { reps: 42, early: false, campaigns: 4, rulesFollowed: { followed: 39, total: 42, formatted: "39/42" }, avgResultR: 1.4 },
-                trading: { trades: 15, early: false, accounts: 2, rulesFollowed: { followed: 14, total: 15, formatted: "14/15" }, avgResultR: 1.1 },
+                lab: { runs: 24, early: false, matches: 20, avgNetR: 1.8, pricedCount: 20, sessions: 8, validatedCount: 18, hypothetical: true },
+                practice: { reps: 42, early: false, campaigns: 4, rulesFollowed: { followed: 39, total: 42, formatted: "39/42" }, avgResultR: 1.4, pricedCount: 42 },
+                trading: { trades: 15, early: false, accounts: 2, rulesFollowed: { followed: 14, total: 15, formatted: "14/15" }, avgResultR: 1.1, pricedCount: 15 },
               }}
             />
           </div>

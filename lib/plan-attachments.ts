@@ -191,7 +191,7 @@ export function visiblePlansForContext(query: VisiblePlansQuery): PlanningSessio
         if (cursorMs == null || !Number.isFinite(cursorMs)) return false;
         const createdAtMs = Date.parse(plan.created_at);
         if (!Number.isFinite(createdAtMs) || createdAtMs > cursorMs) return false;
-        const attachments = plan.attachments ?? [];
+        const attachments: readonly PlanAttachment[] = plan.attachments ?? [];
         if (attachments.some((attachment) => {
           const capturedAtMs = Date.parse(attachment.captured_at);
           return !Number.isFinite(capturedAtMs) || capturedAtMs > cursorMs;

@@ -32,6 +32,8 @@ const PRESET_META: Record<GoldPreset, { label: string; vibe: string; swatch: str
 };
 
 const WORKSPACE_LINKS = [
+  { href: "/state", title: "State", sub: "Identity, today, data health & loose ends" },
+  { href: "/journal", title: "Journal timeline", sub: "Plans, trades, Practice, Lab & reviews" },
   { href: "/playbooks", title: "Playbooks & Lab", sub: "Binder, rules & setup stats" },
   { href: "/strategy-lab", title: "Strategy Lab", sub: "Backtests, replay & recipes" },
   { href: "/drills", title: "Review Drills", sub: "Flashcards from your trades" },

@@ -2,6 +2,8 @@ import { ALLOWED_ATTACHMENT_MIME_TYPES, MAX_ATTACHMENT_BYTE_SIZE } from "../plan
 
 export const PLAN_ATTACHMENT_BUCKET = "mogmine-plan-attachments";
 export const PLAN_ATTACHMENT_URL_TTL_SECONDS = 300;
+/** Supabase signed upload tokens have a fixed two-hour lifetime. */
+export const PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS = 7200;
 export const PLAN_ATTACHMENT_TABLE = "mogmine_plan_attachments";
 
 export interface PlanAttachmentStorage {
