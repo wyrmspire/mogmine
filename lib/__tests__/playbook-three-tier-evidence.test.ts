@@ -9,6 +9,8 @@ import type { TradeRecord } from "../trades.ts";
 import { makeAccount } from "../accounts.ts";
 import type { TradingAccount } from "../accounts.ts";
 import type { Playbook } from "../playbooks.ts";
+import type { PracticeSession } from "../practice-sessions.ts";
+import { DEFAULT_OWNER_USER_ID } from "../trades.ts";
 
 const makeTestAccount = (id: string, name: string, mode: "eval" | "replay", environment: "trading" | "practice"): TradingAccount =>
   makeAccount({ id, name, mode, environment, starting_balance_cents: 5_000_000, now: "2026-11-01T00:00:00Z" });
@@ -32,6 +34,13 @@ const makeTestTrade = (id: string, account_id: string, entry_time: string, exit_
     quick_tags: [],
   });
 
+const practiceSession: PracticeSession = {
+  id: "pass-1", user_id: DEFAULT_OWNER_USER_ID, account_id: "acc-practice", title: "Pass", market_date: "2026-11-02",
+  cursor_time: "2026-11-02T10:30:00Z", playbook_id: "pb-1", playbook_version: 2, plan_id: null,
+  trade_ids: ["t2"], call_ids: [], review_id: null, lesson: "", status: "completed",
+  started_at: "2026-11-02T10:00:00Z", updated_at: "2026-11-02T10:30:00Z", completed_at: "2026-11-02T10:30:00Z",
+};
+
 test("three-tier playbook evidence build and separation", () => {
   const accounts: TradingAccount[] = [
     makeTestAccount("acc-live", "Eval Account", "eval", "trading"),
@@ -42,6 +51,7 @@ test("three-tier playbook evidence build and separation", () => {
     makeTestTrade("t1", "acc-live", "2026-11-01T10:00:00Z", "2026-11-01T10:30:00Z", 5010),
     makeTestTrade("t2", "acc-practice", "2026-11-02T10:00:00Z", "2026-11-02T10:30:00Z", 5020),
   ];
+  trades[1].practice_session_id = "pass-1";
 
   const labRuns = [
     { playbookId: "pb-1", matches: 15, sessions: 3, netR: 4.5, validated: true },
@@ -52,6 +62,7 @@ test("three-tier playbook evidence build and separation", () => {
     accounts,
     labRuns,
     playbookVersion: 2,
+    practiceSessions: [practiceSession],
   });
 
   assert.equal(evidence.playbookId, "pb-1");

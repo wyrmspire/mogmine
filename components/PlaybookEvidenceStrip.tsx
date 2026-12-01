@@ -26,7 +26,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
         <div style={{ fontSize: 12, color: "var(--muted, #94a3b8)", display: "flex", flexDirection: "column", gap: 4 }}>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Runs: <b>{lab.runs}</b> {lab.early && <span className="muted">· early</span>}</div>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Matches: <b>{lab.matches}</b></div>
-          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg Net R: <b style={{ color: lab.avgNetR != null && lab.avgNetR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(lab.avgNetR)}</b></div>
+          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg Net R: <b style={{ color: lab.avgNetR != null && lab.avgNetR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(lab.avgNetR)}</b> <span className="muted">(n={lab.pricedCount})</span></div>
         </div>
       </div>
 
@@ -40,7 +40,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
         <div style={{ fontSize: 12, color: "var(--muted, #94a3b8)", display: "flex", flexDirection: "column", gap: 4 }}>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Reps: <b>{practice.reps}</b> {practice.early && <span className="muted">· early</span>}</div>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Rules: <b>{practice.rulesFollowed.formatted}</b></div>
-          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg R: <b style={{ color: practice.avgResultR != null && practice.avgResultR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(practice.avgResultR)}</b></div>
+          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg R: <b style={{ color: practice.avgResultR != null && practice.avgResultR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(practice.avgResultR)}</b> <span className="muted">(n={practice.pricedCount})</span></div>
         </div>
       </div>
 
@@ -54,7 +54,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
         <div style={{ fontSize: 12, color: "var(--muted, #94a3b8)", display: "flex", flexDirection: "column", gap: 4 }}>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Trades: <b>{trading.trades}</b> {trading.early && <span className="muted">· early</span>}</div>
           <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Rules: <b>{trading.rulesFollowed.formatted}</b></div>
-          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg R: <b style={{ color: trading.avgResultR != null && trading.avgResultR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(trading.avgResultR)}</b></div>
+          <div className="num" style={{ fontVariantNumeric: "tabular-nums" }}>Avg R: <b style={{ color: trading.avgResultR != null && trading.avgResultR < 0 ? "var(--loss, #ef4444)" : "inherit" }}>{formatNetR(trading.avgResultR)}</b> <span className="muted">(n={trading.pricedCount})</span></div>
         </div>
       </div>
     </div>

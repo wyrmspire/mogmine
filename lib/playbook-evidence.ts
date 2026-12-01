@@ -6,12 +6,15 @@ import { formatRateWithCount } from "./format.ts";
 import { resolveRSize, resultR } from "./r-size.ts";
 import { adherence, isOpen } from "./trades.ts";
 import type { RSizeOptions, TradeRecord } from "./trades.ts";
+import type { PracticeSession } from "./practice-sessions.ts";
+import { practiceSessionMatchesAccount } from "./practice-sessions.ts";
 
 export interface LabRunEvidenceSummary {
   runs: number;
   matches: number;
   sessions: number;
   avgNetR: number | null;
+  pricedCount: number;
   validatedCount: number;
   hypothetical: true;
   early: boolean;
@@ -26,6 +29,7 @@ export interface PracticeExecutionEvidenceSummary {
     formatted: string;
   };
   avgResultR: number | null;
+  pricedCount: number;
   early: boolean;
 }
 
@@ -38,6 +42,7 @@ export interface TradingPressureEvidenceSummary {
     formatted: string;
   };
   avgResultR: number | null;
+  pricedCount: number;
   early: boolean;
 }
 
@@ -57,6 +62,8 @@ interface LabRunLike {
   netR?: number;
   net_r?: number;
   validated?: boolean;
+  playbookVersion?: number | string;
+  playbook_version?: number | string;
 }
 
 export function buildPlaybookEvidence(
@@ -68,13 +75,23 @@ export function buildPlaybookEvidence(
     playbookVersion?: number | string;
     rOpts?: RSizeOptions;
     accountView?: AccountView;
+    practiceSessions?: readonly PracticeSession[];
   },
 ): ThreeTierPlaybookEvidence {
-  const { trades, accounts, labRuns = [], playbookVersion, rOpts } = options;
+  const { trades, accounts, labRuns = [], playbookVersion, rOpts, practiceSessions = [] } = options;
 
   // Filter trades for this playbook, drop samples
-  const mine = trades.filter((t) => t.playbook_id === playbookId && !t.is_sample);
+  const mine = trades.filter((t) => t.playbook_id === playbookId && !t.is_sample
+    && (playbookVersion == null || t.playbook_version == null || t.playbook_version === playbookVersion));
   const split = splitTradesByEnvironment(mine, accounts);
+  const scoped = options.accountView == null ? mine : mine.filter((trade) => {
+    const account = accounts.find((item) => item.id === trade.account_id);
+    if (!account) return options.accountView === "real";
+    if (options.accountView === "all") return true;
+    if (Array.isArray(options.accountView)) return options.accountView.includes(account.id);
+    return (options.accountView === "practice") === (account.environment === "practice" || account.mode === "replay");
+  });
+  const scopedSplit = splitTradesByEnvironment(scoped, accounts);
 
   // Helper for rules followed
   const computeRules = (list: readonly TradeRecord[]) => {
@@ -99,25 +116,35 @@ export function buildPlaybookEvidence(
       const r = resultR(t, size);
       return r == null ? [] : [r];
     });
-    if (rValues.length === 0) return null;
-    return rValues.reduce((sum, v) => sum + v, 0) / rValues.length;
+    if (rValues.length === 0) return { value: null, pricedCount: 0 };
+    return { value: rValues.reduce((sum, v) => sum + v, 0) / rValues.length, pricedCount: rValues.length };
   };
 
   // Practice tier
-  const practiceTrades = split.practice;
+  const validPracticeSessions = practiceSessions.filter((session) => {
+    const account = accounts.find((item) => item.id === session.account_id);
+    return account && practiceSessionMatchesAccount(session, account)
+      && session.playbook_id === playbookId
+      && (playbookVersion == null || session.playbook_version == null || session.playbook_version === playbookVersion)
+      && (options.accountView == null || options.accountView === "all" || (Array.isArray(options.accountView)
+        ? options.accountView.includes(account.id) : options.accountView === "practice"));
+  });
+  const validPracticeTradeIds = new Set(validPracticeSessions.flatMap((session) => session.trade_ids));
+  const practiceTrades = scopedSplit.practice.filter((trade) => trade.practice_session_id != null && validPracticeTradeIds.has(trade.id));
   const practiceRules = computeRules(practiceTrades);
   const practiceAvgR = computeAvgR(practiceTrades);
   const practiceEarly = practiceTrades.length < 10;
 
   // Trading tier
-  const tradingTrades = split.trading;
+  const tradingTrades = scopedSplit.trading;
   const tradingRules = computeRules(tradingTrades);
   const tradingAvgR = computeAvgR(tradingTrades);
   const tradingEarly = tradingTrades.length < 10;
 
   // Lab runs matching playbookId
   const matchingRuns = labRuns.filter(
-    (r) => (r.playbookId ?? r.playbook_id) === playbookId,
+    (r) => (r.playbookId ?? r.playbook_id) === playbookId
+      && (playbookVersion == null || (r.playbookVersion ?? r.playbook_version) == null || (r.playbookVersion ?? r.playbook_version) === playbookVersion),
   );
   const labMatches = matchingRuns.reduce((sum, r) => sum + (r.matches ?? 0), 0);
   const labSessions = matchingRuns.reduce((sum, r) => sum + (r.sessions ?? 1), 0);
@@ -139,6 +166,7 @@ export function buildPlaybookEvidence(
       matches: labMatches,
       sessions: labSessions,
       avgNetR: labAvgNetR,
+      pricedCount: netRValues.length,
       validatedCount,
       hypothetical: true,
       early: labEarly,
@@ -147,14 +175,16 @@ export function buildPlaybookEvidence(
       reps: practiceTrades.length,
       campaigns: new Set(practiceTrades.map((t) => t.account_id)).size,
       rulesFollowed: practiceRules,
-      avgResultR: practiceAvgR,
+      avgResultR: practiceAvgR.value,
+      pricedCount: practiceAvgR.pricedCount,
       early: practiceEarly,
     },
     trading: {
       trades: tradingTrades.length,
       accounts: new Set(tradingTrades.map((t) => t.account_id)).size,
       rulesFollowed: tradingRules,
-      avgResultR: tradingAvgR,
+      avgResultR: tradingAvgR.value,
+      pricedCount: tradingAvgR.pricedCount,
       early: tradingEarly,
     },
   };

@@ -16,6 +16,15 @@ import { usePrefs } from "@/lib/prefs";
 import { runningStats } from "@/lib/selectors";
 import type { SummaryStats } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
+import { usePracticeSessionsStore } from "@/lib/practice-sessions-store";
+import { useLabPersistence } from "@/lib/strategy-lab/use-lab-persistence";
+import { loadRecipeStore } from "@/lib/strategy-lab/recipes-store";
+import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
+import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
+
+function openEvidenceVersion(playbook: { version_history?: readonly { version: number }[] } | undefined): number | undefined {
+  return playbook?.version_history?.length ? playbook.version_history[playbook.version_history.length - 1].version : undefined;
+}
 
 function tileStatsText(card: PlaybookCardData, summary: SummaryStats | undefined, shield: boolean): string {
   if (shield) return playbookTileStats(card, true);
@@ -42,6 +51,9 @@ export function PlaybookBinder() {
   const { records } = useDrills();
   const prefs = usePrefs();
   const accounts = useAccounts();
+  const practice = usePracticeSessionsStore();
+  const projectsState = useResearchProjects(DEFAULT_OWNER_USER_ID);
+  const labPersistence = useLabPersistence({ getRecipes: () => loadRecipeStore(typeof window === "undefined" ? null : window.localStorage).store, setRecipes: () => {} });
   const [openId, setOpenId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
@@ -74,6 +86,16 @@ export function PlaybookBinder() {
           ? openPlaybook.version_history[openPlaybook.version_history.length - 1].version
           : undefined,
         rOpts: { accounts: accounts.accounts, prefs },
+        accountView: prefs.accountView,
+        practiceSessions: practice.sessions,
+        labRuns: projectsState?.ok ? projectsState.value.projects.flatMap((project) => project.playbook_id === openId &&
+          (openPlaybook?.version_history?.length == null || project.playbook_version == null || project.playbook_version === openEvidenceVersion(openPlaybook))
+          ? labPersistence.runs.filter((run) => project.pinned_run_ids.includes(run.id) && project.recipe_ids.includes(run.recipeId)).map((run) => ({
+            playbookId: project.playbook_id ?? undefined, playbookVersion: project.playbook_version ?? undefined,
+            matches: run.matches.length, sessions: run.summary.data.sessionsUsed.length,
+            netR: run.matches.reduce((sum, match) => sum + match.outcome.resultR, 0),
+            validated: run.summary.data.research?.mode === "validation",
+          })) : []) : [],
       })
     : null;
 
