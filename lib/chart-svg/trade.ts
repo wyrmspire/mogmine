@@ -14,6 +14,7 @@ export function tradeToPosition(trade: TradeRecord): ChartPositionInput {
     side: trade.direction === "SHORT" ? "short" : "long",
     entry: trade.entry_price,
     entry_at: new Date(Date.parse(trade.entry_time)).toISOString(),
+    truth: "verified",
   };
   const stop = trade.initial_stop_price ?? trade.stop_loss_price;
   if (stop !== null && stop !== undefined && stop > 0) position.stop = stop;

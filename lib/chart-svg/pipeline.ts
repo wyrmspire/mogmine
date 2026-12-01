@@ -4,14 +4,15 @@ import type { AgentErrorCode } from "../agent/http.ts";
 import { loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
 import type { RecordRef } from "../record-ref.ts";
-import type { Candle } from "../trades.ts";
+import { canonicalSymbol } from "../trades.ts";
+import type { Candle, TradeRecord } from "../trades.ts";
 import { parseChartDocument } from "./document.ts";
-import type { ChartDocument, ChartPositionInput } from "./document.ts";
+import type { ChartDocument, ChartPositionInput, LevelsAt } from "./document.ts";
 import { warmupNeed } from "./indicators.ts";
-import { buildRenderManifest } from "./manifest.ts";
+import { barsDigest, buildRenderManifest } from "./manifest.ts";
 import type { ChartRenderManifest } from "./manifest.ts";
 import { renderChartSvg } from "./render.ts";
-import { defaultLoadPractice, defaultLoadTrade, defaultResolveLevels, labelAgentLevels, levelSessionDate, levelsFromPayload, loadWarmup } from "./resolve.ts";
+import { defaultLoadAccountEnv, defaultLoadPractice, defaultLoadTrade, defaultResolveLevels, labelAgentLevels, levelSessionDate, levelsFromPayload, loadWarmup, markCanonicalLevels } from "./resolve.ts";
 import type { ChartLookups, Lookup } from "./resolve.ts";
 import { sealDocument, shieldDocument } from "./seal.ts";
 import { buildTelemetry, emptyReport } from "./telemetry.ts";
@@ -37,11 +38,16 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   const evidence: RecordRef[] = [];
 
   // 1. A stored trade supplies the position, and the window when the document leaves it out.
+  let trade: TradeRecord | null = null;
   let tradePosition: ChartPositionInput | null = null;
   if (typeof raw.trade_id === "string") {
-    const trade = await (lookups.loadTrade ?? defaultLoadTrade)(raw.trade_id, who);
+    trade = await (lookups.loadTrade ?? defaultLoadTrade)(raw.trade_id, who);
     if (!trade) return fail("not_found", "No trade with that trade_id in this journal.");
     evidence.push({ type: "trades", id: raw.trade_id });
+    // Symbol guard: a chart of a stored trade is a chart of that instrument, never of a caller-named other one.
+    if (typeof raw.symbol === "string" && canonicalSymbol(raw.symbol) !== canonicalSymbol(trade.symbol)) {
+      return fail("invalid", `symbol "${raw.symbol}" does not match the stored trade's symbol "${trade.symbol}". Drop symbol to chart the trade, or drop trade_id to chart another instrument.`);
+    }
     tradePosition = tradeToPosition(trade);
     const width = typeof raw.width === "number" ? raw.width : DEFAULT_TRADE_CHART.width;
     const framed = frameTrade(trade, width, raw.timeframe as ChartDocument["timeframe"] | undefined);
@@ -50,6 +56,23 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
     raw.width ??= DEFAULT_TRADE_CHART.width;
     raw.height ??= DEFAULT_TRADE_CHART.height;
     if (raw.from === undefined && raw.to === undefined) { raw.from = framed.from; raw.to = framed.to; }
+  }
+  // 1b. Practice scope: a linked trade brings its pass with it, and an explicitly different pass is a conflict
+  // (the strategy-lab rule). A trade on a Practice account with no pass at all is refused, never silently
+  // rendered unsealed: without a cursor there is no honest Practice chart of it.
+  if (trade) {
+    const linked = trade.practice_session_id ?? null;
+    if (linked) {
+      if (typeof raw.practice_session_id === "string" && raw.practice_session_id !== linked) {
+        return fail("invalid", "practice_session_id does not match the pass this trade belongs to.");
+      }
+      raw.practice_session_id ??= linked;
+    } else if (typeof raw.practice_session_id !== "string" && trade.account_id) {
+      const env = await (lookups.loadAccountEnv ?? defaultLoadAccountEnv)(trade.account_id, who);
+      if (env === "practice") {
+        return fail("invalid", "This trade is on a Practice account but is not linked to a Practice session, so the chart cannot be sealed to a cursor. Pass practice_session_id explicitly, or link the trade to its pass.");
+      }
+    }
   }
   const parsed = parseChartDocument(raw);
   if (!parsed.ok) return fail("invalid", parsed.error);
@@ -61,6 +84,9 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   if (doc.practice_session_id) {
     const pass = await (lookups.loadPractice ?? defaultLoadPractice)(doc.practice_session_id, who);
     if (!pass) return fail("not_found", "No Practice session with that practice_session_id in this journal.");
+    if (trade && pass.account_id != null && trade.account_id != null && pass.account_id !== trade.account_id) {
+      return fail("invalid", "The trade is not on this Practice session's account.");
+    }
     cursor = Date.parse(pass.cursor_time);
     if (!Number.isFinite(cursor)) return fail("invalid", "The Practice session has no usable cursor.");
     evidence.push({ type: "practice_sessions", id: doc.practice_session_id });
@@ -84,24 +110,39 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   const warm = await loadWarmup(loader, doc, fromMs, warmupNeed(doc.layers), who.tokenId);
   const warmup = warm.bars.filter((b) => cursor === null || b.time < cursor);
 
-  // 4. Levels: canonical keys at the chart's time, agent prices marked as such.
-  const asOf = cursor !== null ? Math.min(cursor, Date.parse(doc.to)) : Date.parse(doc.to);
+  // 4. Levels: canonical keys resolve at the trade's entry by default, so a decision is never explained with
+  // later structure; chart-end resolution is hindsight and is labelled as such. With no trade, "entry" means
+  // the start of the window. Agent prices are marked as such.
+  const levelsMode: LevelsAt = doc.levels_at ?? (trade ? "entry" : "chart_end");
+  const chartEndAsOf = cursor !== null ? Math.min(cursor, Date.parse(doc.to)) : Date.parse(doc.to);
+  const asOf = levelsMode === "entry" ? Math.min(trade ? Date.parse(trade.entry_time) : Date.parse(doc.from), chartEndAsOf) : chartEndAsOf;
   let levels = labelAgentLevels(doc.layers.levels ?? []);
+  let levelsInfo: ChartRenderManifest["levels"] = null;
   if (doc.level_keys?.length) {
     const payload = await (lookups.resolveLevels ?? defaultResolveLevels)({ symbol: doc.symbol, sessionDate: levelSessionDate(asOf), asOfIso: new Date(asOf).toISOString() }, { ...who, loader });
     if (!payload) return fail("unavailable", "Canonical levels could not be computed for this time. Try again, or pass explicit price levels.");
-    const resolved = levelsFromPayload(doc.level_keys, payload, bars.at(-1)!.close);
+    const reference = levelsMode === "entry" ? (trade ? trade.entry_price : bars[0].close) : bars.at(-1)!.close;
+    const resolved = levelsFromPayload(doc.level_keys, payload, reference);
     if (!resolved.ok) return fail("invalid", resolved.error);
-    levels = [...resolved.levels, ...levels];
+    levels = [...markCanonicalLevels(resolved.levels, levelsMode === "chart_end"), ...levels];
+    levelsInfo = { mode: levelsMode, as_of: new Date(asOf).toISOString() };
   }
-  doc = { ...doc, layers: { ...doc.layers, ...(levels.length ? { levels } : {}) } };
+  doc = { ...doc, levels_at: levelsMode, layers: { ...doc.layers, ...(levels.length ? { levels } : {}) } };
   doc = shieldDocument(doc);
 
   // 5. Render, then describe the render.
   const report = emptyReport();
   const svg = renderChartSvg(doc, bars, { warmup, report });
   const manifest = buildRenderManifest({
-    doc, bars, provider: loaded.value.provider, warmup: { bars: warmup.length, complete: warm.complete },
+    doc, bars, provider: loaded.value.provider,
+    warmup: {
+      bars: warmup.length, complete: warm.complete,
+      from: warmup.length ? new Date(warmup[0].time).toISOString() : null,
+      to: warmup.length ? new Date(warmup[warmup.length - 1].time).toISOString() : null,
+      seed_anchor: warm.seedAnchor !== null ? new Date(warm.seedAnchor).toISOString() : null,
+      provider: loaded.value.provider, digest: barsDigest(warmup),
+    },
+    levels: levelsInfo,
     evidenceRefs: evidence, sealed: cursor !== null && doc.practice_session_id ? { practice_session_id: doc.practice_session_id, cursor } : null,
     usedLevels: Boolean(doc.level_keys?.length),
   });
