@@ -36,11 +36,11 @@ export function WorkspaceSwitcher({ workspace, onWorkspaceChange }: {
   onWorkspaceChange: (workspace: WorkspaceId) => void;
 }) {
   return (
-    <nav aria-label="Workspaces" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+    <nav className="workspace-switcher" data-workspace={workspace} aria-label="Workspaces" style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
       {workspaces.map(({ id, label }) => (
-        <button key={id} type="button" className="chip" aria-pressed={id === workspace}
+        <button key={id} type="button" className="chip workspace-cue" data-workspace={id} aria-pressed={id === workspace}
           style={{ minHeight: 44, minWidth: 44 }} onClick={() => onWorkspaceChange(id)}>
-          {label}
+          <span className="workspace-cue-mark" aria-hidden="true" />{label}
         </button>
       ))}
     </nav>

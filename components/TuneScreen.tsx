@@ -181,8 +181,6 @@ export function TuneScreen() {
 
           <div className="section-title" id="playbooks">
             <h2>Playbooks &amp; tags</h2>
-            <Link href="/playbooks/lab">Playbooks &amp; Lab</Link>
-            <Link href="/strategy-lab">Strategy Lab</Link>
           </div>
           <section className="specular-card card-pad" aria-label="Playbook and tag editors">
             <details className="advanced tools-disclosure">
@@ -340,16 +338,6 @@ export function TuneScreen() {
                   </span>
                   <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.shield} aria-label="Shield mode (privacy)" onClick={() => setPrefs({ shield: !prefs.shield })}>
                     <span className="switch" data-checked={prefs.shield} aria-hidden="true" />
-                  </button>
-                </div>
-
-                <div className="toggle-row" style={{ borderTop: "1px solid var(--border-subtle)", paddingTop: 10 }}>
-                  <span>
-                    Color-blind mode
-                    <small>Blue for profit and orange for risk, replacing green and red across all charts and badges (UX-80).</small>
-                  </span>
-                  <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.palette === "blue-orange"} aria-label="Color-blind mode" onClick={() => setPrefs({ palette: prefs.palette === "blue-orange" ? "classic" : "blue-orange" })}>
-                    <span className="switch" data-checked={prefs.palette === "blue-orange"} aria-hidden="true" />
                   </button>
                 </div>
 

@@ -360,7 +360,7 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         )}
       </section>
 
-      <p className="day-review-hr1-hint">Commentary only (HR-1): write reasoning, mistakes, and lessons — no prices, stop distances, risk, or R.</p>
+      <p className="day-review-hr1-hint">Commentary only: write reasoning, mistakes, and lessons — no prices, stop distances, risk, or R.</p>
 
       {POINT_GROUPS.map((group) => (
         <DayReviewPointGroup
