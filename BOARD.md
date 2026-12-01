@@ -6,6 +6,27 @@
 
 ---
 
+> **ACTIVE WAVE — `MM-W11-PC` Product Convergence.** Lead: Codex. Baseline: `9c2bbc4` from `wrap/mm-w10-wrap-integrated`. Before integration, reconcile the active diagnostics follow-up separately. Read [docs/31-product-convergence.md](docs/31-product-convergence.md).
+
+## PC. Five-lane product convergence wave
+
+Workers use `gpt-5.6-luna` at low reasoning in isolated worktrees. Each worker owns the listed files, runs one focused test command with `nice -n 15` and `--test-concurrency=1`, runs typecheck only when its shared types require it, commits, and returns a compact handoff. Workers do not run lint, build, the full suite, migrations, deployments, or live-data mutations.
+
+| Lane | Package | Writable files | Acceptance | Status |
+|---|---|---|---|---|
+| `MM-W11-PC-01` | `RM-P1` Playbook evidence completion | `lib/playbook-evidence.ts`, `components/PlaybookEvidenceStrip.tsx`, `components/PlaybookBinder.tsx`, focused Playbook evidence test | Versioned Lab runs are wired; Practice reps require valid passes; account view applies; each average exposes its denominator. | ready |
+| `MM-W11-PC-02` | `RM-P2` durable screenshot planning | `lib/plan-attachments.ts`, new attachment API/storage helpers and routes, one generated Storage migration, focused attachment tests | Metadata-only records, private immutable owner paths, authorized upload/read, and fail-closed replay visibility. | ready |
+| `MM-W11-PC-03` | `RM-P3` State | New State model, route, page/component and focused tests; `components/useAuth.ts` may add authenticated user ID | Pure shared contract with owner fingerprint, scoped day, settings, health and loose ends. Device-only facts are explicit. | ready |
+| `MM-W11-PC-04` | `RM-P4` journal chronology | New journal timeline model, `/journal` page/component, focused tests | Canonical record references sort by actual activity and preserve separate market time and environment. | ready |
+| `MM-W11-PC-05` | `RM-P5` visual and interaction convergence | `components/DevGallery.tsx`, `WorkspaceSwitcher.tsx`, `KeyboardHint.tsx`, `FeedScreen.tsx`, `TuneScreen.tsx`, `DayReviewScreen.tsx`, `app/globals.css`, focused usability test | Gallery-backed workspace semantics, mobile hints fixed, duplicate palette control removed, user copy cleaned. | ready |
+| `MM-W11-PC-INT` | Integration | `AppShell.tsx`, OpenAPI registration/schema extraction, persistence registry only if required, coordination docs and conflicts | Merge in lane order `01 → 02 → 03 → 04 → 05`, reconcile diagnostics follow-up, run one full gate, record browser acceptance and issue outcomes. | after lanes |
+
+**Must avoid across all lanes:** active diagnostics files (`app/api/v1/diagnostics/route.ts`, `lib/diagnostics/**`, `lib/__tests__/diagnostics-route.test.ts`) and `lib/agent/openapi.ts`; owner identities, live Supabase data, Vercel and applying migrations; issue `#271`; legacy candle retirement.
+
+**Identity lane outside code:** verify the personal journal and agent sandbox read-only. Record exact IDs/emails and deployment/migration truth without merging datasets. Record transfers or key changes only after an owner decision.
+
+---
+
 > **Active Architectural Intervention (2026-11-29 — `docs/30` & `OD-57`): Three Working Environments, Account Classification & Read/Write Separation Come First.**
 > Account selection is **not** merely a header data filter: MogMine operates across **three persistent working environments (`trading | practice | lab`)** connected by shared **Playbooks** and market-data infrastructure. Read [docs/30-account-scope.md](docs/30-account-scope.md) §1–§6 before touching any account, view, session, or Playbook file.
 > - **Never** infer where new trades/plans write from a multi-account read filter (`viewByWorkspace` ≠ `writeAccountByWorkspace`).
