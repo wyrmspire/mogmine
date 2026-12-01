@@ -14,7 +14,10 @@ export const SKILLS_RUN_OPENAPI_PATHS: Record<string, unknown> = {
         "After-entry measures (bracketOutcome, levelReach, forwardReturn; known_at after-entry) run only with trade_id, may read bars up to the trade's exit, " +
         "are marked hindsight, and default side, stop and target from the trade. params is keyed by skill ref and must use the skill's declared parameters; " +
         "unknown skills, undeclared or invalid parameters and measures without a trade are refused with 422. A skill that cannot be computed returns " +
-        "status unavailable with a reason, not an error.",
+        "status unavailable with a reason, not an error. " +
+        "Practice: send practice_session_id (or a trade_id whose trade is linked to a pass). The pass's replay cursor is a hard cutoff: `at` or the trade's entry after it is refused with 422, " +
+        "after-entry measures whose exit is after it are refused, and no bar after the cursor is loaded. The response echoes practice_session_id and replay_cursor. " +
+        "R: with trade_id, R-based values use the trade's frozen r_size_cents (r_basis \"trade\"); only a trade without one falls back to the account or preferences (r_basis \"preferences\"). trade_frozen echoes r_size_cents, risk_cents, initial_stop_price and stated_risk_r.",
       "x-mogmine-scope": "read",
       requestBody: {
         required: true,
@@ -24,6 +27,7 @@ export const SKILLS_RUN_OPENAPI_PATHS: Record<string, unknown> = {
           properties: {
             symbol: { const: "MES" }, timeframe: { const: "1m" }, at: { type: "string", format: "date-time" },
             trade_id: { type: "string" },
+            practice_session_id: { type: "string", description: "Practice pass whose replay cursor caps the evaluation. Defaults to the trade's own pass." },
             skills: { type: "array", minItems: 1, maxItems: 30, items: { type: "string", examples: ["sessionClock@1"] } },
             params: { type: "object", additionalProperties: { type: "object" } },
           },

@@ -239,7 +239,8 @@ test("guard: exactly one createClient( call in browser code; every other one is 
   assert.deepEqual(browser, ["lib/persistence/supabase-client.ts"]);
   assert.equal((read("lib/persistence/supabase-client.ts").match(/\bcreateClient\(/g) ?? []).length, 1);
   const elsewhere = PRODUCTION.filter((file) => /\bcreateClient\(/.test(read(file)) && file.startsWith("lib/agent/"));
-  assert.deepEqual(elsewhere, ["lib/agent/server-auth.ts"]);
+  // attachment-route-kit: service-role Storage only (sign/upload/remove at owner-prefixed paths read through the owner RLS client).
+  assert.deepEqual(elsewhere, ["lib/agent/attachment-route-kit.ts", "lib/agent/server-auth.ts"]);
 });
 
 test("guard (#185a): nothing under app/api/v1 or lib/agent writes a journal table with the service role", () => {

@@ -1400,3 +1400,13 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
 .tools-disclosure .tag-registry-editor::before {
   display: none;
 }
+
+/* MM-W13 P1-1: section sub-navigation (Journal · Trades, Review · Development · Memory) */
+.section-nav { max-width: 1180px; margin: 0 auto; padding: 12px 12px 0; }
+.section-nav .seg-tabs { margin: 0; }
+.seg-tab[aria-current="page"] {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+@media (min-width: 760px) { .section-nav { padding: 16px 24px 0; } }

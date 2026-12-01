@@ -11,6 +11,8 @@ export const MEMORY_STATUSES = ["candidate", "confirmed", "superseded", "rejecte
 export const MEMORY_WORKSPACES = ["trading", "practice", "lab"] as const;
 export const MEMORY_SOURCES = ["agent", "trader"] as const;
 export const MEMORY_CONFIRMERS = ["agent", "trader"] as const;
+export const MEMORY_CONFIRMATION_BASES = ["trader", "verified_procedure", "deterministic"] as const;
+export type MemoryConfirmationBasis = (typeof MEMORY_CONFIRMATION_BASES)[number];
 export type MemoryConfirmer = (typeof MEMORY_CONFIRMERS)[number];
 export type MemoryKind = (typeof MEMORY_KINDS)[number];
 export type MemoryStatus = (typeof MEMORY_STATUSES)[number];
@@ -43,12 +45,30 @@ export interface MemoryEntry {
   confirmed_at?: string | null;
   /** Who confirmed it. Agents may confirm and later edit their own confirmations; a trader confirmation is read-only to agents. Absent on a confirmed entry reads as trader. */
   confirmed_by?: MemoryConfirmer | null;
+  /** Why it counts as confirmed (docs/34 §3): the trader, a verified procedure, or a deterministic observation with evidence. Absent on older entries. */
+  confirmation_basis?: MemoryConfirmationBasis | null;
   /** ISO date or time: re-check when stale. */
   review_after?: string | null;
   tags: string[];
   created_at: string;
   updated_at: string;
   archived?: boolean;
+}
+
+/**
+ * Authority tiers (docs/34 §3). The basis an agent confirmation would carry, or null when only the trader may confirm:
+ * a `procedure` (verified_procedure) and an `observation` with at least one evidence ref (deterministic).
+ */
+export function agentConfirmationBasis(kind: MemoryKind, evidenceCount: number): MemoryConfirmationBasis | null {
+  if (kind === "procedure") return "verified_procedure";
+  if (kind === "observation" && evidenceCount > 0) return "deterministic";
+  return null;
+}
+
+/** Status as readers should treat it: an agent confirmation outside the tiers (older data) reads as a candidate. Never mutates. */
+export function effectiveStatus(entry: Pick<MemoryEntry, "status" | "kind" | "evidence" | "confirmed_by">): MemoryStatus {
+  if (entry.status === "confirmed" && entry.confirmed_by === "agent" && !agentConfirmationBasis(entry.kind, entry.evidence.length)) return "candidate";
+  return entry.status;
 }
 
 function checkScope(value: unknown): Checked<MemoryScope> {
@@ -113,6 +133,8 @@ export function parseMemoryEntry(raw: unknown): Checked<MemoryEntry> {
   const confirmer = raw.confirmed_by == null ? null : MEMORY_CONFIRMERS.find((value) => value === raw.confirmed_by) ?? null;
   if (raw.confirmed_by != null && !confirmer) return refuse(`confirmed_by must be one of ${MEMORY_CONFIRMERS.join(", ")}.`);
   if (confirmer && !confirmed_at) return refuse("confirmed_by needs confirmed_at.");
+  const basis = raw.confirmation_basis == null ? null : MEMORY_CONFIRMATION_BASES.find((value) => value === raw.confirmation_basis) ?? null;
+  if (raw.confirmation_basis != null && !basis) return refuse(`confirmation_basis must be one of ${MEMORY_CONFIRMATION_BASES.join(", ")}.`);
   const review = raw.review_after == null ? null : isIsoDate(raw.review_after) ? raw.review_after : isoInstant(raw.review_after);
   if (raw.review_after != null && !review) return refuse("review_after must be an ISO date (YYYY-MM-DD) or time.");
   const tags = checkStringList(raw.tags, "tags", MEMORY_LIMITS.tags, MEMORY_LIMITS.tagLength);
@@ -124,7 +146,7 @@ export function parseMemoryEntry(raw: unknown): Checked<MemoryEntry> {
   return accept({
     id, user_id, kind, title: title.value, body: body.value, scope: scope.value, status, evidence: evidence.value,
     provenance: provenance.value, version: raw.version, supersedes_id: raw.supersedes_id == null ? null : (raw.supersedes_id as string),
-    confirmed_at, confirmed_by: confirmer, review_after: review, tags: tags.value, created_at, updated_at, ...(raw.archived === true ? { archived: true } : {}),
+    confirmed_at, confirmed_by: confirmer, confirmation_basis: status === "confirmed" ? basis : null, review_after: review, tags: tags.value, created_at, updated_at, ...(raw.archived === true ? { archived: true } : {}),
   });
 }
 

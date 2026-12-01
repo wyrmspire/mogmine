@@ -27,6 +27,25 @@ export interface AttachmentBackend {
   upload(path: string, file: Blob, contentType: string): Promise<{ error: { message: string } | null }>;
   insertRow(row: Record<string, unknown>): Promise<{ error: { message: string } | null }>;
   signedUrl(path: string, expiresIn: number): Promise<{ url: string | null; error: { message: string } | null }>;
+  /** Owner-typed extras (journal, goals, ...). Optional so older fakes keep working. */
+  listRows?(ownerType: string, ownerId: string): Promise<{ rows: StoredAttachmentRow[]; error: { message: string } | null }>;
+  removeObject?(path: string): Promise<{ error: { message: string } | null }>;
+  deleteRow?(id: string): Promise<{ error: { message: string } | null }>;
+}
+
+export interface StoredAttachmentRow {
+  id: string; kind: string; label: string; mime_type: string; byte_size: number; storage_path: string; captured_at: string;
+}
+
+/** Deletes the stored object first, then its row, so a failure never leaves a row pointing at nothing. */
+export async function deleteStoredAttachment(
+  backend: AttachmentBackend, row: { id: string; storage_path: string },
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  if (!backend.removeObject || !backend.deleteRow) return { ok: false, message: "Removing stored attachments is not available." };
+  const removed = await backend.removeObject(row.storage_path);
+  if (removed.error) return { ok: false, message: `Could not remove the file: ${removed.error.message}` };
+  const gone = await backend.deleteRow(row.id);
+  return gone.error ? { ok: false, message: `Could not remove the record: ${gone.error.message}` } : { ok: true };
 }
 
 export function validateAttachmentFile(file: Pick<AttachmentFileLike, "type" | "size">): string | null {
@@ -58,6 +77,8 @@ export type UploadResult =
 
 export interface UploadInput {
   planId: string;
+  /** Owner collection; defaults to plans. `planId` is the owner id for every type. */
+  ownerType?: string;
   file: AttachmentFileLike & Blob;
   capturedAt: string;
   /** Practice only: the pass cursor or plan anchor. */
@@ -79,7 +100,7 @@ export async function uploadPlanAttachment(backend: AttachmentBackend, input: Up
   const up = await backend.upload(path, file, mime);
   if (up.error) return { ok: false, reason: "upload", message: `Upload failed: ${up.error.message}` };
   const row = await backend.insertRow({
-    id, user_id: backend.userId, plan_id: planId, kind: "chart_screenshot",
+    id, user_id: backend.userId, plan_id: planId, ...(input.ownerType && input.ownerType !== "plans" ? { owner_type: input.ownerType } : {}), kind: "chart_screenshot",
     storage_path: path, mime_type: mime, byte_size: file.size, label, captured_at: capturedAt,
   });
   if (row.error) return { ok: false, reason: "metadata", message: `Saving screenshot details failed: ${row.error.message}` };
@@ -119,6 +140,19 @@ export async function getBrowserAttachmentBackend(): Promise<AttachmentBackend |
       },
       insertRow: async (row) => {
         const res = await client.from(PLAN_ATTACHMENT_TABLE).insert(row);
+        return { error: res.error ? { message: res.error.message } : null };
+      },
+      listRows: async (ownerType, ownerId) => {
+        const res = await client.from(PLAN_ATTACHMENT_TABLE).select("id,kind,label,mime_type,byte_size,storage_path,captured_at")
+          .eq("plan_id", ownerId).eq("owner_type", ownerType).order("created_at", { ascending: true });
+        return { rows: (res.data ?? []) as StoredAttachmentRow[], error: res.error ? { message: res.error.message } : null };
+      },
+      removeObject: async (path) => {
+        const res = await bucket().remove([path]);
+        return { error: res.error ? { message: res.error.message } : null };
+      },
+      deleteRow: async (id) => {
+        const res = await client.from(PLAN_ATTACHMENT_TABLE).delete().eq("id", id);
         return { error: res.error ? { message: res.error.message } : null };
       },
       signedUrl: async (path, expiresIn) => {

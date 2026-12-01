@@ -1,4 +1,5 @@
 import { accountEnvironment } from "./accounts.ts";
+import { chicagoDate, tradeActivityDay } from "./activity-time.ts";
 import { sessionDate } from "./session.ts";
 
 export type StateVisibility = "server" | "device" | "server+device";
@@ -37,10 +38,10 @@ export interface MogMineStateSnapshot {
 export interface StateBuilderInput {
   owner_user_id: string; email?: string | null; key?: { token_id: string; scopes: readonly string[] } | null; nowMs?: number;
   accounts?: readonly { id: string; r_size_cents?: number | null; environment?: string; mode?: string }[];
-  trades?: readonly { id: string; account_id: string | null; status: string; review_status?: string; quick_tags?: readonly string[]; entry_time: string; pnl_cents?: number | null; practice_session_id?: string | null }[];
+  trades?: readonly { id: string; account_id: string | null; status: string; review_status?: string; quick_tags?: readonly string[]; entry_time: string; exit_time?: string | null; recorded_at?: string | null; pnl_cents?: number | null; practice_session_id?: string | null }[];
   plans?: readonly { id: string; session_date: string; account_id?: string | null; practice_session_id?: string | null }[];
   reviews?: readonly { id: string; session_date: string; practice_session_id?: string | null; status?: string }[];
-  practice_sessions?: readonly { id: string; status: string; updated_at: string; trade_ids?: readonly string[]; review_id?: string | null; plan_id?: string | null }[];
+  practice_sessions?: readonly { id: string; status: string; updated_at: string; started_at?: string; trade_ids?: readonly string[]; review_id?: string | null; plan_id?: string | null }[];
   lab_projects?: readonly { updated_at: string; status: string; pinned_run_ids?: readonly string[] }[];
   prefs?: { riskBudgetUsd: number; writeAccountByWorkspace?: { trading?: string | null }; vwapAnchor: string; vwapBands: string; ema200: boolean; levelLabels: string; timeZone: string } | null;
   archive?: { state: string; coveredSessions: number; newestBarIso: string | null } | null;
@@ -61,7 +62,9 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
   const date = sessionDate(now);
   const accountById = new Map(input.accounts?.map((account) => [account.id, account]));
   const onPracticeAccount = (id: string | null) => id ? accountEnvironment(accountById.get(id)) === "practice" : false;
-  const todayTrades = input.trades?.filter((trade) => sessionDate(trade.entry_time) === date) ?? [];
+  // Day grouping follows the one activity-time policy (lib/activity-time.ts), compared on the same Chicago calendar as `now`.
+  const today = chicagoDate(now);
+  const todayTrades = input.trades?.filter((trade) => tradeActivityDay(trade, input.practice_sessions ?? []) === today) ?? [];
   const tradingTrades = todayTrades.filter((trade) => !onPracticeAccount(trade.account_id));
   const pricedTrading = tradingTrades.filter((trade) => trade.pnl_cents != null);
   const todayPlans = input.plans?.filter((plan) => plan.session_date === date) ?? [];

@@ -49,30 +49,33 @@ test("current periods use Chicago time, not UTC", () => {
   assert.equal(currentWeekId("2026-12-07T07:00:00Z"), "2026-W50");
 });
 
-test("practice_reps counts Practice-classified accounts by actual time, once each", () => {
+test("practice_reps counts only trades on an existing, unarchived pass of a Practice account, by actual time", () => {
   const trades = [
     trade("a", "prac", "2020-01-02T15:00:00Z", { practice_session_id: "p1" }), // replayed old day, worked in December
-    trade("b", "replay", "2026-12-03T15:00:00Z"), // legacy replay mode is Practice
-    trade("c", "live", "2026-12-03T15:00:00Z"), // Trading account never counts
+    trade("b", "replay", "2026-12-03T15:00:00Z"), // Practice account but no pass: does not count
+    trade("c", "live", "2026-12-03T15:00:00Z", { practice_session_id: "p1" }), // Trading account never counts
     trade("d", "prac", "2026-11-30T15:00:00Z", { practice_session_id: "p2" }), // worked in November
-    trade("e", "prac2", "2026-12-04T15:00:00Z"),
-    trade("f", null, "2026-12-04T15:00:00Z"),
+    trade("e", "prac2", "2026-12-04T15:00:00Z", { practice_session_id: "p5" }), // linked to an archived pass
+    trade("f", "prac2", "2026-12-04T15:00:00Z", { practice_session_id: "ghost" }), // pass does not exist
+    trade("g", "prac2", "2020-01-01T00:00:00Z"), // linked only by the pass's trade_ids
   ];
-  const passes = [pass("p1", "2026-12-02T16:00:00Z"), pass("p2", "2026-11-20T16:00:00Z")];
+  const archived = { ...(pass("p5", "2026-12-02T16:00:00Z") as object), status: "archived" } as never;
+  const passes = [pass("p1", "2026-12-02T16:00:00Z"), pass("p2", "2026-11-20T16:00:00Z"), archived, pass("p3", "2026-12-05T18:00:00Z", ["g"])];
   const [all] = goalProgress(month([{ kind: "practice_reps", target: 4 }]), data({ trades, passes }));
-  assert.equal(all.count, 3);
-  assert.equal(all.fraction, 0.75);
+  assert.equal(all.count, 2);
+  assert.equal(all.fraction, 0.5);
   assert.equal(all.met, false);
   const [one] = goalProgress(month([{ kind: "practice_reps", target: 1, account_id: "prac2" }]), data({ trades, passes }));
   assert.deepEqual([one.count, one.met], [1, true]);
   assert.equal(tradeActualDay(trades[0], passes), "2026-12-02");
   assert.equal(tradeActualDay(trades[1], passes), "2026-12-03");
-  assert.equal(tradeActualDay(trade("g", "prac", "2020-01-01T00:00:00Z"), [pass("p3", "2026-12-05T18:00:00Z", ["g"])]), "2026-12-05");
+  assert.equal(tradeActualDay(trades[6], passes), "2026-12-05");
 });
 
 test("period edges follow Chicago days", () => {
-  const trades = [trade("a", "replay", "2026-12-01T05:59:00Z"), trade("b", "replay", "2026-12-01T06:01:00Z")];
-  const [progress] = goalProgress(month([{ kind: "practice_reps", target: 5 }]), data({ trades }));
+  const trades = [trade("a", "prac", "x", { practice_session_id: "e1" }), trade("b", "prac", "x", { practice_session_id: "e2" })];
+  const passes = [pass("e1", "2026-12-01T05:59:00Z"), pass("e2", "2026-12-01T06:01:00Z")];
+  const [progress] = goalProgress(month([{ kind: "practice_reps", target: 5 }]), data({ trades, passes }));
   assert.equal(progress.count, 1); // the first is still 30 Nov in Chicago
 });
 
@@ -93,7 +96,10 @@ test("drills and playbook_trades", () => {
     trade("a", "live", "2026-12-02T15:00:00Z", { playbook_id: "pb" }), trade("b", "live", "2026-12-02T16:00:00Z", { playbook_id: "other" }),
     trade("c", "prac", "2026-12-02T16:00:00Z", { playbook_id: "pb" }), trade("d", "live", "2026-11-02T16:00:00Z", { playbook_id: "pb" }),
   ];
-  assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb" }]), data({ trades }))[0].count, 2);
+  assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb" }]), data({ trades }))[0].count, 1); // Trading only
+  assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb" }]), data({ trades }))[0].practice_count, 1); // Practice kept apart
+  assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb", account_id: "prac" }]), data({ trades }))[0].practice_count, undefined);
+  assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb", account_id: "prac" }]), data({ trades }))[0].count, 1);
   assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5, playbook_id: "pb", account_id: "live" }]), data({ trades }))[0].count, 1);
   assert.equal(goalProgress(month([{ kind: "playbook_trades", target: 5 }]), data({ trades }))[0].count, 0);
 });
@@ -124,6 +130,7 @@ test("weekEvidence groups each record under one day and splits Trading from Prac
   assert.deepEqual(day("2026-12-02").plans.map((p) => p.id), ["pl"]);
   assert.deepEqual(day("2026-12-03").practiceTrades.map((t) => t.id), ["p1"]);
   assert.deepEqual(day("2026-12-03").passes.map((p) => p.id), ["ps"]);
+  assert.equal(day("2026-12-03").market_dates.p1, "2019-03-01"); // market date stays available for display
   assert.deepEqual(day("2026-12-03").journal.map((j) => j.id), ["j"]);
   assert.equal(evidence.flatMap((entry) => entry.tradingTrades).length, 2); // "late" belongs to Mon 7 Dec, outside the week
   assert.equal(day("2026-12-06").tradingTrades.length, 0);

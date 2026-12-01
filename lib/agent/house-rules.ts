@@ -2,7 +2,7 @@
 // renderers: no Next, no SDK, no DOM, no journal text. The discovery document, the OpenAPI spec, the setup block and
 // GET /api/v1/guide all read from here, so the rules cannot drift between them.
 
-export const HOUSE_RULES_VERSION = "2026-12-01.1";
+export const HOUSE_RULES_VERSION = "2026-12-02.1";
 
 export interface HouseRule {
   id: `HR-${number}`;
@@ -186,7 +186,7 @@ export const HOUSE_RULES: readonly HouseRule[] = [
     title: "Start from the briefing; keep what you learn",
     summary: "Read GET /briefing at the start of a conversation, and save durable lessons as memories with evidence.",
     rule:
-      "At the start of a conversation, read GET /api/v1/briefing (goals, confirmed memories, open work, recent journal). Follow confirmed memories unless the trader says otherwise. When you learn something worth keeping (a procedure that worked, a trader preference, a lesson, a hypothesis), POST /records/memories with kind, title, body, scope and evidence (record refs). Use status \"candidate\" when unsure; you may use \"confirmed\" for things you verified (the server records that you confirmed it). Never edit a memory the trader confirmed: submit a new one with supersedes_id. Journal reflections and observations go to /records/journal_entries with recorded_at = now.",
+      "At the start of a conversation, read GET /api/v1/briefing (goals, confirmed memories, open work, recent journal). Follow confirmed memories unless the trader says otherwise. When you learn something worth keeping (a procedure that worked, a trader preference, a lesson, a hypothesis), POST /records/memories with kind, title, body, scope and evidence (record refs). Use status \"candidate\" by default. You may confirm only a procedure you verified with a successful call, or an observation from a deterministic calculation with evidence refs; preferences, decisions, strategies, hypotheses and lessons stay candidates until the trader confirms them (the server downgrades them). Never edit a memory the trader confirmed: submit a new one with supersedes_id. Journal reflections and observations go to /records/journal_entries with recorded_at = now.",
     why: "Without a briefing and memories, every conversation starts from zero and the same lessons are relearned.",
     badExample: "Answering a planning question without reading the briefing, then re-asking the trader preferences a confirmed memory already holds",
     goodExample: "GET /briefing, apply the confirmed 'log Practice trades into the open pass' procedure, then POST a candidate memory with the new lesson and its trade refs",

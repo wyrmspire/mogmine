@@ -75,6 +75,7 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
               {sessionPlans.map((plan) => (
                 <div
                   key={plan.id}
+                  id={`plan-${plan.id}`}
                   className="plan-item-row"
                   style={{
                     minHeight: 44,

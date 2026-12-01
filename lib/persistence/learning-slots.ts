@@ -2,6 +2,7 @@
 // Kept apart from local-adapter.ts to hold that file under the length target.
 import { sanitizeJournalEntries, type JournalEntry } from "../journal-entries.ts";
 import { sanitizeGoals, type Goal } from "../goals.ts";
+import { sanitizeWeekReviews, type WeekReview } from "../week-reviews.ts";
 import { sanitizeMemoryEntries, type MemoryEntry } from "../memory.ts";
 
 interface ListSlot<T> {
@@ -11,7 +12,7 @@ interface ListSlot<T> {
   isArchived(item: T): boolean;
 }
 
-export const LEARNING_LOOP_SLOTS: { journal_entries: ListSlot<JournalEntry>; goals: ListSlot<Goal>; memories: ListSlot<MemoryEntry> } = {
+export const LEARNING_LOOP_SLOTS: { journal_entries: ListSlot<JournalEntry>; goals: ListSlot<Goal>; memories: ListSlot<MemoryEntry>; week_reviews: ListSlot<WeekReview> } = {
   journal_entries: {
     storageKey: "mogmine-journal-entries-v1", read: sanitizeJournalEntries, write: (_blob, items) => items,
     isArchived: (entry) => entry.archived === true,
@@ -23,5 +24,9 @@ export const LEARNING_LOOP_SLOTS: { journal_entries: ListSlot<JournalEntry>; goa
   memories: {
     storageKey: "mogmine-memories-v1", read: sanitizeMemoryEntries, write: (_blob, items) => items,
     isArchived: (memory) => memory.archived === true,
+  },
+  week_reviews: {
+    storageKey: "mogmine-week-reviews-v1", read: sanitizeWeekReviews, write: (_blob, items) => items,
+    isArchived: (review) => review.archived === true,
   },
 };

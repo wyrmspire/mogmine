@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { confirmerLabel, needsOwnConfirmation, provenanceLabel } from "@/lib/memory-actions";
-import type { MemoryEntry } from "@/lib/memory";
+import { basisLabel, confirmerLabel, needsOwnConfirmation, provenanceLabel } from "@/lib/memory-actions";
+import { effectiveStatus, type MemoryEntry } from "@/lib/memory";
 import { recordRefHref, recordRefLabel } from "./memory-refs";
 
 export type MemoryAction = "confirm" | "reject" | "edit" | "archive";
@@ -10,6 +10,8 @@ export type MemoryAction = "confirm" | "reject" | "edit" | "archive";
 export function MemoryCard({ entry, onAction }: { entry: MemoryEntry; onAction(action: MemoryAction, entry: MemoryEntry): void }) {
   const scopeChips = Object.entries(entry.scope).filter(([, value]) => value);
   const confirmer = confirmerLabel(entry);
+  const basis = basisLabel(entry);
+  const asCandidate = effectiveStatus(entry) === "candidate" && entry.status === "confirmed";
   const open = entry.status === "candidate" || entry.status === "confirmed";
   return (
     <article className="specular-card card-pad memory-card" aria-label={entry.title}>
@@ -34,6 +36,8 @@ export function MemoryCard({ entry, onAction }: { entry: MemoryEntry; onAction(a
       <div className="memory-meta">
         <span>{provenanceLabel(entry)}</span>
         {confirmer && <span>{confirmer}</span>}
+        {basis && <span>{basis}</span>}
+        {asCandidate && <span>Agent-confirmed outside its authority; treated as a candidate</span>}
         {needsOwnConfirmation(entry) && (
           <button type="button" className="btn-ghost memory-quiet" onClick={() => onAction("confirm", entry)}>Confirm it yourself</button>
         )}

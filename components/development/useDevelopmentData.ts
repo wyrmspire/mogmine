@@ -6,6 +6,7 @@ import type { WeekEvidenceData } from "@/lib/development-progress";
 import { hydrateDrills, useDrills } from "@/lib/drills-store";
 import { hydrateGoals, useGoalsStore } from "@/lib/goals-store";
 import { hydrateJournalEntries, useJournalEntriesStore } from "@/lib/journal-entries-store";
+import { hydrateWeekReviews, useWeekReviewsStore } from "@/lib/week-reviews-store";
 import { hydratePlans, usePlansStore } from "@/lib/plans-store";
 import { hydratePlaybooks, usePlaybooks } from "@/lib/playbooks-store";
 import { hydratePracticeSessions, usePracticeSessionsStore } from "@/lib/practice-sessions-store";
@@ -15,7 +16,7 @@ import { hydrateJournal, useJournal } from "@/lib/store";
 export function useDevelopmentData() {
   useEffect(() => {
     hydrateGoals(); hydrateJournal(); hydrateAccounts(); hydrateDailyReviews(); hydrateDrills();
-    hydratePracticeSessions(); hydratePlans(); hydratePlaybooks(); hydrateJournalEntries();
+    hydratePracticeSessions(); hydratePlans(); hydratePlaybooks(); hydrateJournalEntries(); hydrateWeekReviews();
   }, []);
   const goals = useGoalsStore();
   const journal = useJournal();
@@ -25,11 +26,12 @@ export function useDevelopmentData() {
   const sessions = usePracticeSessionsStore();
   const plans = usePlansStore();
   const entries = useJournalEntriesStore();
+  const weekReviews = useWeekReviewsStore();
   const playbooks = usePlaybooks();
-  const hydrated = goals.hydrated && journal.hydrated && accounts.hydrated && reviews.hydrated && drills.hydrated && sessions.hydrated && plans.hydrated;
+  const hydrated = goals.hydrated && journal.hydrated && accounts.hydrated && reviews.hydrated && drills.hydrated && sessions.hydrated && plans.hydrated && weekReviews.hydrated;
   const data = useMemo<WeekEvidenceData>(() => ({
     trades: journal.trades, accounts: accounts.accounts, reviews: reviews.reviews, drills: drills.records,
     passes: sessions.sessions, plans: plans.plans, journal: entries.items,
   }), [journal.trades, accounts.accounts, reviews.reviews, drills.records, sessions.sessions, plans.plans, entries.items]);
-  return { hydrated, goals: goals.items, goalsSaved: goals.saved, data, playbooks: playbooks.playbooks, accounts: accounts.accounts };
+  return { hydrated, goals: goals.items, goalsSaved: goals.saved, weekReviews: weekReviews.items, data, playbooks: playbooks.playbooks, accounts: accounts.accounts };
 }

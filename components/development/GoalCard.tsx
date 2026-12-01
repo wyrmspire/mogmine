@@ -17,6 +17,7 @@ export function ProgressBars({ progress }: { progress: readonly TargetProgress[]
       <span>{item.label}</span>
       <span className="num">{item.manual ? "Manual" : `${item.count} / ${item.goal}`}{item.met && " ✓"}</span>
     </div>
+    {item.practice_count !== undefined && <p className="dev-muted">Trading only. Practice: {item.practice_count} (not counted).</p>}
     {!item.manual && <div className="dev-bar" role="progressbar" aria-label={item.label} aria-valuemin={0} aria-valuemax={item.goal} aria-valuenow={item.count ?? 0}>
       <i style={{ width: `${Math.round(item.fraction * 100)}%` }} /></div>}
   </li>)}</ul>;

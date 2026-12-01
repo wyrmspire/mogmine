@@ -275,6 +275,7 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
       pre_trade_thesis: notesDraft.preTradeThesis.trim(),
       account_id: currentDestination.id,
       practice_session_id: currentPass?.id ?? null,
+      recorded_at: new Date().toISOString(),
       // 04 §2: what the trader said (never computed), and the R size frozen on save (D-B).
       stated_risk_r: statedRiskRFrom(draft.statedRiskR),
       r_size_cents: resolveRSize({ account_id: currentDestination.id }, currentAccounts.accounts, currentPrefs).cents,

@@ -2,7 +2,7 @@
 // `parseMemoryEntry`, so a transition can never produce a record the stores or the API would refuse.
 // Rules (docs/33 §5): the trader may confirm, reject, supersede or archive anything; a trader confirmation says so.
 import {
-  MEMORY_LIMITS, parseMemoryEntry, type MemoryEntry, type MemoryKind, type MemoryScope,
+  MEMORY_LIMITS, effectiveStatus, parseMemoryEntry, type MemoryEntry, type MemoryKind, type MemoryScope,
 } from "./memory.ts";
 import { accept, refuse, type Checked, type RecordRef } from "./record-ref.ts";
 
@@ -26,7 +26,7 @@ export function confirmMemory(entry: MemoryEntry, now: string): Checked<MemoryEn
   if (entry.archived) return refuse("An archived memory cannot be confirmed.");
   if (entry.status === "superseded" || entry.status === "rejected") return refuse(`A ${entry.status} memory cannot be confirmed. Add a new one instead.`);
   if (entry.status === "confirmed" && entry.confirmed_by === "trader") return refuse("You already confirmed this memory.");
-  return parseMemoryEntry({ ...entry, status: "confirmed", confirmed_by: "trader", confirmed_at: now, updated_at: stamp(entry, now) });
+  return parseMemoryEntry({ ...entry, status: "confirmed", confirmed_by: "trader", confirmation_basis: "trader", confirmed_at: now, updated_at: stamp(entry, now) });
 }
 
 /** Trader rejects a candidate or a confirmed memory. Rejected entries stay on record, collapsed. */
@@ -55,7 +55,7 @@ export function editMemory(
   const next = parseMemoryEntry({
     ...entry, ...definedOnly(edit), id: newId, version: entry.version + 1, supersedes_id: entry.id,
     status: confirmed ? "confirmed" : "candidate",
-    confirmed_at: confirmed ? now : null, confirmed_by: confirmed ? "trader" : null,
+    confirmed_at: confirmed ? now : null, confirmed_by: confirmed ? "trader" : null, confirmation_basis: confirmed ? "trader" : null,
     provenance: { source: "trader", at: now }, created_at: now, updated_at: now, archived: undefined,
   });
   if (!next.ok) return next;
@@ -67,7 +67,7 @@ export function editMemory(
 export function createManualMemory(input: MemoryNew, userId: string, now: string, id: string): Checked<MemoryEntry> {
   return parseMemoryEntry({
     ...definedOnly(input), id, user_id: userId, scope: input.scope ?? {}, evidence: input.evidence ?? [], tags: input.tags ?? [],
-    status: "confirmed", confirmed_at: now, confirmed_by: "trader", provenance: { source: "trader", at: now },
+    status: "confirmed", confirmed_at: now, confirmed_by: "trader", confirmation_basis: "trader", provenance: { source: "trader", at: now },
     version: 1, supersedes_id: null, created_at: now, updated_at: now,
   });
 }
@@ -80,11 +80,27 @@ function definedOnly<T extends object>(value: T): Partial<T> {
 export const needsOwnConfirmation = (entry: MemoryEntry): boolean =>
   entry.status === "confirmed" && entry.confirmed_by === "agent";
 
+const BASIS_LABELS = { trader: "trader", verified_procedure: "verified procedure", deterministic: "deterministic calculation" } as const;
+/** Why a confirmed memory counts, for the card. */
+export const basisLabel = (entry: MemoryEntry): string | null =>
+  entry.status === "confirmed" && entry.confirmation_basis ? `Basis: ${BASIS_LABELS[entry.confirmation_basis]}` : null;
+
+/** Journal entry to lesson candidate (docs/34 P1-7): written by the trader, evidence = the entry. */
+export function lessonFromJournalEntry(entry: { id: string; title?: string; body: string }, userId: string, now: string, id: string): Checked<MemoryEntry> {
+  const first = entry.body.trim().split("\n")[0] ?? "";
+  const title = (entry.title?.trim() || first).slice(0, MEMORY_LIMITS.title) || "Lesson from my journal";
+  return parseMemoryEntry({
+    id, user_id: userId, kind: "lesson", title, body: entry.body.slice(0, MEMORY_LIMITS.body), scope: {}, status: "candidate",
+    evidence: [{ type: "journal_entries", id: entry.id }], tags: [], provenance: { source: "trader", at: now },
+    version: 1, supersedes_id: null, confirmed_at: null, confirmed_by: null, created_at: now, updated_at: now,
+  });
+}
+
 export type MemoryGroup = "review" | "confirmed" | "closed";
 export interface MemoryFilter { kind?: MemoryKind | "all"; scope?: "all" | "workspace" | "account" | "playbook" }
 
 export const groupOf = (entry: MemoryEntry): MemoryGroup =>
-  entry.status === "candidate" ? "review" : entry.status === "confirmed" ? "confirmed" : "closed";
+  effectiveStatus(entry) === "candidate" ? "review" : entry.status === "confirmed" ? "confirmed" : "closed";
 
 function matchesFilter(entry: MemoryEntry, filter: MemoryFilter): boolean {
   if (filter.kind && filter.kind !== "all" && entry.kind !== filter.kind) return false;

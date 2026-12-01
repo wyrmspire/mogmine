@@ -1,6 +1,6 @@
 # 34 — `MM-W13`: learning-loop integration and experience pass
 
-Status: **planned** (2026-12-01), not dispatched. Input: the external review of the `MM-W12` diff (owner-supplied, 2026-12-01), reconciled here against `main` at `2da9ec6`. Builds on [docs/32](32-analytical-workbench.md) (§7b agentic charting) and [docs/33](33-capability-audit.md) (W12 contracts).
+Status: **built** (2026-12-02) on `wave/mm-w13-integration` — see notes/handoffs/2026-12-02-w13-integration.md; migration and signed-in acceptance (§4) pending. Input: the external review of the `MM-W12` diff (owner-supplied, 2026-12-01), reconciled here against `main` at `2da9ec6`. Builds on [docs/32](32-analytical-workbench.md) (§7b agentic charting) and [docs/33](33-capability-audit.md) (W12 contracts).
 
 **Theme:** no new disconnected infrastructure. Make Journal, Development, Memory, charts and skills work as one application, then prove it with one signed-in end-to-end workflow.
 
