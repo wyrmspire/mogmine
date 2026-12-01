@@ -9,6 +9,7 @@ import { AgentKeysLink } from "./AgentKeysLink";
 import { HomeScreenHint } from "./HomeScreenHint";
 import { SignOutButton } from "./SignOutButton";
 import { hydratePrefs, setPrefs, usePrefs } from "@/lib/prefs";
+import { hydrateWeekReviews } from "@/lib/week-reviews-store";
 import { selectReviewQueue } from "@/lib/review-queue";
 import { filterToAccountView, viewIncludesReplay } from "@/lib/account-view";
 import { AccountViewPicker } from "./AccountViewPicker";
@@ -64,7 +65,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const save = useHeaderSaveLabel(journal.saveState);
   useBarStoreAutoTopUp(journal.trades, journal.hydrated, online);
 
-  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); hydrateJournalEntries(); hydrateGoals(); hydrateMemories(); void hydrateStoragePersist(); }, []);
+  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); hydrateJournalEntries(); hydrateGoals(); hydrateMemories(); hydrateWeekReviews(); void hydrateStoragePersist(); }, []);
 
   // A primary tab stays lit across its section group (SectionNav): Journal ⊃ Trades, Review ⊃ Development, Memory.
   const isActive = (href: string) => {
