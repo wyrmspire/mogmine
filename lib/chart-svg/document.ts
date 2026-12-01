@@ -1,0 +1,207 @@
+// RM-X4 (docs/32 §7, docs/33 §4): the chart document an agent sends to the SVG renderer, and its validator.
+// The document says WHAT to show. Geometry always comes from archived candles, never from this document (it has no OHLC).
+import { isIsoTimestamp } from "../agent/http.ts";
+import { canonicalSymbol } from "../trades.ts";
+import type { LevelRole } from "../chart-levels.ts";
+
+export const CHART_TIMEFRAMES = ["1m", "5m", "15m"] as const;
+export type ChartTimeframe = (typeof CHART_TIMEFRAMES)[number];
+export const LEVEL_ROLES = ["resistance", "support", "adr", "neutral"] as const satisfies readonly LevelRole[];
+
+export const CHART_LIMITS = {
+  width: { min: 200, max: 2400 },
+  height: { min: 120, max: 1600 },
+  maxItems: 50,
+  maxPositions: 20,
+  emaPeriod: { min: 2, max: 400 },
+  maxEmas: 6,
+  /** Longest window: 5 days at every timeframe. */
+  maxWindowMs: 5 * 86_400_000,
+  maxText: 120,
+  maxConstituents: 20,
+} as const;
+
+export interface ChartLevelInput { price: number; label: string; role: LevelRole }
+export interface ChartShelfInput { low: number; high: number; label: string; constituents: string[] }
+export interface ChartPositionInput {
+  entry: number; stop?: number; target?: number; exit?: number;
+  side: "long" | "short"; entry_at: string; exit_at?: string;
+}
+export interface ChartAnnotationInput { at: string; price: number; text: string }
+
+export interface ChartDocument {
+  symbol: string;
+  timeframe: ChartTimeframe;
+  /** ISO UTC, inclusive. */
+  from: string;
+  /** ISO UTC, exclusive. */
+  to: string;
+  width: number;
+  height: number;
+  theme?: "dark" | "light";
+  title?: string;
+  layers: {
+    candles?: boolean;
+    volume?: "overlay" | "pane" | false;
+    vwap?: boolean;
+    ema?: number[];
+    levels?: ChartLevelInput[];
+    shelves?: ChartShelfInput[];
+    positions?: ChartPositionInput[];
+    annotations?: ChartAnnotationInput[];
+  };
+}
+
+export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: false; error: string };
+
+type Rec = Record<string, unknown>;
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers"];
+const LAYER_KEYS = ["candles", "volume", "vwap", "ema", "levels", "shelves", "positions", "annotations"];
+
+function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
+  const bad = Object.keys(obj).find((key) => !allowed.includes(key));
+  return bad === undefined ? null : `${where}: unknown field "${bad}".`;
+}
+
+function text(v: unknown, where: string, required = true): string | { error: string } {
+  if (v === undefined && !required) return "";
+  if (typeof v !== "string" || (required && v.trim() === "")) return { error: `${where} must be a non-empty string.` };
+  if (v.length > CHART_LIMITS.maxText) return { error: `${where} is at most ${CHART_LIMITS.maxText} characters.` };
+  return v;
+}
+
+function list(v: unknown, where: string, max: number): Rec[] | string {
+  if (!Array.isArray(v)) return `${where} must be an array.`;
+  if (v.length > max) return `${where} has at most ${max} entries.`;
+  if (!v.every(isRec)) return `${where} entries must be objects.`;
+  return v;
+}
+
+function iso(v: unknown, where: string): number | string {
+  if (typeof v !== "string" || !isIsoTimestamp(v)) return `${where} must be an ISO-8601 time with a zone, for example 2026-11-23T14:00:00Z.`;
+  return Date.parse(v);
+}
+
+/** Validates an untrusted chart document and returns a normalized copy (canonical symbol, UTC ISO times, defaults filled). */
+export function parseChartDocument(raw: unknown): ChartDocumentParse {
+  const fail = (error: string): ChartDocumentParse => ({ ok: false, error });
+  if (!isRec(raw)) return fail("The chart document must be a JSON object.");
+  const extra = unknownKey(raw, TOP_KEYS, "document");
+  if (extra) return fail(extra);
+  const symbol = canonicalSymbol(typeof raw.symbol === "string" ? raw.symbol : "");
+  if (!symbol) return fail("symbol must be a supported contract, for example MES or MNQ.");
+  if (!(CHART_TIMEFRAMES as readonly unknown[]).includes(raw.timeframe)) return fail('timeframe must be "1m", "5m" or "15m".');
+  const timeframe = raw.timeframe as ChartTimeframe;
+  const from = iso(raw.from, "from");
+  const to = iso(raw.to, "to");
+  if (typeof from === "string") return fail(from);
+  if (typeof to === "string") return fail(to);
+  if (from >= to) return fail("from must be before to.");
+  if (to - from > CHART_LIMITS.maxWindowMs) return fail("The window is at most 5 days.");
+  const { width, height } = raw;
+  const w = CHART_LIMITS.width;
+  const h = CHART_LIMITS.height;
+  if (!Number.isInteger(width) || (width as number) < w.min || (width as number) > w.max) return fail(`width must be a whole number from ${w.min} to ${w.max}.`);
+  if (!Number.isInteger(height) || (height as number) < h.min || (height as number) > h.max) return fail(`height must be a whole number from ${h.min} to ${h.max}.`);
+  if (raw.theme !== undefined && raw.theme !== "dark" && raw.theme !== "light") return fail('theme must be "dark" or "light".');
+  const title = text(raw.title, "title", false);
+  if (typeof title !== "string") return fail(title.error);
+  if (!isRec(raw.layers)) return fail("layers must be an object.");
+  const layersIn = raw.layers;
+  const badLayer = unknownKey(layersIn, LAYER_KEYS, "layers");
+  if (badLayer) return fail(badLayer);
+
+  const layers: ChartDocument["layers"] = {};
+  for (const key of ["candles", "vwap"] as const) {
+    if (layersIn[key] === undefined) continue;
+    if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
+    layers[key] = layersIn[key] as boolean;
+  }
+  if (layersIn.volume !== undefined) {
+    if (layersIn.volume !== "overlay" && layersIn.volume !== "pane" && layersIn.volume !== false) return fail('layers.volume must be "overlay", "pane" or false.');
+    layers.volume = layersIn.volume;
+  }
+  if (layersIn.ema !== undefined) {
+    const ema = layersIn.ema;
+    const p = CHART_LIMITS.emaPeriod;
+    if (!Array.isArray(ema) || ema.length > CHART_LIMITS.maxEmas || !ema.every((n) => Number.isInteger(n) && n >= p.min && n <= p.max)) {
+      return fail(`layers.ema must be up to ${CHART_LIMITS.maxEmas} whole periods from ${p.min} to ${p.max}.`);
+    }
+    layers.ema = [...new Set(ema as number[])];
+  }
+  const cap = CHART_LIMITS.maxItems;
+  if (layersIn.levels !== undefined) {
+    const rows = list(layersIn.levels, "layers.levels", cap);
+    if (typeof rows === "string") return fail(rows);
+    layers.levels = [];
+    for (const row of rows) {
+      const label = text(row.label, "levels[].label");
+      if (typeof label !== "string") return fail(label.error);
+      if (!price(row.price)) return fail("levels[].price must be a positive number.");
+      if (!(LEVEL_ROLES as readonly unknown[]).includes(row.role)) return fail(`levels[].role must be one of ${LEVEL_ROLES.join(", ")}.`);
+      layers.levels.push({ price: row.price, label, role: row.role as LevelRole });
+    }
+  }
+  if (layersIn.shelves !== undefined) {
+    const rows = list(layersIn.shelves, "layers.shelves", cap);
+    if (typeof rows === "string") return fail(rows);
+    layers.shelves = [];
+    for (const row of rows) {
+      const label = text(row.label, "shelves[].label");
+      if (typeof label !== "string") return fail(label.error);
+      if (!price(row.low) || !price(row.high) || row.low >= row.high) return fail("shelves[] needs positive prices with low below high.");
+      const cons = row.constituents ?? [];
+      if (!Array.isArray(cons) || cons.length > CHART_LIMITS.maxConstituents || !cons.every((c) => typeof c === "string" && c.length <= 60)) {
+        return fail(`shelves[].constituents is at most ${CHART_LIMITS.maxConstituents} strings of 60 characters.`);
+      }
+      layers.shelves.push({ low: row.low, high: row.high, label, constituents: cons as string[] });
+    }
+  }
+  if (layersIn.positions !== undefined) {
+    const rows = list(layersIn.positions, "layers.positions", CHART_LIMITS.maxPositions);
+    if (typeof rows === "string") return fail(rows);
+    layers.positions = [];
+    for (const row of rows) {
+      if (row.side !== "long" && row.side !== "short") return fail('positions[].side must be "long" or "short".');
+      if (!price(row.entry)) return fail("positions[].entry must be a positive number.");
+      for (const key of ["stop", "target", "exit"] as const) {
+        if (row[key] !== undefined && !price(row[key])) return fail(`positions[].${key} must be a positive number.`);
+      }
+      const entryAt = iso(row.entry_at, "positions[].entry_at");
+      if (typeof entryAt === "string") return fail(entryAt);
+      if ((row.exit === undefined) !== (row.exit_at === undefined)) return fail("positions[].exit and exit_at go together.");
+      if (row.exit_at !== undefined) {
+        const exitAt = iso(row.exit_at, "positions[].exit_at");
+        if (typeof exitAt === "string") return fail(exitAt);
+        if (exitAt < entryAt) return fail("positions[].exit_at must not be before entry_at.");
+      }
+      const position: ChartPositionInput = { side: row.side, entry: row.entry, entry_at: new Date(entryAt).toISOString() };
+      if (row.stop !== undefined) position.stop = row.stop as number;
+      if (row.target !== undefined) position.target = row.target as number;
+      if (row.exit !== undefined) { position.exit = row.exit as number; position.exit_at = new Date(Date.parse(row.exit_at as string)).toISOString(); }
+      layers.positions.push(position);
+    }
+  }
+  if (layersIn.annotations !== undefined) {
+    const rows = list(layersIn.annotations, "layers.annotations", cap);
+    if (typeof rows === "string") return fail(rows);
+    layers.annotations = [];
+    for (const row of rows) {
+      const at = iso(row.at, "annotations[].at");
+      if (typeof at === "string") return fail(at);
+      const t = text(row.text, "annotations[].text");
+      if (typeof t !== "string") return fail(t.error);
+      if (!price(row.price)) return fail("annotations[].price must be a positive number.");
+      layers.annotations.push({ at: new Date(at).toISOString(), price: row.price, text: t });
+    }
+  }
+  const value: ChartDocument = {
+    symbol, timeframe, from: new Date(from).toISOString(), to: new Date(to).toISOString(),
+    width: width as number, height: height as number, theme: raw.theme === "light" ? "light" : "dark",
+    layers: { candles: true, ...layers },
+  };
+  if (title) value.title = title;
+  return { ok: true, value };
+}
