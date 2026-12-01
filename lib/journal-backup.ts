@@ -148,6 +148,7 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
     // W10: normalizeTrade validates both (a pass link needs an account; the origin is the server's create stamp).
     practice_session_id: rest.practice_session_id,
     created_by: rest.created_by,
+    recorded_at: rest.recorded_at,
     quick_tags: quickTags,
     checklist_state: sanitizeChecklist(rest.checklist_state),
     pre_trade_thesis: typeof rest.pre_trade_thesis === "string" ? rest.pre_trade_thesis : "",

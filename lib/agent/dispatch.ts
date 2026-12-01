@@ -301,7 +301,7 @@ export async function dispatchAgentRoute(
       }
       // W10: the server stamps who created the trade (never the caller), so the app can tell "new from your agent"
       // apart from an edited note.
-      const linked = await linkPracticePass({ ...writeBody, created_by: tradeOrigin(who.tokenId) }, commands);
+      const linked = await linkPracticePass({ ...writeBody, created_by: tradeOrigin(who.tokenId), recorded_at: new Date().toISOString() }, commands);
       const createBody = linked.body;
       const explicitPassId = typeof writeBody.practice_session_id === "string" ? writeBody.practice_session_id.trim() : "";
       if (explicitPassId) {
@@ -342,7 +342,7 @@ export async function dispatchAgentRoute(
       if (versionFailure) return versionFailure;
       // The create stamp is the server's: an update can neither set nor clear it.
       const patch = { ...route.body };
-      if (route.type === "trades") delete patch.created_by;
+      if (route.type === "trades") { delete patch.created_by; delete patch.recorded_at; }
       if (isLearningLoopType(route.type)) {
         const prepared = await prepareLearningUpdate(route.type, route.id, patch, who, commands);
         if (!prepared.ok) return invalidBody(route.type, route.id, prepared.message);

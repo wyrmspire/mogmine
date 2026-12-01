@@ -13,7 +13,7 @@ test("an October replay done in December sorts and appears in December, market t
     trade({ id: "t-replay", account_id: "sim", practice_session_id: "pass", entry_time: "2026-10-14T14:00:00.000Z", exit_time: "2026-10-14T14:18:00.000Z" }), trade({})] });
   assert.deepEqual(result.map((i) => i.record_id), ["pass", "t-replay", "t"]);
   const replay = result.find((i) => i.record_id === "t-replay")!;
-  assert.equal(replay.activity_at, "2026-12-01T16:00:00.000Z");
+  assert.equal(replay.activity_at, "2026-12-01T15:00:00.000Z"); // the pass's started_at
   assert.equal(replay.market_at, "2026-10-14T14:18:00.000Z");
   assert.equal(replay.workspace, "practice");
 });

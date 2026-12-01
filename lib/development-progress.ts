@@ -1,10 +1,10 @@
 // W12 Development (RM-P13): goal progress and weekly evidence, computed from existing records only (docs/33 §4).
 // Pure: no React, no storage. Periods are calendar labels in America/Chicago; progress is never stored as a counter.
 //
-// Actual time: Trades carry only a market `entry_time`, which for Practice is the replayed day, not the day the
-// trader did the work. A trade linked to a Practice pass is dated by the pass's `started_at` (the day the work
-// began); an unlinked trade falls back to its `entry_time`. Reviews, drills and journal entries use their own
-// wall-clock stamps (`recorded_at`, `answered_at`).
+// Actual time: see lib/activity-time.ts. Practice trades are dated by when the work was done (`recorded_at`, else the
+// pass's `started_at`), never by the replayed market day. Market dates stay available on evidence items for display.
+// Honest counts (W13 P0-2): practice_reps counts only trades on an existing, unarchived pass of a Practice account;
+// playbook_trades never mixes environments (see countTarget).
 import { accountEnvironment, type TradingAccount } from "./accounts.ts";
 import type { DailyReview } from "./daily-review.ts";
 import type { DrillRecord } from "./drills.ts";
@@ -12,20 +12,15 @@ import type { Goal, GoalHorizon, GoalTarget, GoalTargetKind } from "./goals.ts";
 import type { JournalEntry } from "./journal-entries.ts";
 import type { PlanningSession } from "./plans.ts";
 import type { PracticeSession } from "./practice-sessions.ts";
+import { chicagoDate, passActivityAt, passOfTrade, planActivityAt, tradeActivityDay } from "./activity-time.ts";
 import { offsetSessionDate, sessionDate, sessionWeekMonday } from "./session.ts";
+
+export { chicagoDate };
 import type { TradeRecord } from "./trades.ts";
 
 export const PROGRESS_ZONE = "America/Chicago";
 export type DateRange = { start: string; end: string };
 type ProgressTrade = TradeRecord & { practice_session_id?: string | null };
-
-const chicagoDay = new Intl.DateTimeFormat("en-CA", { timeZone: PROGRESS_ZONE, year: "numeric", month: "2-digit", day: "2-digit" });
-
-/** The Chicago calendar date (`YYYY-MM-DD`) of an instant; null when the instant is not a date. */
-export function chicagoDate(instant: string | number | Date): string | null {
-  const ms = instant instanceof Date ? instant.getTime() : typeof instant === "number" ? instant : Date.parse(instant);
-  return Number.isFinite(ms) ? chicagoDay.format(ms) : null;
-}
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
@@ -107,10 +102,9 @@ export interface ProgressData {
   passes: readonly PracticeSession[];
 }
 
-/** The calendar day a trade counts for. See the module note on actual time. */
+/** The calendar day a trade counts for: its activity day (lib/activity-time.ts). */
 export function tradeActualDay(trade: ProgressTrade, passes: readonly PracticeSession[]): string | null {
-  const pass = passes.find((candidate) => (trade.practice_session_id ? candidate.id === trade.practice_session_id : candidate.trade_ids.includes(trade.id)));
-  return chicagoDate(pass ? pass.started_at : trade.entry_time);
+  return tradeActivityDay(trade, passes);
 }
 
 function practiceAccountIds(accounts: readonly TradingAccount[]): Set<string> {
@@ -128,29 +122,47 @@ export interface TargetProgress {
   met: boolean;
   manual: boolean;
   label: string;
+  /** playbook_trades without an account only: the Practice count, kept apart from `count` (Trading only). */
+  practice_count?: number;
 }
 
 export const TARGET_KIND_LABELS: Record<GoalTargetKind, string> = {
   practice_reps: "Practice reps", reviewed_sessions: "Reviewed sessions", drills: "Drills", playbook_trades: "Playbook trades", custom: "Custom",
 };
 
-function countTarget(target: GoalTarget, range: DateRange, data: ProgressData): number | null {
+const inEnvironment = (trade: ProgressTrade, practice: Set<string>, wantPractice: boolean) =>
+  (trade.account_id !== null && practice.has(trade.account_id)) === wantPractice;
+
+function countTarget(target: GoalTarget, range: DateRange, data: ProgressData): { count: number | null; practice_count?: number } {
+  const practice = practiceAccountIds(data.accounts);
+  const day = (trade: ProgressTrade) => inRange(tradeActualDay(trade, data.passes), range);
   switch (target.kind) {
     case "practice_reps": {
-      const practice = practiceAccountIds(data.accounts);
-      return data.trades.filter((trade) => trade.account_id !== null && practice.has(trade.account_id)
-        && (!target.account_id || trade.account_id === target.account_id) && inRange(tradeActualDay(trade, data.passes), range)).length;
+      // Qualifying work only: a trade linked to a pass that exists, is not archived, on a Practice account.
+      // Unlinked Practice-account trades do not count.
+      const live = new Set(data.passes.filter((pass) => pass.status !== "archived").map((pass) => pass.id));
+      const count = data.trades.filter((trade) => {
+        if (trade.account_id === null || !practice.has(trade.account_id)) return false;
+        if (target.account_id && trade.account_id !== target.account_id) return false;
+        const pass = passOfTrade(trade, data.passes);
+        return !!pass && live.has(pass.id) && day(trade);
+      }).length;
+      return { count };
     }
     case "reviewed_sessions":
-      return data.reviews.filter((review) => review.status === "done" && (!target.account_id || review.account_id === target.account_id)
-        && inRange(chicagoDate(review.recorded_at), range)).length;
+      return { count: data.reviews.filter((review) => review.status === "done" && (!target.account_id || review.account_id === target.account_id)
+        && inRange(chicagoDate(review.recorded_at), range)).length };
     case "drills":
-      return data.drills.filter((drill) => inRange(chicagoDate(drill.answered_at), range)).length;
-    case "playbook_trades":
-      return data.trades.filter((trade) => !!target.playbook_id && trade.playbook_id === target.playbook_id
-        && (!target.account_id || trade.account_id === target.account_id) && inRange(tradeActualDay(trade, data.passes), range)).length;
+      return { count: data.drills.filter((drill) => inRange(chicagoDate(drill.answered_at), range)).length };
+    case "playbook_trades": {
+      // Never mixes environments. With an account: that account's environment only. Without: Trading only, and the
+      // Practice count is reported separately so the UI can show it without encouraging extra live trades.
+      const matching = data.trades.filter((trade) => !!target.playbook_id && trade.playbook_id === target.playbook_id && day(trade));
+      if (target.account_id) return { count: matching.filter((trade) => trade.account_id === target.account_id).length };
+      return { count: matching.filter((trade) => inEnvironment(trade, practice, false)).length, practice_count: matching.filter((trade) => inEnvironment(trade, practice, true)).length };
+    }
     default:
-      return null;
+      return { count: null };
   }
 }
 
@@ -158,13 +170,14 @@ function countTarget(target: GoalTarget, range: DateRange, data: ProgressData): 
 export function goalProgress(goal: Pick<Goal, "horizon" | "period" | "targets">, data: ProgressData): TargetProgress[] {
   const range = periodRange(goal.horizon, goal.period);
   return goal.targets.map((target) => {
-    const count = range ? countTarget(target, range, data) : null;
+    const { count, practice_count } = range ? countTarget(target, range, data) : { count: null, practice_count: undefined };
     const manual = target.kind === "custom";
     return {
       target, kind: target.kind, count, goal: target.target, manual,
       fraction: count === null ? 0 : Math.min(1, count / target.target),
       met: count !== null && count >= target.target,
       label: manual ? target.label ?? "Custom" : TARGET_KIND_LABELS[target.kind],
+      ...(practice_count !== undefined ? { practice_count } : {}),
     };
   });
 }
@@ -183,6 +196,8 @@ export interface DayEvidence {
   plans: PlanningSession[];
   passes: PracticeSession[];
   journal: JournalEntry[];
+  /** Market (replay) date by record id, for Practice trades and passes grouped under a different actual day. */
+  market_dates: Record<string, string>;
 }
 
 export interface WeekEvidenceData extends ProgressData {
@@ -195,15 +210,24 @@ export function weekEvidence(weekId: string, data: WeekEvidenceData): DayEvidenc
   const range = weekRange(weekId);
   if (!range) return [];
   const practice = practiceAccountIds(data.accounts);
-  const days = sevenDays(range).map<DayEvidence>((date) => ({ date, reviews: [], tradingTrades: [], practiceTrades: [], plans: [], passes: [], journal: [] }));
+  const days = sevenDays(range).map<DayEvidence>((date) => ({ date, reviews: [], tradingTrades: [], practiceTrades: [], plans: [], passes: [], journal: [], market_dates: {} }));
   const at = (day: string | null) => days.find((entry) => entry.date === day);
-  for (const review of data.reviews) at(review.session_date)?.reviews.push(review);
-  for (const plan of data.plans) if (!plan.archived) at(plan.session_date)?.plans.push(plan);
-  for (const pass of data.passes) if (pass.status !== "archived") at(chicagoDate(pass.started_at))?.passes.push(pass);
+  // Practice-linked reviews and plans are grouped by when they were done; others by their trading date.
+  for (const review of data.reviews) at(review.practice_session_id ? chicagoDate(review.recorded_at) : review.session_date)?.reviews.push(review);
+  for (const plan of data.plans) if (!plan.archived) at(plan.practice_session_id ? chicagoDate(planActivityAt(plan)) : plan.session_date)?.plans.push(plan);
+  for (const pass of data.passes) {
+    if (pass.status === "archived") continue;
+    const day = at(chicagoDate(passActivityAt(pass)));
+    if (day) { day.passes.push(pass); if (pass.market_date) day.market_dates[pass.id] = pass.market_date; }
+  }
   for (const entry of data.journal ?? []) if (!entry.archived) at(chicagoDate(entry.recorded_at))?.journal.push(entry);
   for (const trade of data.trades) {
-    if (trade.account_id !== null && practice.has(trade.account_id)) at(tradeActualDay(trade, data.passes))?.practiceTrades.push(trade);
-    else at(sessionDate(trade.entry_time))?.tradingTrades.push(trade);
+    const day = at(tradeActualDay(trade, data.passes));
+    if (!day) continue;
+    if (trade.account_id !== null && practice.has(trade.account_id)) {
+      day.practiceTrades.push(trade);
+      day.market_dates[trade.id] = sessionDate(trade.entry_time);
+    } else day.tradingTrades.push(trade);
   }
   return days;
 }
