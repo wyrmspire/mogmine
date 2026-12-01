@@ -26,6 +26,7 @@ export { notFoundHint };
 export type { AccountDerived, TradeDerived };
 import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenance.ts";
 import { withUntrustedTextMeta } from "./untrusted-text.ts";
+import { checkLearningArchive, isLearningLoopType, prepareLearningCreate, prepareLearningUpdate } from "./learning-writes.ts";
 
 export type AgentRoute =
   | { kind: "me" }
@@ -289,6 +290,11 @@ export async function dispatchAgentRoute(
         const result = settle(createdReview, route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201);
         return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
       }
+      if (isLearningLoopType(route.type)) {
+        const prepared = await prepareLearningCreate(route.type, writeBody, who, commands);
+        if (!prepared.ok) return invalidBody(route.type, id, prepared.message);
+        return { ...settle(await commands.create(route.type, prepared.body), route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201), ...writeDecision("create") };
+      }
       if (route.type !== "trades" || !isPlainObject(writeBody)) {
         const result = settle(await commands.create(route.type, writeBody), route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201);
         return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
@@ -337,6 +343,11 @@ export async function dispatchAgentRoute(
       // The create stamp is the server's: an update can neither set nor clear it.
       const patch = { ...route.body };
       if (route.type === "trades") delete patch.created_by;
+      if (isLearningLoopType(route.type)) {
+        const prepared = await prepareLearningUpdate(route.type, route.id, patch, who, commands);
+        if (!prepared.ok) return invalidBody(route.type, route.id, prepared.message);
+        return { ...settle(await commands.update(route.type, route.id, prepared.body, { expectedUpdatedAt: options.expectedUpdatedAt }), route.type, route.id, (stored) => withUntrustedTextMeta(route.type, stored)), ...writeDecision("update") };
+      }
       const writeBody = stampAgentWrite(patch, who);
       if (route.type === "daily_reviews") {
         const current = await commands.read("daily_reviews", route.id);
@@ -406,8 +417,11 @@ export async function dispatchAgentRoute(
       return settle(result, route.type, route.id, () => null);
     }
 
-    case "archive":
+    case "archive": {
+      const refused = isLearningLoopType(route.type) ? await checkLearningArchive(route.type, route.id, commands) : null;
+      if (refused) return invalidBody(route.type, route.id, refused);
       return settle(await commands.archive(route.type, route.id), route.type, route.id, (stored) => stored);
+    }
 
     case "readSingleton":
       return settle(await commands.readSingleton(route.key), route.key, undefined, (stored) => withUntrustedTextMeta(route.key, stored));

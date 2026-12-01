@@ -16,6 +16,9 @@ import { getCallsBackup, restoreCalls } from "@/lib/calls-store";
 import { getDailyReviewsBackup, restoreDailyReviews } from "@/lib/daily-review-store";
 import { getPracticeSessionsBackup, restorePracticeSessions } from "@/lib/practice-sessions-store";
 import { getLabProjectsBackup, restoreLabProjects } from "@/lib/strategy-lab/projects-store";
+import { getJournalEntriesBackup, restoreJournalEntries } from "@/lib/journal-entries-store";
+import { getGoalsBackup, restoreGoals } from "@/lib/goals-store";
+import { getMemoriesBackup, restoreMemories } from "@/lib/memories-store";
 
 export type ParsedBackup = Extract<ParseBackupResult, { ok: true }>;
 
@@ -35,6 +38,9 @@ export function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quaranti
     quarantined,
     getPracticeSessionsBackup(),
     getLabProjectsBackup(),
+    getJournalEntriesBackup(),
+    getGoalsBackup(),
+    getMemoriesBackup(),
   );
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -61,6 +67,10 @@ export function applyDeviceBackupRestore(pending: ParsedBackup): boolean {
   // After accounts: a pass is restored only onto a same-owner Practice account (B5 contract).
   if (pending.practice_sessions) void restorePracticeSessions(pending.practice_sessions, getAccountsState().accounts);
   if (pending.lab_projects) restoreLabProjects(pending.lab_projects);
+  // After accounts: learning-loop records may reference accounts, sessions and playbooks restored above.
+  if (pending.journal_entries) void restoreJournalEntries(pending.journal_entries);
+  if (pending.goals) void restoreGoals(pending.goals);
+  if (pending.memories) void restoreMemories(pending.memories);
   return true;
 }
 

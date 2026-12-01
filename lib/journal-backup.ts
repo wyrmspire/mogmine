@@ -3,6 +3,9 @@
 // `buildBackup` takes its trades as an argument (the old default read the store, which would be an import cycle).
 import { DEMO_TRADE_IDS } from "./fixtures.ts";
 import { sanitizePracticeSessions, type PracticeSession } from "./practice-sessions.ts";
+import { sanitizeJournalEntries, type JournalEntry } from "./journal-entries.ts";
+import { sanitizeGoals, type Goal } from "./goals.ts";
+import { sanitizeMemoryEntries, type MemoryEntry } from "./memory.ts";
 import { sanitizeResearchProject, type ResearchProject } from "./strategy-lab/projects.ts";
 import { sanitizeAccountsBackup } from "./accounts-store.ts";
 import type { AccountsBackup } from "./accounts-store.ts";
@@ -63,10 +66,14 @@ export interface JournalBackup {
   practice_sessions?: PracticeSession[];
   /** W10-B7 Strategy Lab research projects. Absent in older backups. */
   lab_projects?: ResearchProject[];
+  /** W12 learning loop. Absent in older backups, which leave the device's copies untouched. */
+  journal_entries?: JournalEntry[];
+  goals?: Goal[];
+  memories?: MemoryEntry[];
 }
 
 export type ParseBackupResult =
-  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; practice_sessions?: PracticeSession[]; lab_projects?: ResearchProject[]; realCount: number; sampleCount: number; exportedAt: string | null }
+  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; practice_sessions?: PracticeSession[]; lab_projects?: ResearchProject[]; journal_entries?: JournalEntry[]; goals?: Goal[]; memories?: MemoryEntry[]; realCount: number; sampleCount: number; exportedAt: string | null }
   | { ok: false; error: string };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -156,7 +163,7 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
 }
 
 /** Build a local backup payload of the trade journal and device preferences (no candles, no secrets). */
-export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[], practiceSessions?: readonly PracticeSession[] | null, labProjects?: readonly ResearchProject[] | null): JournalBackup {
+export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[], practiceSessions?: readonly PracticeSession[] | null, labProjects?: readonly ResearchProject[] | null, journalEntries?: readonly JournalEntry[] | null, goals?: readonly Goal[] | null, memories?: readonly MemoryEntry[] | null): JournalBackup {
   const cleanTrades = trades.map((trade) => {
     const rest: TradeRecord & { candles?: Candle[] } = { ...trade };
     delete rest.candles;
@@ -181,6 +188,9 @@ export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBac
     ...(tagRegistry ? { tag_registry: tagRegistry } : {}),
     ...(practiceSessions && practiceSessions.length ? { practice_sessions: [...practiceSessions] } : {}),
     ...(labProjects && labProjects.length ? { lab_projects: [...labProjects] } : {}),
+    ...(journalEntries && journalEntries.length ? { journal_entries: [...journalEntries] } : {}),
+    ...(goals && goals.length ? { goals: [...goals] } : {}),
+    ...(memories && memories.length ? { memories: [...memories] } : {}),
   };
 }
 
@@ -209,6 +219,9 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   let dailyReviews: DailyReview[] | undefined;
   let practiceSessions: PracticeSession[] | undefined;
   let labProjects: ResearchProject[] | undefined;
+  let journalEntries: JournalEntry[] | undefined;
+  let goals: Goal[] | undefined;
+  let memories: MemoryEntry[] | undefined;
   let tagRegistry: TagRegistry | undefined;
   let exportedAt: string | null = null;
 
@@ -242,6 +255,9 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
     labProjects = Array.isArray(obj.lab_projects)
       ? obj.lab_projects.flatMap((item): ResearchProject[] => { const project = sanitizeResearchProject(item); return project ? [project] : []; })
       : undefined;
+    journalEntries = Array.isArray(obj.journal_entries) ? sanitizeJournalEntries(obj.journal_entries) : undefined;
+    goals = Array.isArray(obj.goals) ? sanitizeGoals(obj.goals) : undefined;
+    memories = Array.isArray(obj.memories) ? sanitizeMemoryEntries(obj.memories) : undefined;
     if (obj.tag_registry && typeof obj.tag_registry === "object" && !Array.isArray(obj.tag_registry)) {
       tagRegistry = sanitizeTagRegistry(obj.tag_registry);
     }
@@ -253,7 +269,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   }
 
   // Seeds alone are not worth restoring; a custom or edited playbook list or tag set, challenges, plans, drill answers, calls or daily reviews are.
-  if (rawTrades.length === 0 && !quarantined?.length && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !practiceSessions?.length && !labProjects?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
+  if (rawTrades.length === 0 && !quarantined?.length && !challenges?.length && !plans?.length && !drills?.length && !calls && !dailyReviews?.length && !practiceSessions?.length && !labProjects?.length && !journalEntries?.length && !goals?.length && !memories?.length && !(playbooks && playbooksDifferFromSeeds(playbooks)) && !(tagRegistry && tagRegistryDiffersFromSeeds(tagRegistry))) {
     return { ok: false, error: "This backup file has no trades to restore." };
   }
 
@@ -274,5 +290,5 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   const sampleCount = trades.filter((t) => t.is_sample).length;
   const realCount = trades.length - sampleCount;
 
-  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), ...(practiceSessions ? { practice_sessions: practiceSessions } : {}), ...(labProjects ? { lab_projects: labProjects } : {}), realCount, sampleCount, exportedAt };
+  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), ...(practiceSessions ? { practice_sessions: practiceSessions } : {}), ...(labProjects ? { lab_projects: labProjects } : {}), ...(journalEntries ? { journal_entries: journalEntries } : {}), ...(goals ? { goals } : {}), ...(memories ? { memories } : {}), realCount, sampleCount, exportedAt };
 }

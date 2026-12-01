@@ -11,6 +11,10 @@ import { PLAYBOOK_SEEDS } from "../playbooks.ts";
 import { DEFAULT_TAG_REGISTRY, activeExecutionTagLabels, activeSetupTagLabels, sanitizeTagRegistry } from "../tag-registry.ts";
 import type { TagDef } from "../tag-registry.ts";
 import { isValidRSizeCents, resolveRSize } from "../r-size.ts";
+import { JOURNAL_ENTRY_KINDS, JOURNAL_ENTRY_WORKSPACES } from "../journal-entries.ts";
+import { GOAL_HORIZONS, GOAL_STATUSES, GOAL_TARGET_KINDS } from "../goals.ts";
+import { MEMORY_KINDS, MEMORY_STATUSES } from "../memory.ts";
+import { RECORD_REF_TYPES } from "../record-ref.ts";
 
 /** The display zone used when the owner has not chosen one (prefs `timeZone`). */
 const DEFAULT_DISPLAY_ZONE = "America/Chicago";
@@ -58,6 +62,13 @@ export interface VocabularyPayload {
   symbols: Array<{ symbol: string; tick_size: number; point_value_usd: number }>;
   plan_presets: Array<{ preset: PlanPreset; name: string; anchor_ct: string | null }>;
   time: { display_zone: string; session_zone: string; session_rollover_et: string };
+  /** W12: the enums for /records/journal_entries, /records/goals and /records/memories (docs/33 §4). */
+  learning_loop: {
+    record_ref_types: string[];
+    journal_entries: { kinds: string[]; workspaces: string[] };
+    goals: { horizons: string[]; statuses: string[]; target_kinds: string[]; period_formats: { month: string; week: string } };
+    memories: { kinds: string[]; statuses: string[]; agent_may_write_status: "candidate" };
+  };
 }
 
 const tagDetails = (defs: TagDef[]): VocabularyTag[] => defs
@@ -121,6 +132,12 @@ export async function buildVocabulary(commands: JournalCommands): Promise<Persis
         display_zone: prefs?.timeZone ?? DEFAULT_DISPLAY_ZONE,
         session_zone: "America/New_York",
         session_rollover_et: "18:00",
+      },
+      learning_loop: {
+        record_ref_types: [...RECORD_REF_TYPES],
+        journal_entries: { kinds: [...JOURNAL_ENTRY_KINDS], workspaces: [...JOURNAL_ENTRY_WORKSPACES] },
+        goals: { horizons: [...GOAL_HORIZONS], statuses: [...GOAL_STATUSES], target_kinds: [...GOAL_TARGET_KINDS], period_formats: { month: "YYYY-MM", week: "YYYY-Www" } },
+        memories: { kinds: [...MEMORY_KINDS], statuses: [...MEMORY_STATUSES], agent_may_write_status: "candidate" },
       },
     },
   };
