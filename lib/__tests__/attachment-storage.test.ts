@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  commandsOwnerExists, deleteAttachment, saveAttachment, saveChartAttachment, sanitizeSvg,
+  beginAttachmentUpload, commandsOwnerExists, confirmAttachmentUpload, deleteAttachment, discardPendingUpload,
+  listAttachments, saveChartAttachment, sanitizeSvg,
   type AttachmentDb, type AttachmentObjects,
 } from "../agent/attachment-storage.ts";
 import { deleteStoredAttachment } from "../plan-attachments-client.ts";
@@ -10,7 +11,7 @@ import { deleteStoredAttachment } from "../plan-attachments-client.ts";
 const ID = "0b9c1a52-3f1e-4c3a-9d2e-1f2a3b4c5d6e";
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
 
-function fakes(opts: { rowError?: boolean; removeError?: boolean } = {}) {
+function fakes(opts: { rowError?: boolean; removeError?: boolean; objectExists?: boolean } = {}) {
   const calls: string[] = [];
   const db: AttachmentDb = {
     insert: async (row) => { calls.push(`insert:${row.kind}:${row.owner_type}`); return { error: opts.rowError ? { message: "x" } : null }; },
@@ -21,6 +22,7 @@ function fakes(opts: { rowError?: boolean; removeError?: boolean } = {}) {
   const objects: AttachmentObjects = {
     upload: async () => { calls.push("upload"); return { error: null }; },
     remove: async () => { calls.push("remove-object"); return { error: opts.removeError ? { message: "no" } : null }; },
+    exists: async () => { calls.push("exists"); return { exists: opts.objectExists ?? true, error: null }; },
   };
   return { calls, db, objects };
 }
@@ -53,22 +55,52 @@ test("saveChartAttachment removes the object when the row fails", async () => {
   assert.deepEqual(f.calls, ["upload", "insert:chart_render:plans", "remove-object"]);
 });
 
-test("deleteAttachment removes the object before the row and keeps the row if removal fails", async () => {
+test("deleteAttachment deletes the row first (authoritative) and reports the object outcome honestly", async () => {
   const f = fakes();
-  assert.deepEqual(await deleteAttachment(f.db, f.objects, ID), { ok: true });
-  assert.deepEqual(f.calls, ["remove-object", "delete-row"]);
+  assert.deepEqual(await deleteAttachment(f.db, f.objects, ID), { ok: true, object_removed: true });
+  assert.deepEqual(f.calls, ["delete-row", "remove-object"]);
+  // A failed object removal does not resurrect or block the delete; it is reported, not hidden.
   const g = fakes({ removeError: true });
-  assert.equal((await deleteAttachment(g.db, g.objects, ID)).ok, false);
-  assert.deepEqual(g.calls, ["remove-object"]);
+  assert.deepEqual(await deleteAttachment(g.db, g.objects, ID), { ok: true, object_removed: false, object_error: "no" });
+  assert.deepEqual(g.calls, ["delete-row", "remove-object"]);
   assert.equal((await deleteAttachment(f.db, f.objects, "../x")).ok, false);
 });
 
-test("saveAttachment verifies the owner and refuses svg screenshots", async () => {
+test("beginAttachmentUpload verifies the owner, refuses svg, and writes NO row (pending is invisible)", async () => {
   const f = fakes();
-  const base = { db: f.db, userId: "u", owner_type: "goals" as const, owner_id: "g1", id: ID, mime_type: "image/png", byte_size: 10, captured_at: "2026-12-01T00:00:00Z" };
-  assert.equal((await saveAttachment({ ...base, ownerExists: async () => false })).ok, false);
-  assert.equal((await saveAttachment({ ...base, mime_type: "image/svg+xml", ownerExists: async () => true })).ok, false);
-  assert.equal((await saveAttachment({ ...base, ownerExists: async () => true })).ok, true);
+  const base = { ownerExists: async () => true, userId: "u", owner_type: "goals" as const, owner_id: "g1", id: ID, mime_type: "image/png", byte_size: 10 };
+  assert.deepEqual(await beginAttachmentUpload(base), { ok: true, storage_path: `u/${ID}.png`, status: "pending" });
+  assert.deepEqual(f.calls, []); // no insert, no upload: nothing a reader could see
+  assert.equal((await beginAttachmentUpload({ ...base, ownerExists: async () => false })).ok, false);
+  assert.equal((await beginAttachmentUpload({ ...base, mime_type: "image/svg+xml" })).ok, false);
+  assert.equal((await beginAttachmentUpload({ ...base, byte_size: 5 * 1024 * 1024 + 1 })).ok, false);
+});
+
+test("confirmAttachmentUpload writes the row only once the object is confirmed in storage", async () => {
+  const base = { ownerExists: async () => true, userId: "u", owner_type: "goals" as const, owner_id: "g1", id: ID, mime_type: "image/png", byte_size: 10, captured_at: "2026-12-01T00:00:00Z" };
+  const missing = fakes({ objectExists: false });
+  const pending = await confirmAttachmentUpload({ ...base, db: missing.db, objects: missing.objects });
+  assert.equal(pending.ok, false);
+  assert.equal(!pending.ok && pending.code, "pending");
+  assert.deepEqual(missing.calls, ["exists"]); // no row written while the object is unconfirmed
+  const present = fakes();
+  assert.deepEqual(await confirmAttachmentUpload({ ...base, db: present.db, objects: present.objects }), { ok: true, attachment_id: ID, status: "ready" });
+  assert.deepEqual(present.calls, ["exists", "insert:chart_screenshot:goals"]);
+});
+
+test("discardPendingUpload removes the pending object and never touches rows", async () => {
+  const f = fakes();
+  assert.deepEqual(await discardPendingUpload(f.objects, { userId: "u", id: ID, mime_type: "image/png" }), { ok: true });
+  assert.deepEqual(f.calls, ["remove-object"]);
+  assert.equal((await discardPendingUpload(f.objects, { userId: "u", id: ID, mime_type: "image/svg+xml" })).ok, false);
+});
+
+test("listAttachments stamps every stored row ready", async () => {
+  const f = fakes();
+  f.db.listByOwner = async () => ({ data: [{ id: ID } as never], error: null });
+  const listed = await listAttachments(f.db, { owner_type: "plans", owner_id: "p" });
+  assert.equal(listed.ok, true);
+  assert.equal(listed.ok && listed.attachments[0].status, "ready");
 });
 
 test("owner existence goes through the command layer for every owner type", async () => {
@@ -80,11 +112,15 @@ test("owner existence goes through the command layer for every owner type", asyn
   assert.deepEqual(seen, ["memories:m1", "week_reviews:week-review-2026-W49", "daily_reviews:d1"]);
 });
 
-test("client delete removes the object before the row", async () => {
+test("client delete removes the row first (authoritative), then the object, and reports its outcome", async () => {
   const calls: string[] = [];
   const backend = { removeObject: async () => { calls.push("obj"); return { error: null }; }, deleteRow: async () => { calls.push("row"); return { error: null }; } };
-  assert.deepEqual(await deleteStoredAttachment(backend as never, { id: ID, storage_path: "u/x.png" }), { ok: true });
-  assert.deepEqual(calls, ["obj", "row"]);
+  assert.deepEqual(await deleteStoredAttachment(backend as never, { id: ID, storage_path: "u/x.png" }), { ok: true, object_removed: true });
+  assert.deepEqual(calls, ["row", "obj"]);
+  const stuck = { removeObject: async () => ({ error: { message: "gone" } }), deleteRow: async () => ({ error: null }) };
+  assert.deepEqual(await deleteStoredAttachment(stuck as never, { id: ID, storage_path: "u/x.png" }), { ok: true, object_removed: false });
+  const rowStuck = { removeObject: async () => ({ error: null }), deleteRow: async () => ({ error: { message: "rls" } }) };
+  assert.equal((await deleteStoredAttachment(rowStuck as never, { id: ID, storage_path: "u/x.png" })).ok, false);
 });
 
 test("migration text: owner types, svg-only-for-render, manifest cap, delete policies", () => {

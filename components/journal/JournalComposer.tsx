@@ -18,7 +18,6 @@ export function JournalComposer({ initial = EMPTY_DRAFT, existing, scope, userId
   const [draft, setDraft] = useState<EntryDraft>(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [attachmentIds, setAttachmentIds] = useState<string[] | null>(null);
   const [uploading, setUploading] = useState(false);
   const set = (patch: Partial<EntryDraft>) => setDraft((current) => ({ ...current, ...patch }));
   const linked = new Set(draft.refs.map(keyOf));
@@ -30,7 +29,10 @@ export function JournalComposer({ initial = EMPTY_DRAFT, existing, scope, userId
     const built = buildJournalEntry(draft, { userId, id: existing?.id ?? crypto.randomUUID(), now, scope, existing });
     if (!built.ok) { setError(built.message); return; }
     setBusy(true);
-    const saved = await onSave(attachmentIds && existing ? { ...built.entry, attachment_ids: attachmentIds } : built.entry);
+    // Attachments live in their stored rows (D-017); the section writes those directly. The entry's legacy
+    // `attachment_ids` is a read fallback and is deliberately NOT rewritten here (buildJournalEntry keeps
+    // whatever an existing entry already carries).
+    const saved = await onSave(built.entry);
     setBusy(false);
     if (!saved) { setError("Could not save this entry on this device."); return; }
     setError(null);
@@ -51,7 +53,7 @@ export function JournalComposer({ initial = EMPTY_DRAFT, existing, scope, userId
     {candidates.length > 0 && <fieldset className="field"><span>Link to <i>optional</i></span>
       <div className="journal-chips">{candidates.map((c) => <button key={keyOf(c.ref)} type="button" className="chip" aria-pressed={linked.has(keyOf(c.ref))} style={{ minHeight: 44 }} onClick={() => toggle(c.ref)}>{c.label}</button>)}</div></fieldset>}
     {existing && <fieldset className="field"><span>Attachments <i>optional</i></span>
-      <AttachmentsSection ownerType="journal_entries" ownerId={existing.id} onIdsChange={setAttachmentIds} onBusyChange={setUploading} /></fieldset>}
+      <AttachmentsSection ownerType="journal_entries" ownerId={existing.id} onBusyChange={setUploading} /></fieldset>}
     {!existing && <p className="muted text-sm">Saves to {scope.workspace}{scope.practice_session_id ? " · resumed pass" : scope.account_id ? " · active account" : ""}.</p>}
     {error && <p role="alert" className="text-sm">{error}</p>}
     <div className="journal-actions">

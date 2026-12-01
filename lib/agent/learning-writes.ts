@@ -2,12 +2,15 @@
 // The server, never the caller, stamps owner, times, `created_by` (journal entries, goals) and memory `provenance`.
 // Memories: an agent may write `candidate` or `confirmed` entries (a confirmation is stamped confirmed_by "agent" with the
 // server clock), but only in the authority tiers of docs/34 §3: a `procedure` (basis verified_procedure) or an `observation`
-// with at least one evidence ref (basis deterministic). A confirmed request for any other kind is stored as a `candidate`
+// with at least one evidence ref (basis deterministic). W14 (RM-P8): the tier alone no longer stamps the confirmation —
+// memory-verification.ts checks the evidence first (refs resolve; a procedure needs a recorded successful operation in
+// the agent audit log). A confirmed request that fails verification, or is for any other kind, is stored as a `candidate`
 // (not refused), so the proposal is never lost. It may not edit or archive an entry the trader confirmed; rejecting and superseding stay trader actions.
 import type { CollectionKey } from "../persistence/contract.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import { agentWriteProvenance, tradeOrigin } from "./provenance.ts";
-import { agentConfirmationBasis, type MemoryEntry } from "../memory.ts";
+import type { MemoryEntry } from "../memory.ts";
+import { evidenceRefsOf, verifyAgentConfirmation, type SuccessfulOperationLookup } from "./memory-verification.ts";
 
 export const LEARNING_LOOP_TYPES = ["journal_entries", "goals", "memories", "week_reviews"] as const;
 export type LearningLoopType = (typeof LEARNING_LOOP_TYPES)[number];
@@ -30,6 +33,7 @@ const lockedForAgents = (memory: MemoryEntry) => memory.status === "confirmed" &
 
 export async function prepareLearningCreate(
   type: LearningLoopType, body: unknown, who: { userId: string; tokenId: string }, commands: JournalCommands, now = new Date().toISOString(),
+  successfulOperation?: SuccessfulOperationLookup,
 ): Promise<LearningWrite> {
   if (!body || typeof body !== "object" || Array.isArray(body)) return refuse("Body must be a JSON object.");
   const input = body as Record<string, unknown>;
@@ -40,9 +44,10 @@ export async function prepareLearningCreate(
   }
   if (input.status !== "candidate" && input.status !== "confirmed") return refuse(STATUS_MESSAGE);
   stamped.provenance = { source: "agent", ...agentWriteProvenance(who.tokenId, now) };
-  const evidence = Array.isArray(input.evidence) ? input.evidence.length : 0;
-  const basis = input.status === "confirmed" && typeof input.kind === "string"
-    ? agentConfirmationBasis(input.kind as MemoryEntry["kind"], evidence) : null;
+  const refs = evidenceRefsOf(input.evidence);
+  const basis = input.status === "confirmed" && typeof input.kind === "string" && refs
+    ? await verifyAgentConfirmation({ kind: input.kind as MemoryEntry["kind"], evidence: refs }, commands, successfulOperation)
+    : null;
   stamped.status = basis ? "confirmed" : "candidate";
   stamped.confirmed_at = basis ? now : null;
   stamped.confirmed_by = basis ? "agent" : null;
@@ -60,6 +65,7 @@ export async function prepareLearningCreate(
 
 export async function prepareLearningUpdate(
   type: LearningLoopType, id: string, patch: Record<string, unknown>, who: { tokenId: string }, commands: JournalCommands, now = new Date().toISOString(),
+  successfulOperation?: SuccessfulOperationLookup,
 ): Promise<LearningWrite> {
   const body: Record<string, unknown> = { ...patch, updated_at: now };
   for (const field of SERVER_OWNED_ON_UPDATE) delete body[field];
@@ -74,8 +80,10 @@ export async function prepareLearningUpdate(
   const record = current.value.record;
   const requested = (patch.status ?? record.status) as MemoryEntry["status"];
   const kind = (typeof patch.kind === "string" ? patch.kind : record.kind) as MemoryEntry["kind"];
-  const evidence = Array.isArray(patch.evidence) ? patch.evidence.length : record.evidence.length;
-  const basis = requested === "confirmed" ? agentConfirmationBasis(kind, evidence) : null;
+  const refs = "evidence" in patch ? evidenceRefsOf(patch.evidence) : record.evidence;
+  const basis = requested === "confirmed" && refs
+    ? await verifyAgentConfirmation({ kind, evidence: refs }, commands, successfulOperation)
+    : null;
   if (requested !== "candidate" && requested !== "confirmed") {
     Object.assign(body, { confirmed_at: record.confirmed_at ?? null, confirmed_by: record.confirmed_by ?? null, confirmation_basis: record.confirmation_basis ?? null });
   } else if (basis) {

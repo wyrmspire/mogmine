@@ -19,6 +19,13 @@ export function attachmentKit(deps: AgentServerDeps, ctx: AgentContext) {
   const objects: AttachmentObjects = {
     upload: async (path, body, contentType) => { const r = await bucket.upload(path, body, { contentType, upsert: false }); return { error: r.error ? { message: r.error.message } : null }; },
     remove: async (path) => { const r = await bucket.remove([path]); return { error: r.error ? { message: r.error.message } : null }; },
+    exists: async (path) => {
+      const slash = path.lastIndexOf("/");
+      const dir = slash >= 0 ? path.slice(0, slash) : "";
+      const name = slash >= 0 ? path.slice(slash + 1) : path;
+      const r = await bucket.list(dir, { search: name });
+      return { exists: (r.data ?? []).some((entry) => entry.name === name), error: r.error ? { message: r.error.message } : null };
+    },
   };
   return { bucket, objects, db: attachmentDbFrom(ctx.db as unknown as { from(t: string): unknown }), ownerExists: commandsOwnerExists(commands as never) };
 }

@@ -201,7 +201,8 @@ test("route: canonical level keys resolve at the chart's time; agent prices are 
   const resolveLevels = async (q: { asOfIso: string }) => { asks.push(q.asOfIso); return PAYLOAD; };
   const { res, json } = await run({ ...BASE, layers: { levels: [{ key: "pdh" }, { price: 5997, label: "mine", role: "support" }] } }, { resolveLevels });
   assert.equal(res.status, 200);
-  assert.match(json.data!.svg, />PDH</);
+  // W14 (docs/35 §5): with no trade, canonical levels resolve at chart end, which is hindsight and labelled.
+  assert.match(json.data!.svg, />PDH \(hindsight\)</);
   assert.match(json.data!.svg, /mine \(agent\)/);
   assert.equal(asks[0], "2026-11-23T16:10:00.000Z");
   assert.equal(json.data!.manifest.calculation_versions.levels, "lv-1");
@@ -303,4 +304,15 @@ test("openapi: the new request fields and response are documented", () => {
   const post = (CHARTS_OPENAPI_PATHS["/charts/render"] as { post: { requestBody: { content: Record<string, { schema: { properties: Record<string, unknown> } }> } } }).post;
   const props = post.requestBody.content["application/json"].schema.properties;
   for (const key of ["trade_id", "practice_session_id", "shield", "preview", "save"]) assert.ok(key in props, key);
+});
+
+// W14 frozen interface: levels_at and truth classes parse; "verified" is server-only.
+
+test("w14 interface: levels_at and truth classes", () => {
+  const base = { symbol: "MES", timeframe: "5m", from: "2026-11-23T14:00:00Z", to: "2026-11-23T15:00:00Z", width: 800, height: 400 };
+  const ok = parseChartDocument({ ...base, levels_at: "entry", layers: { annotations: [{ at: "2026-11-23T14:10:00Z", price: 6000, text: "x", truth: "hypothetical" }] } });
+  assert.equal(ok.ok, true);
+  if (ok.ok) { assert.equal(ok.value.levels_at, "entry"); assert.equal(ok.value.layers.annotations?.[0].truth, "hypothetical"); }
+  assert.equal(parseChartDocument({ ...base, levels_at: "later", layers: {} }).ok, false);
+  assert.equal(parseChartDocument({ ...base, layers: { annotations: [{ at: "2026-11-23T14:10:00Z", price: 6000, text: "x", truth: "verified" }] } }).ok, false);
 });

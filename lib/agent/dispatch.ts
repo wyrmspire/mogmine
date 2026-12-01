@@ -27,6 +27,7 @@ export type { AccountDerived, TradeDerived };
 import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenance.ts";
 import { withUntrustedTextMeta } from "./untrusted-text.ts";
 import { checkLearningArchive, isLearningLoopType, prepareLearningCreate, prepareLearningUpdate } from "./learning-writes.ts";
+import type { SuccessfulOperationLookup } from "./memory-verification.ts";
 
 export type AgentRoute =
   | { kind: "me" }
@@ -50,6 +51,8 @@ export interface AgentDispatchOptions {
   nowMs?: number;
   /** Version supplied by If-Match or expected_updated_at. Checked before writes when present. */
   expectedUpdatedAt?: string;
+  /** W14 (RM-P8): the agent audit log lookup that backs verified_procedure memory confirmations. Absent: procedures cannot verify. */
+  successfulOperation?: SuccessfulOperationLookup;
 }
 
 export interface AgentWho {
@@ -291,7 +294,7 @@ export async function dispatchAgentRoute(
         return result.status >= 200 && result.status < 300 ? { ...result, ...writeDecision("create") } : result;
       }
       if (isLearningLoopType(route.type)) {
-        const prepared = await prepareLearningCreate(route.type, writeBody, who, commands);
+        const prepared = await prepareLearningCreate(route.type, writeBody, who, commands, undefined, options.successfulOperation);
         if (!prepared.ok) return invalidBody(route.type, id, prepared.message);
         return { ...settle(await commands.create(route.type, prepared.body), route.type, id, (stored) => withUntrustedTextMeta(route.type, stored), 201), ...writeDecision("create") };
       }
@@ -344,7 +347,7 @@ export async function dispatchAgentRoute(
       const patch = { ...route.body };
       if (route.type === "trades") { delete patch.created_by; delete patch.recorded_at; }
       if (isLearningLoopType(route.type)) {
-        const prepared = await prepareLearningUpdate(route.type, route.id, patch, who, commands);
+        const prepared = await prepareLearningUpdate(route.type, route.id, patch, who, commands, undefined, options.successfulOperation);
         if (!prepared.ok) return invalidBody(route.type, route.id, prepared.message);
         return { ...settle(await commands.update(route.type, route.id, prepared.body, { expectedUpdatedAt: options.expectedUpdatedAt }), route.type, route.id, (stored) => withUntrustedTextMeta(route.type, stored)), ...writeDecision("update") };
       }

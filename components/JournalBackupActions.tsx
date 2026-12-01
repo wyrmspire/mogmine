@@ -20,10 +20,28 @@ import { getJournalEntriesBackup, restoreJournalEntries } from "@/lib/journal-en
 import { getGoalsBackup, restoreGoals } from "@/lib/goals-store";
 import { getWeekReviewsBackup, restoreWeekReviews } from "@/lib/week-reviews-store";
 import { getMemoriesBackup, restoreMemories } from "@/lib/memories-store";
+import type { AttachmentBackupMeta } from "@/lib/journal-backup";
+import { getBrowserAttachmentBackend } from "@/lib/plan-attachments-client";
 
 export type ParsedBackup = Extract<ParseBackupResult, { ok: true }>;
 
-export function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quarantined: unknown[]) {
+/**
+ * Attachment metadata for the backup (docs/35 §4): the stored rows, fetched from the attachment store.
+ * The image OBJECTS are never exported; a restore reports them as `missing_objects`. Signed out or
+ * local-only mode simply exports no attachment section.
+ */
+async function getAttachmentBackupMeta(): Promise<AttachmentBackupMeta[] | undefined> {
+  const backend = await getBrowserAttachmentBackend();
+  const listed = await backend?.listAllRows?.();
+  if (!listed || listed.error || !listed.rows.length) return undefined;
+  return listed.rows.flatMap((row) => (row.owner_type && row.plan_id ? [{
+    id: row.id, owner_type: row.owner_type, owner_id: row.plan_id, kind: row.kind, storage_path: row.storage_path,
+    mime_type: row.mime_type, byte_size: row.byte_size, label: row.label, timeframe: row.timeframe ?? null,
+    captured_at: row.captured_at, ...(row.manifest !== undefined ? { manifest: row.manifest } : {}),
+  }] : []));
+}
+
+export async function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quarantined: unknown[]) {
   const payload = buildBackup(
     trades,
     prefs,
@@ -43,6 +61,7 @@ export function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quaranti
     getGoalsBackup(),
     getMemoriesBackup(),
     getWeekReviewsBackup(),
+    await getAttachmentBackupMeta(),
   );
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -54,6 +73,9 @@ export function exportDeviceBackup(trades: TradeRecord[], prefs: Prefs, quaranti
 }
 
 export function applyDeviceBackupRestore(pending: ParsedBackup): boolean {
+  // Attachment rows are NOT recreated by a device restore: their image objects are not in the backup
+  // (docs/35 §4), so a recreated row would point at nothing. The restore surface reports them through
+  // `pending.missing_objects` instead of claiming the attachments came back.
   if (!restoreJournalBackup(pending.trades, pending.quarantined)) return false;
   if (pending.prefs) setPrefs(pending.prefs);
   // An older backup has no mood, playbook, tag, plan, drill, call, or review data: keep what this device has rather than wipe it.
