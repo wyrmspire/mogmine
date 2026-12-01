@@ -15,6 +15,7 @@ import {
 import { trimText, sanitizePlanningSession, sanitizePlans } from "./plans-sanitize.ts";
 import { createCollectionSync } from "./persistence/store-sync.ts";
 import type { CollectionSync, CollectionSyncOptions } from "./persistence/store-sync.ts";
+import type { PlanScopeKind, PlanAttachment } from "./plan-attachments.ts";
 export { sanitizePlannedLevel, sanitizePlanRevision, sanitizePlanningSession, sanitizePlans, sanitizePlansBackup } from "./plans-sanitize.ts";
 
 export const PLANS_STORAGE_KEY = "mogmine-plans-v1";
@@ -139,6 +140,8 @@ export interface PlanUpdatePayload {
   watch_playbook_ids?: readonly string[];
   levels?: readonly PlannedLevel[];
   archived?: boolean;
+  scope_kind?: PlanScopeKind;
+  attachments?: readonly PlanAttachment[];
 }
 
 export function updatePlan(id: string, patch: PlanUpdatePayload) {
@@ -167,6 +170,8 @@ export function updatePlan(id: string, patch: PlanUpdatePayload) {
     watch_playbook_ids: patch.watch_playbook_ids !== undefined ? patch.watch_playbook_ids : current.watch_playbook_ids,
     levels: patch.levels !== undefined ? patch.levels : current.levels,
     archived: patch.archived !== undefined ? patch.archived : current.archived,
+    scope_kind: patch.scope_kind !== undefined ? patch.scope_kind : current.scope_kind,
+    attachments: patch.attachments !== undefined ? patch.attachments : current.attachments,
     updated_at: nowIso,
     revisions: [...current.revisions, revision],
   };
