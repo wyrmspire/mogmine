@@ -1,5 +1,5 @@
 -- W12 learning loop (docs/33 §4): journal_entries, goals and memories as per-owner JSON collections.
--- UNAPPLIED: do not apply from a lane. The owner applies it after wave integration, then records the applied version.
+-- Applied 2026-12-01 on showmob-dev as version 20261201072013 (mogmine_learning_loop); verified RLS, policies, triggers, 17-table allowlist.
 -- Same shape as mogmine_practice_sessions / mogmine_lab_projects: (user_id, id) key, the sanitized domain record in
 -- `record jsonb`, generated query columns, owner RLS behind mogmine_is_allowed(), server-owned timestamps. MogMine objects only.
 

@@ -217,12 +217,12 @@ describe("agent API rules", () => {
   });
 });
 
-describe("migration 20261201120000_mogmine_learning_loop", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261201120000_mogmine_learning_loop.sql", import.meta.url), "utf8");
+describe("migration 20261201072013_mogmine_learning_loop", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/20261201072013_mogmine_learning_loop.sql", import.meta.url), "utf8");
   const previous = readFileSync(new URL("../../supabase/migrations/20261130051555_mogmine_practice_and_lab_containers.sql", import.meta.url), "utf8");
 
   it("creates the three tables with owner RLS, grants, touch triggers and own policies", () => {
-    assert.match(sql, /UNAPPLIED/);
+    assert.match(sql, /Applied 2026-12-01 on showmob-dev as version 20261201072013/);
     for (const name of ["journal_entries", "goals", "memories"]) {
       assert.match(sql, new RegExp(`create table public\\.mogmine_${name} \\(`));
       assert.match(sql, new RegExp(`alter table public\\.mogmine_${name} enable row level security`));
