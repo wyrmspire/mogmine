@@ -1,7 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { agentFail, agentOk } from "@/lib/agent/http";
 import { authenticateAgent, defaultAgentDeps, recordAgentUse, sharedWriteLimiter } from "@/lib/agent/server-auth";
-import { attachmentPath, PLAN_ATTACHMENT_BUCKET, PLAN_ATTACHMENT_TABLE, PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS, validAttachmentInput } from "@/lib/agent/plan-attachment-storage";
+import { attachmentPath, isSafeAttachmentId, PLAN_ATTACHMENT_BUCKET, PLAN_ATTACHMENT_TABLE, PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS, validAttachmentInput } from "@/lib/agent/plan-attachment-storage";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -17,8 +17,8 @@ export async function POST(request: Request) {
   const mimeType = typeof body?.mime_type === "string" ? body.mime_type : "";
   const byteSize = typeof body?.byte_size === "number" ? body.byte_size : NaN;
   const capturedAt = typeof body?.captured_at === "string" && Number.isFinite(Date.parse(body.captured_at)) ? body.captured_at : "";
-  if (!planId || !attachmentId || !capturedAt || !validAttachmentInput({ mimeType, byteSize })) {
-    return new Response(JSON.stringify(agentFail(422, "invalid", "id, plan_id, captured_at, mime_type and byte_size are required.")), { status: 422 });
+  if (!planId || !isSafeAttachmentId(attachmentId) || !capturedAt || !validAttachmentInput({ mimeType, byteSize })) {
+    return new Response(JSON.stringify(agentFail(422, "invalid", "id (letters, digits, - and _), plan_id, captured_at, mime_type and byte_size are required.")), { status: 422 });
   }
   const path = attachmentPath(auth.ctx.userId, attachmentId, mimeType);
   const storage = createClient(deps.env.url!, deps.env.serviceKey!, { auth: { persistSession: false } }).storage.from(PLAN_ATTACHMENT_BUCKET);

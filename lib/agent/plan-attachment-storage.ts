@@ -25,7 +25,13 @@ export interface PlanAttachmentMetadata {
   timeframe: string | null;
 }
 
+/** Attachment ids become storage path segments: letters, digits, `-` and `_` only (no `/`, `.` or `..`). */
+export function isSafeAttachmentId(id: string): boolean {
+  return /^[A-Za-z0-9_-]{1,100}$/.test(id);
+}
+
 export function attachmentPath(userId: string, attachmentId: string, mimeType: string): string {
+  if (!isSafeAttachmentId(attachmentId)) throw new Error("unsafe attachment id");
   const extension = mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : "jpg";
   return `${userId}/${attachmentId}.${extension}`;
 }
