@@ -4,8 +4,8 @@ import { useEffect, useState } from "react";
 import type { PlanAttachment } from "@/lib/plan-attachments";
 import { attachmentDisplayUrl, getBrowserAttachmentBackend } from "@/lib/plan-attachments-client";
 
-/** Legacy base64 shows directly; stored screenshots fetch a short-lived signed URL when viewed. */
-export function AttachmentThumb({ attachment, style }: { attachment: PlanAttachment; style?: React.CSSProperties }) {
+/** SVG chart renders are only ever shown through <img src>, never inlined. Legacy base64 shows directly; stored screenshots fetch a short-lived signed URL when viewed. */
+export function AttachmentThumb({ attachment, style }: { attachment: Pick<PlanAttachment, "label" | "storage_path" | "local_data_url">; style?: React.CSSProperties }) {
   // Legacy base64 needs no state; a stored screenshot's signed URL is fetched per storage path.
   const legacy = attachment.storage_path ? null : (attachment.local_data_url ?? null);
   const [signed, setSigned] = useState<{ path: string; url: string | null } | null>(null);
