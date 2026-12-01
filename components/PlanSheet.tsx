@@ -5,17 +5,12 @@ import {
   isAfterTheFact,
   PLAN_LIMITS,
   PLAN_PRESETS,
+  type PlanIntentions,
   type PlannedLevel,
   type PlanPreset,
   newPlanningSession,
 } from "@/lib/plans";
-import {
-  type PlanAttachment,
-  type PlanScopeKind,
-  MAX_ATTACHMENT_BYTE_SIZE,
-  ALLOWED_ATTACHMENT_MIME_TYPES,
-  type AllowedAttachmentMimeType,
-} from "@/lib/plan-attachments";
+import { type PlanAttachment, type PlanScopeKind } from "@/lib/plan-attachments";
 import {
   addPlan,
   getPlan,
@@ -30,6 +25,8 @@ import { getAccountsState } from "@/lib/accounts-store";
 import { newPlanScope } from "@/lib/practice-recording";
 import { getPracticeSessionsState, updatePracticeSession } from "@/lib/practice-sessions-store";
 import { PlanLevelsEditor } from "./PlanLevelsEditor";
+import { PlanAttachmentsSection } from "./PlanAttachmentsSection";
+import { PlanIntentionsEditor } from "./PlanIntentionsEditor";
 import { useInlineSaveText } from "./useSaveLabel";
 
 interface PlanSheetProps {
@@ -81,6 +78,21 @@ export function PlanSheet({
   const [attachments, setAttachments] = useState<PlanAttachment[]>(
     existing?.attachments ? [...existing.attachments] : [],
   );
+
+  const [intentions, setIntentions] = useState<PlanIntentions>(existing?.intentions ?? {});
+  const [uploadBusy, setUploadBusy] = useState(false);
+  // The id exists before save, so an uploaded screenshot's metadata row can name its plan.
+  const [planIdRef] = useState(() => existing?.id ?? generatePlanId());
+  // Practice: screenshots may not be dated after the pass cursor (or the plan's anchor).
+  const [cutoffIso] = useState<string | null>(() => {
+    const prefs = getPrefs();
+    const { sessions } = getPracticeSessionsState();
+    const passId = existing?.practice_session_id
+      ?? (!existing && (prefs.activeWorkspace ?? "trading") === "practice"
+        ? newPlanScope("practice", prefs, getAccountsState().accounts, sessions).practice_session_id : undefined);
+    const pass = passId ? sessions.find((x) => x.id === passId) : undefined;
+    return pass?.cursor_time ?? (existing?.practice_session_id ? existing.anchor_time_utc : null);
+  });
 
   const symbol = "MES";
 
@@ -158,6 +170,7 @@ export function PlanSheet({
       : (presetSpec?.name ?? "Planning Session");
 
   const save = () => {
+    if (uploadBusy) { showToast("Wait for the screenshot upload to finish"); return; }
     if (existing) {
       updatePlan(existing.id, {
         name,
@@ -167,6 +180,7 @@ export function PlanSheet({
         levels,
         scope_kind: scopeKind,
         attachments,
+        intentions,
       });
       showToast(`Updated ${name}`);
     } else {
@@ -176,7 +190,7 @@ export function PlanSheet({
       const { accounts } = getAccountsState();
       const { pass, ...scope } = newPlanScope(workspace, prefs, accounts, getPracticeSessionsState().sessions);
       const newPlan = newPlanningSession({
-        id: generatePlanId(),
+        id: planIdRef,
         ...scope,
         session_date: pass?.market_date ?? sessionDate,
         symbol,
@@ -194,6 +208,7 @@ export function PlanSheet({
         ...newPlan,
         scope_kind: scopeKind,
         attachments,
+        ...(Object.values(intentions).some((v) => v?.trim()) ? { intentions } : {}),
       };
       addPlan(finalPlan);
       if (pass && !pass.plan_id) void updatePracticeSession({ workspace, writeTargets: prefs.writeAccountByWorkspace, accounts }, pass.id, { plan_id: newPlan.id });
@@ -367,70 +382,16 @@ export function PlanSheet({
               ))}
             </div>
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <label className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44, cursor: "pointer", textAlign: "center" }}>
-                <span>📷 Attach Chart Screenshot</span>
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  style={{ display: "none" }}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    if (file.size > MAX_ATTACHMENT_BYTE_SIZE) {
-                      showToast("Image exceeds 5MB limit");
-                      return;
-                    }
-                    if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(file.type as AllowedAttachmentMimeType)) {
-                      showToast("Unsupported image format (use PNG, JPEG, WEBP)");
-                      return;
-                    }
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const dataUrl = reader.result as string;
-                      if (!dataUrl) return;
-                      const newAtt: PlanAttachment = {
-                        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-                        kind: "chart_screenshot",
-                        label: file.name.slice(0, 80),
-                        mime_type: file.type as AllowedAttachmentMimeType,
-                        byte_size: file.size,
-                        local_data_url: dataUrl,
-                        captured_at: new Date().toISOString(),
-                      };
-                      setAttachments((prev) => [...prev, newAtt]);
-                      showToast("Screenshot attached");
-                    };
-                    reader.readAsDataURL(file);
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-
-              {attachments.length > 0 && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))", gap: 8, marginTop: 6 }}>
-                  {attachments.map((att, idx) => (
-                    <div key={att.id} style={{ position: "relative", background: "var(--bg-inset)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: 4, textAlign: "center" }}>
-                      {att.local_data_url && (
-                        <img src={att.local_data_url} alt={att.label} style={{ width: "100%", height: 60, objectFit: "cover", borderRadius: 4 }} />
-                      )}
-                      <div style={{ fontSize: "0.6875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
-                        {att.label}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
-                        style={{ position: "absolute", top: 2, right: 2, background: "rgba(0,0,0,0.7)", color: "#fff", border: "none", borderRadius: "50%", width: 22, height: 22, fontSize: "0.75rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 }}
-                        aria-label="Remove attachment"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+            <PlanAttachmentsSection
+              planId={planIdRef}
+              attachments={attachments}
+              onChange={setAttachments}
+              cutoffIso={cutoffIso}
+              onBusyChange={setUploadBusy}
+            />
           </div>
+
+          <PlanIntentionsEditor value={intentions} onChange={setIntentions} />
 
           <p className="note-state" role="status">{saveText}</p>
 

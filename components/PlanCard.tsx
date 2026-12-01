@@ -1,8 +1,9 @@
 "use client";
 
 import { usePlansStore } from "@/lib/plans-store";
-import type { PlanPreset } from "@/lib/plans";
+import { INTENTION_KEYS, INTENTION_LABELS, type PlanPreset } from "@/lib/plans";
 import { useState } from "react";
+import { AttachmentThumb } from "./AttachmentThumb";
 import { PlanSheet } from "./PlanSheet";
 import { SessionReview } from "./SessionReview";
 import type { TradeRecord } from "@/lib/trades";
@@ -112,9 +113,7 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
                     {plan.attachments && plan.attachments.length > 0 && (
                       <div style={{ display: "flex", gap: 6, margin: "6px 0" }}>
                         {plan.attachments.map((att) => (
-                          att.local_data_url ? (
-                            <img key={att.id} src={att.local_data_url} alt={att.label} style={{ width: 36, height: 24, objectFit: "cover", borderRadius: 4, border: "1px solid var(--border-subtle)" }} />
-                          ) : null
+                          <AttachmentThumb key={att.id} attachment={att} style={{ width: 36, height: 24, objectFit: "cover", borderRadius: 4, border: "1px solid var(--border-subtle)" }} />
                         ))}
                       </div>
                     )}
@@ -129,6 +128,15 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
                         </span>
                       )}
                     </div>
+                    {plan.intentions && INTENTION_KEYS.some((k) => plan.intentions?.[k]) && (
+                      <div style={{ fontSize: "0.6875rem", color: "var(--text-muted)", marginTop: 4, display: "grid", gap: 2 }}>
+                        {INTENTION_KEYS.filter((k) => plan.intentions?.[k]).map((k) => (
+                          <span key={k} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <b>{INTENTION_LABELS[k]}:</b> {plan.intentions?.[k]}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                   <button
                     type="button"

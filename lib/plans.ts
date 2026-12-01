@@ -83,6 +83,20 @@ export interface PlannedLevel {
   note?: string;
 }
 
+/** Optional structured intentions (RM-P7). Never required; each field is trimmed text, empty omitted. */
+export interface PlanIntentions {
+  thesis?: string;
+  invalidation?: string;
+  targets?: string;
+  management?: string;
+  risk?: string;
+}
+
+export const INTENTION_KEYS = ["thesis", "invalidation", "targets", "management", "risk"] as const;
+export const INTENTION_LABELS: Record<(typeof INTENTION_KEYS)[number], string> = {
+  thesis: "Thesis", invalidation: "Invalidation", targets: "Targets", management: "Management", risk: "Risk",
+};
+
 export interface PlanRevision {
   id: string;
   saved_at: string; // ISO UTC
@@ -91,6 +105,7 @@ export interface PlanRevision {
   bias?: "bullish" | "bearish" | "neutral" | null;
   watch_playbook_ids: readonly string[];
   levels: readonly PlannedLevel[];
+  intentions?: PlanIntentions;
 }
 
 export interface SessionScope {
@@ -147,6 +162,7 @@ export interface PlanningSession extends SessionScope {
   bias?: "bullish" | "bearish" | "neutral" | null;
   watch_playbook_ids: readonly string[];
   levels: readonly PlannedLevel[];
+  intentions?: PlanIntentions;
   /** Revision history tracking every edit. */
   revisions: readonly PlanRevision[];
   archived?: boolean;
@@ -165,6 +181,7 @@ export const PLAN_LIMITS = {
   note: 200,
   maxLevels: 30,
   lesson: 280,
+  intention: 2000,
 } as const;
 
 export function isAfterTheFact(savedAtUtc: string, anchorTimeUtc: string | null | undefined): boolean {
@@ -223,11 +240,11 @@ export function newPlanningSession(input: Pick<PlanningSession,
  * revision holds what its edit replaced, so the first revision saved after `asOf` is the state at that
  * moment. Null when the plan was created after `asOf`.
  */
-export function planStateAsOf(plan: PlanningSession, asOf: number): Pick<PlanRevision, "levels" | "watch_playbook_ids" | "bias" | "observations"> | null {
+export function planStateAsOf(plan: PlanningSession, asOf: number): Pick<PlanRevision, "levels" | "watch_playbook_ids" | "bias" | "observations" | "intentions"> | null {
   if (!(Date.parse(plan.created_at) <= asOf)) return null;
   const later = [...plan.revisions]
     .filter((revision) => Date.parse(revision.saved_at) > asOf)
     .sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at))[0];
   const state = later ?? plan;
-  return { levels: state.levels, watch_playbook_ids: state.watch_playbook_ids, bias: state.bias ?? null, observations: state.observations };
+  return { levels: state.levels, watch_playbook_ids: state.watch_playbook_ids, bias: state.bias ?? null, observations: state.observations, ...(state.intentions ? { intentions: state.intentions } : {}) };
 }
