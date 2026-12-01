@@ -6,9 +6,16 @@ const price = { type: "number", exclusiveMinimum: 0 };
 const iso = { type: "string", format: "date-time" };
 
 export const CHART_DOCUMENT_SCHEMA = {
-  type: "object", additionalProperties: false, required: ["symbol", "timeframe", "from", "to", "width", "height", "layers"],
-  description: "What to show. Every coordinate is computed from archived candles for symbol, timeframe and window; the document carries no OHLC.",
+  type: "object", additionalProperties: false, required: ["layers"],
+  anyOf: [{ required: ["symbol", "timeframe", "from", "to", "width", "height"] }, { required: ["trade_id"] }],
+  description: "What to show. Every coordinate is computed from archived candles for symbol, timeframe and window; the document carries no OHLC. With trade_id, symbol, timeframe, window and size may be omitted: the chart frames itself around the stored trade (about 4 px per candle) and draws its position.",
   properties: {
+    trade_id: { type: "string", description: "A stored trade. Its entry, stop (first stop when known), target, exit, side and times become a position; the trade is cited in the manifest." },
+    practice_session_id: { type: "string", description: "A Practice pass. The window ends at the pass's cursor; nothing after it reaches bars, scale, indicators, levels, marks or the manifest." },
+    shield: { type: "boolean", description: "Removes dollars, size and quantity from every text in the SVG, manifest and telemetry." },
+    preview: { type: "string", enum: ["png"], description: "With Accept: application/json, also return png_base64 when the deployment has a rasterizer; otherwise preview_unavailable says why." },
+    save: { type: "object", additionalProperties: false, required: ["owner_type", "owner_id"], description: "Attach the rendered SVG and its manifest to a record. Needs write scope; answers 503 until saving is wired.",
+      properties: { owner_type: { type: "string", enum: ["journal_entries", "plans", "playbooks", "daily_reviews", "memories"] }, owner_id: { type: "string" } } },
     symbol: { type: "string", example: "MES" }, timeframe: { type: "string", enum: ["1m", "5m", "15m"] },
     from: { ...iso, description: "Inclusive UTC start." }, to: { ...iso, description: "Exclusive UTC end. At most 5 days after from." },
     width: { type: "integer", minimum: 200, maximum: 2400 }, height: { type: "integer", minimum: 120, maximum: 1600 },
@@ -18,9 +25,12 @@ export const CHART_DOCUMENT_SCHEMA = {
       properties: {
         candles: { type: "boolean", default: true },
         volume: { oneOf: [{ type: "string", enum: ["overlay", "pane"] }, { type: "boolean", enum: [false] }] },
-        vwap: { type: "boolean", description: "Session-anchored VWAP (needs real volume)." },
-        ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 } },
-        levels: { type: "array", maxItems: 50, items: { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] } } } },
+        vwap: { type: "boolean", description: "Session-anchored VWAP (needs real volume). Seeded from the session start before the window, so a value at a timestamp does not depend on the viewport." },
+        ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
+        levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh, pdl, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
+          { type: "object", additionalProperties: false, required: ["key"], properties: { key: { type: "string", example: "pdh" } } },
+          { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] } } },
+        ] } },
         shelves: { type: "array", maxItems: 50, items: { type: "object", required: ["low", "high", "label"], properties: { low: price, high: price, label: { type: "string" }, constituents: { type: "array", maxItems: 20, items: { type: "string" } } } } },
         positions: { type: "array", maxItems: 20, items: { type: "object", required: ["entry", "side", "entry_at"], properties: { entry: price, stop: price, target: price, exit: price, side: { type: "string", enum: ["long", "short"] }, entry_at: iso, exit_at: iso } } },
         annotations: { type: "array", maxItems: 50, items: { type: "object", required: ["at", "price", "text"], properties: { at: iso, price, text: { type: "string", maxLength: 120 } } } },
@@ -29,20 +39,48 @@ export const CHART_DOCUMENT_SCHEMA = {
   },
 } as const;
 
+export const CHART_TELEMETRY_SCHEMA = {
+  type: "object", description: "What the renderer measured about its own picture. Framing defaults: about 4 px per candle for execution views, at least 2.5 for dense ones, core price action at least 50% of the vertical range.",
+  properties: {
+    bars: { type: "integer" }, px_per_candle: { type: "number" },
+    price_range: { type: "object", description: "core_* is the bars' own range; scale_* the drawn scale; core_share = core / scale.", properties: { core_low: { type: "number" }, core_high: { type: "number" }, scale_low: { type: "number" }, scale_high: { type: "number" }, core_share: { type: "number" } } },
+    collisions: { type: "integer", description: "Price pills pushed off their level to avoid overlap." },
+    dropped_labels: { type: "array", description: "Labels left out on purpose (not a failure).", items: { type: "object", properties: { label: { type: "string" }, reason: { type: "string", enum: ["overlap", "under_level_pill", "off_scale", "badge_cap"] } } } },
+    off_scale_levels: { type: "array", description: "Levels outside the scale, drawn as directional badges.", items: { type: "object", properties: { label: { type: "string" }, price: { type: "number" }, direction: { type: "string", enum: ["above", "below"] } } } },
+    warnings: { type: "array", description: "Framing problems one correction can fix.", items: { type: "object", properties: { code: { type: "string", enum: ["dense", "compressed", "no_bars"] }, message: { type: "string" } } } },
+  },
+} as const;
+
+export const CHART_MANIFEST_SCHEMA = {
+  type: "object", description: "Enough to re-render the chart identically: data source, cutoff, calculation versions, normalized parameters (the document as rendered), bar digest, warm-up, evidence refs, renderer version.",
+  properties: {
+    manifest_version: { type: "integer" }, renderer_version: { type: "string" },
+    data_source: { type: "object", properties: { provider: { type: "string" }, symbol: { type: "string" }, timeframe: { type: "string" } } },
+    data_cutoff: { ...iso, description: "The Practice cursor when sealed, else the end of the window." },
+    calculation_versions: { type: "object", properties: { vwap: { type: ["string", "null"] }, ema: { type: ["string", "null"] }, levels: { type: ["string", "null"] } } },
+    parameters: { type: "object", description: "The normalized chart document." },
+    bars: { type: "object", properties: { count: { type: "integer" }, first: { type: ["string", "null"] }, last: { type: ["string", "null"] }, digest: { type: "string" } } },
+    warmup: { type: "object", properties: { bars: { type: "integer" }, complete: { type: "boolean" } } },
+    evidence_refs: { type: "array", items: { type: "object", properties: { type: { type: "string" }, id: { type: "string" } } } },
+    sealed: { type: ["object", "null"], properties: { practice_session_id: { type: "string" }, cursor: iso } },
+    shield: { type: "boolean" },
+  },
+} as const;
+
 export const CHARTS_OPENAPI_PATHS: Record<string, unknown> = {
   "/charts/render": {
     post: {
       operationId: "renderChart", summary: "Render a portable SVG chart from archived candles", "x-mogmine-scope": "read",
-      description: "Read-only computation. Send Accept: application/json to receive the SVG inside the standard envelope instead of image/svg+xml.",
+      description: "Read-only computation (a save target needs write scope). Send Accept: application/json to receive the SVG, layout telemetry and the render manifest inside the standard envelope instead of image/svg+xml. Agent loop: render, read telemetry.warnings, fix at most one framing problem, render again.",
       requestBody: { required: true, content: json(CHART_DOCUMENT_SCHEMA) },
       responses: {
         "200": {
-          description: "The chart. image/svg+xml by default; {ok, data:{svg, bars}} with Accept: application/json.",
+          description: "The chart. image/svg+xml by default; {ok, data:{svg, bars, telemetry, manifest, png_base64?, preview_unavailable?, attachment_id?}} with Accept: application/json.",
           content: { "image/svg+xml": { schema: { type: "string" } }, ...json(ref("Ok")) },
         },
-        "401": err("Missing or invalid key."), "403": err("The key lacks read scope."),
-        "404": err("No archived bars in that window."), "422": err("The chart document is invalid."),
-        "429": err("Rate limited."), "500": err("Unexpected error."), "503": err("The agent API is off or market data is unavailable."),
+        "401": err("Missing or invalid key."), "403": err("The key lacks read scope, or save was requested without write scope."),
+        "404": err("No archived bars in that window, or no such trade_id / practice_session_id."), "422": err("The chart document is invalid."),
+        "429": err("Rate limited."), "500": err("Unexpected error."), "503": err("The agent API is off, market data is unavailable, or saving charts is not wired yet."),
       },
     },
   },

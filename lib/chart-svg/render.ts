@@ -6,7 +6,10 @@ import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
 import { annotationsLayer, levelsLayer, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx } from "./layers.ts";
-import { barIndexAt, ctParts, emaSeries, esc, fx, linePath, niceStep, sessionVwap } from "./geometry.ts";
+import { barIndexAt, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
+import { computeIndicators } from "./indicators.ts";
+import { emptyReport } from "./telemetry.ts";
+import type { RenderReport } from "./telemetry.ts";
 import { themeFor } from "./theme.ts";
 
 const GUTTER = 64;
@@ -32,8 +35,16 @@ function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: numb
   return `<g class="candles"><g class="up">${up.join("")}</g><g class="down">${down.join("")}</g></g>`;
 }
 
+export interface RenderOptions {
+  /** Archived bars before the window, used only to seed VWAP and EMA. Never drawn. */
+  warmup?: readonly Candle[];
+  /** Filled with layout measurements while rendering. */
+  report?: RenderReport;
+}
+
 /** Render one chart. `candles` must be sorted archived bars inside the document window. */
-export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): string {
+export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], options: RenderOptions = {}): string {
+  const report = options.report ?? emptyReport();
   const t = themeFor(doc.theme);
   const { width: W, height: H, layers } = doc;
   const bars = [...candles].sort((a, b) => a.time - b.time);
@@ -64,6 +75,12 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
   const pad = (hi - lo) * 0.06;
   lo -= pad;
   hi += pad;
+  report.bars = n;
+  report.pxPerCandle = step;
+  report.coreLow = bars.length ? Math.min(...bars.map((b) => b.low)) : 0;
+  report.coreHigh = bars.length ? Math.max(...bars.map((b) => b.high)) : 0;
+  report.scaleLow = lo;
+  report.scaleHigh = hi;
   const y = (p: number) => top + ((hi - p) / (hi - lo)) * (candleBottom - top);
   const xAt = (ms: number) => {
     const i = barIndexAt(bars, ms);
@@ -73,7 +90,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
 
   const body: string[] = [];
   // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
-  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] };
+  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [] };
+  report.collisions += levels.displaced;
+  report.offScale.push(...levels.offScale);
+  report.dropped.push(...levels.dropped);
   const step$ = niceStep(hi - lo, Math.max(3, Math.floor((candleBottom - top) / 56)));
   const grid: string[] = [];
   for (let p = Math.ceil(lo / step$) * step$; p <= hi; p += step$) {
@@ -82,7 +102,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
     grid.push(`<line x1="${fx(left)}" y1="${fx(yy)}" x2="${fx(right)}" y2="${fx(yy)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity}"/>`);
     if (!levels.pillYs.some((py) => Math.abs(py - yy) < 10)) {
       grid.push(`<text x="${fx(right + 8)}" y="${fx(yy + 3.5)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatPrice(p, symbol))}</text>`);
-    }
+    } else report.dropped.push({ label: formatPrice(p, symbol), reason: "under_level_pill" });
   }
   body.push(`<g class="grid">${grid.join("")}</g>`);
 
@@ -102,7 +122,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
     if ((i % every === 0 || newDay) && x0 >= lastLabelRight + 10 && x0 + width < right) {
       axis.push(`<text x="${fx(anchorStart ? left : xs[i])}" y="${fx(top + plotH + 15)}" text-anchor="${anchorStart ? "start" : "middle"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(text)}</text>`);
       lastLabelRight = x0 + width;
-    }
+    } else if (i % every === 0 || newDay) report.dropped.push({ label: text, reason: "overlap" });
     prevDay = p.day;
   });
   body.push(`<g class="time-axis">${axis.join("")}</g>`);
@@ -127,14 +147,16 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
   if (layers.shelves?.length) clipped.push(shelvesLayer(ctx, layers.shelves));
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
   const legend: Array<[string, string, string]> = [];
-  if (layers.vwap && hasRealVolume(bars)) {
-    clipped.push(`<path class="vwap" d="${linePath(xs, sessionVwap(bars), y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
+  const warm = [...(options.warmup ?? [])].sort((a, b) => a.time - b.time);
+  const series = computeIndicators(warm, bars, layers, hasRealVolume(bars));
+  if (series.vwap) {
+    clipped.push(`<path class="vwap" d="${linePath(xs, series.vwap, y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
     legend.push(["VWAP", t.vwap, ""]);
   }
   (layers.ema ?? []).forEach((period, k) => {
     const color = t.ema[k % t.ema.length];
     const dash = ["", "5 3", "2 2", "8 3 2 3", "1 3", "10 4"][k % 6];
-    clipped.push(`<path class="ema" d="${linePath(xs, emaSeries(bars, period), y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
+    clipped.push(`<path class="ema" d="${linePath(xs, series.ema[k].values, y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
     legend.push([`EMA ${period}`, color, dash]);
   });
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);

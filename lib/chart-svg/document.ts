@@ -2,6 +2,7 @@
 // The document says WHAT to show. Geometry always comes from archived candles, never from this document (it has no OHLC).
 import { isIsoTimestamp } from "../agent/http.ts";
 import { canonicalSymbol } from "../trades.ts";
+import { isRecordId } from "../record-ref.ts";
 import type { LevelRole } from "../chart-levels.ts";
 
 export const CHART_TIMEFRAMES = ["1m", "5m", "15m"] as const;
@@ -22,6 +23,8 @@ export const CHART_LIMITS = {
 } as const;
 
 export interface ChartLevelInput { price: number; label: string; role: LevelRole }
+/** A canonical level named by key (pdh, pdl, onh, ...). The server resolves its price at the chart's time. */
+export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 export interface ChartShelfInput { low: number; high: number; label: string; constituents: string[] }
 export interface ChartPositionInput {
   entry: number; stop?: number; target?: number; exit?: number;
@@ -40,6 +43,14 @@ export interface ChartDocument {
   height: number;
   theme?: "dark" | "light";
   title?: string;
+  /** Positions and framing come from this stored trade. */
+  trade_id?: string;
+  /** A Practice pass: `to`, bars, indicators, levels and marks are cut at its cursor. */
+  practice_session_id?: string;
+  /** Removes dollars, size and quantity from every text, the metadata and the telemetry. */
+  shield?: boolean;
+  /** Canonical level keys to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`). */
+  level_keys?: string[];
   layers: {
     candles?: boolean;
     volume?: "overlay" | "pane" | false;
@@ -57,7 +68,7 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers"];
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield"];
 const LAYER_KEYS = ["candles", "volume", "vwap", "ema", "levels", "shelves", "positions", "annotations"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
@@ -114,6 +125,11 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (badLayer) return fail(badLayer);
 
   const layers: ChartDocument["layers"] = {};
+  const levelKeys: string[] = [];
+  for (const key of ["trade_id", "practice_session_id"] as const) {
+    if (raw[key] !== undefined && !isRecordId(raw[key])) return fail(`${key} must be a record id.`);
+  }
+  if (raw.shield !== undefined && typeof raw.shield !== "boolean") return fail("shield must be true or false.");
   for (const key of ["candles", "vwap"] as const) {
     if (layersIn[key] === undefined) continue;
     if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
@@ -137,6 +153,11 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     if (typeof rows === "string") return fail(rows);
     layers.levels = [];
     for (const row of rows) {
+      if (row.key !== undefined) {
+        if (typeof row.key !== "string" || !LEVEL_KEY.test(row.key) || row.price !== undefined) return fail("levels[] is either { key } (a canonical level key) or { price, label, role }.");
+        levelKeys.push(row.key);
+        continue;
+      }
       const label = text(row.label, "levels[].label");
       if (typeof label !== "string") return fail(label.error);
       if (!price(row.price)) return fail("levels[].price must be a positive number.");
@@ -203,5 +224,9 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     layers: { candles: true, ...layers },
   };
   if (title) value.title = title;
+  if (raw.trade_id !== undefined) value.trade_id = raw.trade_id as string;
+  if (raw.practice_session_id !== undefined) value.practice_session_id = raw.practice_session_id as string;
+  if (raw.shield === true) value.shield = true;
+  if (levelKeys.length) value.level_keys = [...new Set(levelKeys)];
   return { ok: true, value };
 }

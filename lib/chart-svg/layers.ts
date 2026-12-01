@@ -4,6 +4,7 @@ import { specFor } from "../trades.ts";
 import type { ChartAnnotationInput, ChartLevelInput, ChartPositionInput, ChartShelfInput } from "./document.ts";
 import { esc, fx } from "./geometry.ts";
 import type { SvgTheme } from "./theme.ts";
+import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
 import type { LevelRole } from "../chart-levels.ts";
 
 export interface LayerCtx {
@@ -41,9 +42,24 @@ export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string):
 }
 
 /** Level rays, a name above each ray at the right, and price pills in the gutter. Returns the pills' y for the axis. */
-export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { svg: string; pillYs: number[] } {
+export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[] } {
   const { t } = c;
-  const visible = mergeLevels(levels, c.symbol).filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
+  const merged = mergeLevels(levels, c.symbol);
+  const visible = merged.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
+  const offScale: OffScaleLevel[] = merged.filter((l) => !visible.includes(l)).map((l) => ({ label: l.names, price: l.price, direction: c.y(l.price) < c.top ? "above" : "below" }));
+  const dropped: DroppedLabel[] = [];
+  // Off-scale levels become directional badges at the plot edge (at most 3 per side); the rest are dropped with a reason.
+  const badges: string[] = [];
+  (["above", "below"] as const).forEach((dir) => {
+    offScale.filter((o) => o.direction === dir).forEach((o, i) => {
+      if (i >= 3) { dropped.push({ label: o.label, reason: "badge_cap" }); return; }
+      const up = dir === "above";
+      const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
+      const color = t.levels[merged.find((m) => m.names === o.label)?.role ?? "neutral"];
+      const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
+      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(`${o.label} ${formatPrice(o.price, c.symbol)}`)}</text></g>`);
+    });
+  });
   const lines = visible.map((l) => {
     const y = c.y(l.price);
     const color = t.levels[l.role];
@@ -61,7 +77,12 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     return `<rect x="${fx(c.right + 2)}" y="${fx(ys[i] - 7)}" width="${fx(c.gutter - 4)}" height="14" rx="3" fill="${color}"/>`
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
-  return { svg: lines.length ? `<g class="levels"><g clip-path="url(#mm-plot)">${lines.join("")}</g>${pills.join("")}</g>` : "", pillYs: ys };
+  const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length;
+  const body = lines.join("");
+  return {
+    svg: lines.length || badges.length ? `<g class="levels"><g clip-path="url(#mm-plot)">${body}</g>${pills.join("")}${badges.join("")}</g>` : "",
+    pillYs: ys, displaced, offScale, dropped,
+  };
 }
 
 const fit = (s: string, px: number, charPx: number) => {
