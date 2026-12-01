@@ -18,12 +18,16 @@ export interface AgentActivityNotice {
   tradeIds: readonly string[];
 }
 
-/** Project unseen agent-created trades in journal order. The caller owns the seen IDs. */
+/** Project unseen agent-created trades in journal order, optionally filtered by workspace, with cross-workspace summary count. */
 export function agentActivityNotices(
   trades: readonly AgentActivityTrade[],
   accounts: readonly AgentActivityAccount[],
   seenTradeIds: ReadonlySet<string>,
-): AgentActivityNotice[] {
+  activeWorkspace?: AccountEnvironment | null,
+): {
+  notices: AgentActivityNotice[];
+  otherWorkspaceCount: number;
+} {
   const accountsById = new Map(accounts.map((account) => [account.id, account]));
   const groups = new Map<string | null, string[]>();
   const included = new Set<string>();
@@ -36,7 +40,7 @@ export function agentActivityNotices(
     else groups.set(accountId, [trade.id]);
   }
 
-  return Array.from(groups, ([accountId, tradeIds]) => {
+  const allNotices: AgentActivityNotice[] = Array.from(groups, ([accountId, tradeIds]) => {
     const account = accountId === null ? undefined : accountsById.get(accountId);
     return {
       accountId,
@@ -45,6 +49,20 @@ export function agentActivityNotices(
       tradeIds,
     };
   });
+
+  const filtered = activeWorkspace
+    ? allNotices.filter((n) => n.workspace === activeWorkspace || n.workspace === null)
+    : allNotices;
+
+  const filteredIds = new Set(filtered.flatMap((n) => n.tradeIds));
+  const otherWorkspaceCount = allNotices
+    .filter((n) => !filteredIds.has(n.tradeIds[0]))
+    .reduce((acc, n) => acc + n.tradeIds.length, 0);
+
+  return {
+    notices: filtered,
+    otherWorkspaceCount,
+  };
 }
 
 /** Agent-created trades not yet acknowledged: created after `seenAt` (all of them when nothing was seen yet). */
