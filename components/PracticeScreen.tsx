@@ -8,10 +8,10 @@ import { useAccounts } from "@/lib/accounts-store";
 import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { practiceSessionResume, resolvePracticeAccount, type PracticeSession } from "@/lib/practice-sessions";
 import {
-  createPracticeSession, hydratePracticeSessions, resumePracticeSession, usePracticeSessionsStore,
+  createPracticeSession, hydratePracticeSessions, resumePracticeSession, syncPassTradeLink, usePracticeSessionsStore,
 } from "@/lib/practice-sessions-store";
 import { previousRegularSessionDate, sessionDate } from "@/lib/session";
-import { useJournal } from "@/lib/store";
+import { updateTrade, useJournal } from "@/lib/store";
 import { fromZonedInput } from "@/lib/time";
 import { showToast } from "@/lib/toast";
 import { DEFAULT_WORKSPACE_RESUME } from "@/lib/workspace-state";
@@ -66,6 +66,11 @@ export function PracticeScreen() {
           onResumeSession={(id) => void resume(id)}
           onNewSession={() => setCreating(true)}
           onOpenCampaigns={() => router.push("/tune")}
+          onAssignUnlinkedTrade={(tradeId, sessionId) => {
+            updateTrade(tradeId, { practice_session_id: sessionId });
+            void syncPassTradeLink(scope, { id: tradeId, practice_session_id: sessionId }, true);
+            showToast("Trade linked to Practice pass.");
+          }}
         />
       )}
     </div>

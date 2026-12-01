@@ -1,6 +1,6 @@
 // Three-tier Playbook Evidence strip component (docs/30 §3.5 AS-8, DS-03, DS-05).
 // APCA tokens, tabular-nums, true minus, clear "Hypothetical" badge on Lab tier.
-import { formatR } from "./format.ts";
+import { formatR } from "@/lib/format";
 import type { ThreeTierPlaybookEvidence } from "@/lib/playbook-evidence";
 
 export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlaybookEvidence }) {
@@ -13,7 +13,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
   };
 
   return (
-    <div className="playbook-evidence-strip" style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 12, marginTop: 16 }}>
+    <div className="playbook-evidence-strip" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 16 }}>
       {/* Lab Tier */}
       <div className="specular-card evidence-tier lab-tier" style={{ padding: 12, borderRadius: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
@@ -34,7 +34,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
       <div className="specular-card evidence-tier practice-tier" style={{ padding: 12, borderRadius: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
           <span className="eyebrow">Practice</span>
-          {playbookVersion != <span className="muted" /> && <span className="num muted" style={{ fontSize: 10 }}>v{playbookVersion}</span>}
+          {playbookVersion != null && <span className="num muted" style={{ fontSize: 10 }}>v{playbookVersion}</span>}
         </div>
         <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8, color: "var(--fg, #f8fafc)" }}>Consistent execution?</div>
         <div style={{ fontSize: 12, color: "var(--muted, #94a3b8)", display: "flex", flexDirection: "column", gap: 4 }}>

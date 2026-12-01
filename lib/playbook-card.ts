@@ -7,7 +7,9 @@ import { runningStats } from "./selectors.ts";
 import { adherence, isOpen } from "./trades.ts";
 import type { RSizeOptions, TradeRecord } from "./trades.ts";
 import type { TradingAccount } from "./accounts.ts";
-import { splitTradesByEnvironment } from "./account-view.ts";
+import { filterToAccountView } from "./account-view.ts";
+
+type AccountScopeLike = Pick<TradingAccount, "id"> & { mode?: string; environment?: string };
 
 export const PLAYBOOK_CARD_MIN_TRADES = 10;
 
@@ -32,9 +34,9 @@ const isClean = (trade: TradeRecord) => {
   return score != null && score.followed === score.total;
 };
 
-export function playbookExample(playbookId: string, trades: readonly TradeRecord[], pinnedTradeId?: string | null, accounts?: readonly TradingAccount[]): PlaybookCardData["example"] {
+export function playbookExample(playbookId: string, trades: readonly TradeRecord[], pinnedTradeId?: string | null, accounts?: readonly AccountScopeLike[]): PlaybookCardData["example"] {
   // Ensure we only consider real/trading trades or follow account environment rules (avoid silent practice mixing)
-  const scopedTrades = accounts ? splitTradesByEnvironment(trades, accounts).trading : trades;
+  const scopedTrades = accounts ? filterToAccountView(trades, accounts as readonly TradingAccount[], "real") : trades;
   const usable = (trade: TradeRecord) => trade.playbook_id === playbookId && !trade.is_sample && !isOpen(trade);
   const pinned = pinnedTradeId ? scopedTrades.find((trade) => trade.id === pinnedTradeId && usable(trade)) : undefined;
   if (pinned) return { trade_id: pinned.id, basis: "pinned" };
@@ -52,9 +54,10 @@ export function playbookCardData(
   drills: readonly DrillRecord[],
   now: number,
   opts?: RSizeOptions,
-  accounts?: readonly TradingAccount[],
+  accounts?: readonly AccountScopeLike[],
 ): PlaybookCardData {
-  const scopedTrades = accounts ? splitTradesByEnvironment(trades, accounts).trading : trades;
+  const effectiveAccounts = accounts ?? (opts?.accounts as readonly AccountScopeLike[] | undefined);
+  const scopedTrades = effectiveAccounts ? filterToAccountView(trades, effectiveAccounts as readonly TradingAccount[], "real") : trades;
   const summary = runningStats(scopedTrades, now, opts).byPlaybook.find((group) => group.playbookId === playbook.id);
   const count = summary?.tradeCount ?? 0;
   const belowMinimum = count < PLAYBOOK_CARD_MIN_TRADES;
@@ -63,7 +66,7 @@ export function playbookCardData(
     playbook_id: playbook.id,
     name: playbook.name,
     rules: playbook.checklist_rules.map((rule) => rule.label),
-    example: playbookExample(playbook.id, trades, playbook.pinned_example_trade_id, accounts),
+    example: playbookExample(playbook.id, trades, playbook.pinned_example_trade_id, effectiveAccounts),
     stats: {
       trades: count,
       winRate: belowMinimum ? null : summary?.winRate ?? null,

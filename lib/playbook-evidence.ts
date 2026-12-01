@@ -2,9 +2,9 @@
 // Strictly unblended evidence tiers (never pooled, DS-05; DS-03 num/den denominators and "early" when n < 10).
 import type { TradingAccount } from "./accounts.ts";
 import { splitTradesByEnvironment, type AccountView } from "./account-view.ts";
-import { formatR, formatRateWithCount } from "./format.ts";
+import { formatRateWithCount } from "./format.ts";
 import { resolveRSize, resultR } from "./r-size.ts";
-import { adherence, isOpen, tradePnl } from "./trades.ts";
+import { adherence, isOpen } from "./trades.ts";
 import type { RSizeOptions, TradeRecord } from "./trades.ts";
 
 export interface LabRunEvidenceSummary {
@@ -95,7 +95,7 @@ export function buildPlaybookEvidence(
   const computeAvgR = (list: readonly TradeRecord[]) => {
     const closed = list.filter((t) => !isOpen(t));
     const rValues = closed.flatMap((t) => {
-      const size = resolveRSize(t, rOpts);
+      const size = resolveRSize(t, rOpts?.accounts ?? accounts, rOpts?.prefs);
       const r = resultR(t, size);
       return r == null ? [] : [r];
     });

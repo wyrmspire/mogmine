@@ -1,11 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { agentActivityNotices } from "../agent-activity-notice.ts";
+import { scopedAgentActivityNotices } from "../agent-activity-notice.ts";
 
-describe("agentActivityNotices workspace scoping", () => {
+describe("scopedAgentActivityNotices workspace scoping", () => {
   const accounts = [
-    { id: "acc-trading", name: "Apex 50k", mode: "evaluation" as const, environment: "live" as const },
-    { id: "acc-practice", name: "Practice 1", mode: "evaluation" as const, environment: "practice" as const },
+    { id: "acc-trading", name: "Apex 50k", mode: "eval" as const, environment: "trading" as const },
+    { id: "acc-practice", name: "Practice 1", mode: "replay" as const, environment: "practice" as const },
   ];
 
   const trades = [
@@ -15,7 +15,7 @@ describe("agentActivityNotices workspace scoping", () => {
 
   it("filters out practice agent trades from trading workspace notices", () => {
     const seen = new Set<string>();
-    const res = agentActivityNotices(trades, accounts, seen, "trading");
+    const res = scopedAgentActivityNotices(trades, accounts, seen, "trading");
     assert.strictEqual(res.notices.length, 1);
     assert.strictEqual(res.notices[0].accountId, "acc-trading");
     assert.strictEqual(res.otherWorkspaceCount, 1);
@@ -23,7 +23,7 @@ describe("agentActivityNotices workspace scoping", () => {
 
   it("filters out trading agent trades from practice workspace notices", () => {
     const seen = new Set<string>();
-    const res = agentActivityNotices(trades, accounts, seen, "practice");
+    const res = scopedAgentActivityNotices(trades, accounts, seen, "practice");
     assert.strictEqual(res.notices.length, 1);
     assert.strictEqual(res.notices[0].accountId, "acc-practice");
     assert.strictEqual(res.otherWorkspaceCount, 1);

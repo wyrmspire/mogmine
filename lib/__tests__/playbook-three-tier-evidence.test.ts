@@ -1,50 +1,46 @@
 import test from "node:test";
 import assert from "node:assert";
 import { buildPlaybookEvidence } from "../playbook-evidence.ts";
-import { playbookExample, playbookCardData } from "../playbook-card.ts";
+import { playbookCardData } from "../playbook-card.ts";
 import { binderView } from "../playbook-binder.ts";
 import { labView } from "../playbook-lab.ts";
+import { normalizeTrade } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
+import { makeAccount } from "../accounts.ts";
 import type { TradingAccount } from "../accounts.ts";
 import type { Playbook } from "../playbooks.ts";
 
+const makeTestAccount = (id: string, name: string, mode: "eval" | "replay", environment: "trading" | "practice"): TradingAccount =>
+  makeAccount({ id, name, mode, environment, starting_balance_cents: 5_000_000, now: "2026-11-01T00:00:00Z" });
+
+const makeTestTrade = (id: string, account_id: string, entry_time: string, exit_time: string, exit_price: number): TradeRecord =>
+  normalizeTrade({
+    id,
+    user_id: "u1",
+    account_id,
+    playbook_id: "pb-1",
+    symbol: "MES",
+    direction: "LONG",
+    entry_time,
+    exit_time,
+    entry_price: 5000,
+    exit_price,
+    stop_loss_price: 4990,
+    initial_stop_price: 4990,
+    quantity: 1,
+    checklist_state: [{ id: "r1", label: "Rule 1", checked: true }],
+    quick_tags: [],
+  });
+
 test("three-tier playbook evidence build and separation", () => {
   const accounts: TradingAccount[] = [
-    { id: "acc-live", name: "Eval Account", mode: "eval", environment: "trading" },
-    { id: "acc-practice", name: "Backtest Reps", mode: "replay", environment: "practice" },
+    makeTestAccount("acc-live", "Eval Account", "eval", "trading"),
+    makeTestAccount("acc-practice", "Backtest Reps", "replay", "practice"),
   ];
 
   const trades: TradeRecord[] = [
-    {
-      id: "t1",
-      user_id: "u1",
-      account_id: "acc-live",
-      playbook_id: "pb-1",
-      direction: "LONG",
-      entry_time: "2026-11-01T10:00:00Z",
-      exit_time: "2026-11-01T10:30:00Z",
-      entry_price: 5000,
-      exit_price: 5010,
-      initial_stop: 4990,
-      quantity: 1,
-      checklist_state: [{ rule_id: "r1", checked: true }],
-      quick_tags: [],
-    },
-    {
-      id: "t2",
-      user_id: "u1",
-      account_id: "acc-practice",
-      playbook_id: "pb-1",
-      direction: "LONG",
-      entry_time: "2026-11-02T10:00:00Z",
-      exit_time: "2026-11-02T10:30:00Z",
-      entry_price: 5000,
-      exit_price: 5020,
-      initial_stop: 4990,
-      quantity: 1,
-      checklist_state: [{ rule_id: "r1", checked: true }],
-      quick_tags: [],
-    },
+    makeTestTrade("t1", "acc-live", "2026-11-01T10:00:00Z", "2026-11-01T10:30:00Z", 5010),
+    makeTestTrade("t2", "acc-practice", "2026-11-02T10:00:00Z", "2026-11-02T10:30:00Z", 5020),
   ];
 
   const labRuns = [
@@ -76,8 +72,8 @@ test("three-tier playbook evidence build and separation", () => {
 
 test("playbook card, binder, and lab route trade filtering without silent practice mixing", () => {
   const accounts: TradingAccount[] = [
-    { id: "acc-live", name: "Live", mode: "eval", environment: "trading" },
-    { id: "acc-practice", name: "Practice", mode: "replay", environment: "practice" },
+    makeTestAccount("acc-live", "Live", "eval", "trading"),
+    makeTestAccount("acc-practice", "Practice", "replay", "practice"),
   ];
 
   const playbooks: Playbook[] = [
@@ -85,46 +81,15 @@ test("playbook card, binder, and lab route trade filtering without silent practi
       id: "pb-1",
       user_id: "u1",
       name: "Opening Range Breakout",
+      default_style: "scalp",
       checklist_rules: [{ id: "r1", label: "Volume spike" }],
       archived: false,
-      pinned_example_trade_id: null,
-      version: 1,
-      created_at: "",
-      updated_at: "",
     },
   ];
 
   const trades: TradeRecord[] = [
-    {
-      id: "t-live",
-      user_id: "u1",
-      account_id: "acc-live",
-      playbook_id: "pb-1",
-      direction: "LONG",
-      entry_time: "2026-11-01T10:00:00Z",
-      exit_time: "2026-11-01T10:30:00Z",
-      entry_price: 5000,
-      exit_price: 5010,
-      initial_stop: 4990,
-      quantity: 1,
-      checklist_state: [{ rule_id: "r1", checked: true }],
-      quick_tags: [],
-    },
-    {
-      id: "t-practice",
-      user_id: "u1",
-      account_id: "acc-practice",
-      playbook_id: "pb-1",
-      direction: "LONG",
-      entry_time: "2026-11-02T10:00:00Z",
-      exit_time: "2026-11-02T10:30:00Z",
-      entry_price: 5000,
-      exit_price: 5050,
-      initial_stop: 4990,
-      quantity: 1,
-      checklist_state: [{ rule_id: "r1", checked: true }],
-      quick_tags: [],
-    },
+    makeTestTrade("t-live", "acc-live", "2026-11-01T10:00:00Z", "2026-11-01T10:30:00Z", 5010),
+    makeTestTrade("t-practice", "acc-practice", "2026-11-02T10:00:00Z", "2026-11-02T10:30:00Z", 5050),
   ];
 
   const cardData = playbookCardData(playbooks[0], trades, [], Date.now(), undefined, accounts);

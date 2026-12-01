@@ -1,11 +1,6 @@
 import test from "node:test";
 import assert from "node:assert";
-import { readArchiveCandles, resolveArchiveSymbols, mergeArchiveAndYahoo } from "../market-data/archive.ts";
-import { tradeWindowCoverage } from "../market-data/coverage.ts";
-import { tradeLevels, tradeLevelWindows } from "../chart-levels.ts";
-import { runTradeCheck } from "../agent/trade-check.ts";
-import { buildAgentSessionModel } from "../agent/session.ts";
-import { deriveTrade, fromLegacy } from "../trade-document.ts";
+import { resolveArchiveSymbols, mergeArchiveAndYahoo } from "../market-data/archive.ts";
 
 test("archive symbol resolution preserves OD-15 MES=F without ES=F fallback", () => {
   const res = resolveArchiveSymbols("MES");

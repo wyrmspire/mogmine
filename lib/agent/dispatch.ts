@@ -21,6 +21,9 @@ import { linkPracticePass, practiceLinkProblem, syncPassLinks } from "./practice
 import { checkTradeWrite } from "./write-checks.ts";
 import type { AgentWriteWarning, TradeWriteCheckResult, WriteCheckContext } from "./write-checks.ts";
 import { DECISION_VERSION, writeDecision, versionMatches, isPlainObject, notFoundHint } from "./dispatch-helpers.ts";
+import type { AccountDerived, TradeDerived } from "./dispatch-helpers.ts";
+export { notFoundHint };
+export type { AccountDerived, TradeDerived };
 import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenance.ts";
 import { withUntrustedTextMeta } from "./untrusted-text.ts";
 

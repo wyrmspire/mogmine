@@ -3,8 +3,8 @@ import assert from "node:assert";
 import { makeDailyReview } from "../daily-review.ts";
 import { upsertDailyReview, resetDailyReviewsForTests } from "../daily-review-store.ts";
 import { unlinkedPracticeTrades, type PracticeSession } from "../practice-sessions.ts";
-import type { TradingAccount } from "../accounts.ts";
-import type { TradeRecord } from "../trades.ts";
+import { makeAccount, type TradingAccount } from "../accounts.ts";
+import { normalizeTrade, type TradeRecord } from "../trades.ts";
 
 function dayReviewHref(scope: { session_date: string; account_id?: string | null; practice_session_id?: string | null }): string {
   const params = new URLSearchParams();
@@ -58,11 +58,8 @@ test("Practice UX and Review Parity", async (t) => {
 
   await t.test("valid vs invalid unlinked trade assignment targets", () => {
     const account: TradingAccount = {
-      id: "acc-1",
+      ...makeAccount({ id: "acc-1", name: "Test Practice Account", mode: "replay", environment: "practice", starting_balance_cents: 5_000_000, now: "2026-11-01T00:00:00Z" }),
       user_id: "user-1",
-      name: "Test Practice Account",
-      environment: "practice",
-      mode: "replay",
     };
     const session: PracticeSession = {
       id: "pass-1",
@@ -83,11 +80,11 @@ test("Practice UX and Review Parity", async (t) => {
       updated_at: "2026-11-23T09:00:00Z",
       completed_at: null,
     };
-    const tradeMatching: TradeRecord = {
+    const tradeMatching: TradeRecord = normalizeTrade({
       id: "t-1",
       user_id: "user-1",
       account_id: "acc-1",
-      symbol: "MES=F",
+      symbol: "MES",
       direction: "LONG",
       entry_time: "2026-11-23T09:30:00Z",
       exit_time: "2026-11-23T09:35:00Z",
@@ -95,12 +92,12 @@ test("Practice UX and Review Parity", async (t) => {
       exit_price: 6005,
       quantity: 1,
       is_sample: false,
-    };
-    const tradeDifferentAccount: TradeRecord = {
+    });
+    const tradeDifferentAccount: TradeRecord = normalizeTrade({
       id: "t-2",
       user_id: "user-1",
       account_id: "acc-2",
-      symbol: "MES=F",
+      symbol: "MES",
       direction: "LONG",
       entry_time: "2026-11-23T09:30:00Z",
       exit_time: "2026-11-23T09:35:00Z",
@@ -108,7 +105,7 @@ test("Practice UX and Review Parity", async (t) => {
       exit_price: 6005,
       quantity: 1,
       is_sample: false,
-    };
+    });
 
     const unlinked = unlinkedPracticeTrades(account, [session], [tradeMatching, tradeDifferentAccount]);
     assert.strictEqual(unlinked.length, 1);

@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 import { AgentActivityBanner } from "./AgentActivityBanner";
 import { WorkspaceSwitcher } from "./WorkspaceSwitcher";
 import { getAccountsState, useAccounts } from "@/lib/accounts-store";
-import { agentActivityNotices, unseenAgentTrades, type AgentActivityNotice } from "@/lib/agent-activity-notice";
+import { scopedAgentActivityNotices, unseenAgentTrades, type AgentActivityNotice } from "@/lib/agent-activity-notice";
 import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { useJournal } from "@/lib/store";
 import { WORKSPACE_HOME, resolveLandingDecision, workspaceForPath, type WorkspaceId } from "@/lib/workspace-state";
@@ -47,9 +47,15 @@ export function WorkspaceBar() {
     if (owner && owner !== getPrefs().activeWorkspace) setPrefs({ activeWorkspace: owner });
   }, [pathname]);
 
-  const notices = journal.hydrated && accounts.hydrated
-    ? agentActivityNotices(unseenAgentTrades(journal.trades, prefs.agentActivitySeenAt), accounts.accounts, new Set())
-    : [];
+  const activity = journal.hydrated && accounts.hydrated
+    ? scopedAgentActivityNotices(
+        unseenAgentTrades(journal.trades, prefs.agentActivitySeenAt),
+        accounts.accounts,
+        new Set(),
+        workspace === "lab" ? null : workspace,
+      )
+    : { notices: [], otherWorkspaceCount: 0 };
+  const notices = activity.notices;
   const acknowledge = () => setPrefs({ agentActivitySeenAt: new Date().toISOString() });
   const view = (notice: AgentActivityNotice) => {
     acknowledge();
@@ -67,9 +73,11 @@ export function WorkspaceBar() {
         setPrefs({ activeWorkspace: next });
         router.push(WORKSPACE_HOME[next]);
       }} />
-      {notices.length > 0 && (
+      {(notices.length > 0 || activity.otherWorkspaceCount > 0) && (
         <div style={{ display: "flex", gap: 8, alignItems: "flex-start", flexWrap: "wrap" }}>
-          <div style={{ flex: "1 1 240px", minWidth: 0 }}><AgentActivityBanner notices={notices} onView={view} /></div>
+          <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+            <AgentActivityBanner notices={notices} otherWorkspaceCount={activity.otherWorkspaceCount} onView={view} />
+          </div>
           <button type="button" className="btn-ghost" style={{ minHeight: 44 }} onClick={acknowledge} aria-label="Dismiss agent activity">Dismiss</button>
         </div>
       )}

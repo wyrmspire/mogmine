@@ -1,3 +1,5 @@
+"use client";
+
 // CD-3b: the binder (docs/23 §5.4).
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -44,7 +46,7 @@ export function PlaybookBinder() {
   const [now] = useState(() => Date.now());
 
   const view = useMemo(
-    () => binderView(playbooks.playbooks, journal.trades, records, now, { accounts: accounts.accounts, prefs }, accounts.accounts),
+    () => binderView(playbooks.playbooks, journal.trades, records, now, { accounts: accounts.accounts, prefs }),
     [playbooks.playbooks, journal.trades, records, now, accounts.accounts, prefs],
   );
   const summaryByPlaybook = useMemo(() => {
@@ -68,7 +70,9 @@ export function PlaybookBinder() {
     ? buildPlaybookEvidence(openId, {
         trades: journal.trades,
         accounts: accounts.accounts,
-        playbookVersion: openPlaybook?.version,
+        playbookVersion: openPlaybook?.version_history?.length
+          ? openPlaybook.version_history[openPlaybook.version_history.length - 1].version
+          : undefined,
         rOpts: { accounts: accounts.accounts, prefs },
       })
     : null;

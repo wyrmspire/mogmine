@@ -1,9 +1,32 @@
 // Helper utilities for agent dispatch routing and HTTP errors.
+import type { CollectionKey, PersistError } from "../persistence/contract.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import type { AgentRoute, AgentDispatch } from "./dispatch.ts";
 import { decodeRouteParam, isCollectionKey, isSingletonKey, COLLECTION_KEYS, SINGLETON_KEYS, agentError } from "./http.ts";
 
 export const DECISION_VERSION = "agent-write-safety-1";
+
+export interface TradeDerived {
+  pnl_cents: number | null;
+  result_r: number | null;
+  risk_cents: number | null;
+  risk_r: number | null;
+  r_size_cents: number;
+  r_size_source: "trade" | "account" | "prefs";
+  stated_risk_r: number | null;
+  hold_seconds: number | null;
+  session_date: string;
+}
+
+export interface AccountDerived {
+  balance_cents: number;
+  realized_cents: number;
+  adjustments_cents: number;
+  drawdown_cents: number;
+  closed_trades: number;
+  open_trades: number;
+  from_journal_gross: true;
+}
 
 export function writeDecision(code: string): Pick<AgentDispatch, "decisionCode" | "decisionVersion"> {
   return { decisionCode: code, decisionVersion: DECISION_VERSION };
@@ -13,7 +36,7 @@ export async function versionMatches(
   commands: JournalCommands,
   route: Extract<AgentRoute, { kind: "update" }>,
   expected: string | undefined,
-  failureFn: (error: any, type: any, id: any) => AgentDispatch,
+  failureFn: (error: PersistError, type: CollectionKey, id: string | undefined) => AgentDispatch,
 ): Promise<AgentDispatch | null> {
   if (!expected) return null;
   const current = await commands.read(route.type, route.id);
