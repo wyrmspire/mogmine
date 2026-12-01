@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   archiveMemoryEntry, confirmMemory, confirmerLabel, createManualMemory, editMemory, groupMemories,
-  needsOwnConfirmation, provenanceLabel, rejectMemory,
+  basisLabel, lessonFromJournalEntry, needsOwnConfirmation, provenanceLabel, rejectMemory,
 } from "../memory-actions.ts";
 import { parseMemoryEntry, type MemoryEntry } from "../memory.ts";
 
@@ -100,7 +100,7 @@ test("manual memory is confirmed by the trader with trader provenance", () => {
 test("grouping: status groups, kind and scope filters, archived hidden", () => {
   const list = [
     entry({ id: "a" }),
-    entry({ id: "b", status: "confirmed", confirmed_at: T0, confirmed_by: "agent", kind: "strategy", scope: { account_id: "acc" } }),
+    entry({ id: "b", status: "confirmed", confirmed_at: T0, confirmed_by: "trader", kind: "strategy", scope: { account_id: "acc" } }),
     entry({ id: "c", status: "rejected" }),
     entry({ id: "d", archived: true }),
   ];
@@ -111,4 +111,33 @@ test("grouping: status groups, kind and scope filters, archived hidden", () => {
   assert.equal(groupMemories(list, { scope: "account" }).confirmed.length, 1);
   assert.equal(groupMemories(list, { scope: "playbook" }).review.length, 0);
   assert.equal(provenanceLabel(list[0]), "Proposed by your agent · 2026-12-01");
+});
+
+test("trader confirmation and manual memories stamp basis trader", () => {
+  assert.equal(ok(confirmMemory(entry(), T1)).confirmation_basis, "trader");
+  assert.equal(basisLabel(ok(confirmMemory(entry(), T1))), "Basis: trader");
+  const manual = ok(createManualMemory({ kind: "lesson", title: "t", body: "b" }, "u1", T1, "m9"));
+  assert.equal(manual.confirmation_basis, "trader");
+  const edited = ok(editMemory(manual, { body: "c" }, T1, "m10")).next;
+  assert.equal(edited.confirmation_basis, "trader");
+  assert.equal(parseMemoryEntry({ ...entry(), confirmation_basis: "robot" }).ok, false);
+  assert.equal(ok(parseMemoryEntry({ ...entry(), confirmation_basis: "trader" })).confirmation_basis, null, "a candidate carries no basis");
+});
+
+test("agent-confirmed entries outside the tiers group as needs review without being changed", () => {
+  const stray = entry({ kind: "preference", status: "confirmed", confirmed_at: T0, confirmed_by: "agent" });
+  const groups = groupMemories([stray, entry({ id: "m2", kind: "procedure", status: "confirmed", confirmed_at: T0, confirmed_by: "agent", confirmation_basis: "verified_procedure" })]);
+  assert.deepEqual(groups.review.map((e) => e.id), ["m1"]);
+  assert.deepEqual(groups.confirmed.map((e) => e.id), ["m2"]);
+  assert.equal(stray.status, "confirmed");
+});
+
+test("Keep as lesson: a trader candidate lesson with the journal entry as evidence", () => {
+  const lesson = ok(lessonFromJournalEntry({ id: "j1", title: "Chased the open", body: "Waited too long.\nMore." }, "u1", T1, "m5"));
+  assert.equal(lesson.kind, "lesson");
+  assert.equal(lesson.status, "candidate");
+  assert.equal(lesson.provenance.source, "trader");
+  assert.deepEqual(lesson.evidence, [{ type: "journal_entries", id: "j1" }]);
+  assert.equal(lesson.title, "Chased the open");
+  assert.equal(ok(lessonFromJournalEntry({ id: "j2", body: "First line\nrest" }, "u1", T1, "m6")).title, "First line");
 });
