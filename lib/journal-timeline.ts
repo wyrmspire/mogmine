@@ -31,8 +31,9 @@ export interface JournalTimelineItem {
   summary: string;
   /** Canonical record in the app. */
   href: string;
-  /** journal-entry items only. */
-  entry?: { kind: JournalEntryKind; excerpt: string; check_in?: CheckIn; links: number; attachments: number; agent_written: boolean };
+  /** journal-entry items only. `attachment_ids` is the entry's LEGACY list (docs/35 §4): the timeline shows
+   * the entry's stored rows when it has any, and resolves these ids only when it has none. */
+  entry?: { kind: JournalEntryKind; excerpt: string; check_in?: CheckIn; links: number; attachments: number; attachment_ids: string[]; agent_written: boolean };
 }
 
 export interface JournalTimelineInput {
@@ -105,7 +106,7 @@ export function buildJournalTimeline(input: JournalTimelineInput): JournalTimeli
       account_id: entry.account_id ?? null, practice_session_id: entry.practice_session_id ?? null, pass_id: entry.practice_session_id ?? null,
       title: text(entry.title, entry.kind.replace("_", "-")), summary: excerpt(entry.body), href: entryHref(entry.id),
       entry: { kind: entry.kind, excerpt: excerpt(entry.body), ...(entry.check_in ? { check_in: entry.check_in } : {}), links: entry.refs.length,
-        attachments: entry.attachment_ids.length, agent_written: entry.created_by?.actor === "agent" } });
+        attachments: entry.attachment_ids.length, attachment_ids: [...entry.attachment_ids], agent_written: entry.created_by?.actor === "agent" } });
   }
   return items.sort((a, b) => b.activity_at.localeCompare(a.activity_at) || a.record_id.localeCompare(b.record_id));
 }

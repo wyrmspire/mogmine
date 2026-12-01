@@ -42,6 +42,7 @@ test("entries join the timeline at recorded_at with excerpt, links, attachments 
   assert.equal(result[0].entry?.agent_written, true);
   assert.equal(result[0].entry?.links, 1);
   assert.equal(result[0].entry?.attachments, 1);
+  assert.deepEqual(result[0].entry?.attachment_ids, ["a0a0a0a0-a0a0-4a0a-8a0a-a0a0a0a0a0a0"]); // legacy ids ride along for the timeline's fallback read
   assert.equal(result[1].entry?.excerpt, "Waited for the retest and it paid.");
   assert.equal(result[1].entry?.agent_written, false);
   assert.equal(result[1].href, "/journal#entry-e");

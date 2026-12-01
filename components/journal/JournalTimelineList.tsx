@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { JOURNAL_KIND_LABELS } from "@/lib/journal-compose";
+import { JournalEntryAttachments } from "./JournalEntryAttachments";
 import { KeepAsLessonButton } from "./KeepAsLessonButton";
 import type { JournalTimelineItem } from "@/lib/journal-timeline";
 
@@ -19,6 +20,7 @@ export function JournalTimelineItemCard({ item, onEdit, onArchive }: { item: Jou
     </div>
     <h2>{entry ? item.title : <Link href={item.href}>{item.title}</Link>}</h2>
     {entry ? <p className="muted" style={{ whiteSpace: "pre-wrap" }}>{entry.excerpt}</p> : <p className="muted">{item.summary}</p>}
+    {entry && <JournalEntryAttachments entryId={item.record_id} legacyIds={entry.attachment_ids} />}
     {c && <p className="muted text-sm">{[c.mood && `Mood ${c.mood}`, c.energy && `Energy ${c.energy}`, c.focus && `Focus ${c.focus}`, c.sleep_hours !== undefined && `Sleep ${c.sleep_hours}h`].filter(Boolean).join(" · ")}</p>}
     <div className="journal-meta muted text-sm">
       {item.market_at && item.workspace === "practice" && <span>Market {item.market_at.length > 10 ? stamp(item.market_at) : item.market_at}</span>}
