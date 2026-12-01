@@ -60,9 +60,9 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
   const now = input.nowMs ?? Date.now();
   const date = sessionDate(now);
   const accountById = new Map(input.accounts?.map((account) => [account.id, account]));
-  const isPracticeAccount = (id: string | null) => id ? accountEnvironment(accountById.get(id)) === "practice" : false;
+  const onPracticeAccount = (id: string | null) => id ? accountEnvironment(accountById.get(id)) === "practice" : false;
   const todayTrades = input.trades?.filter((trade) => sessionDate(trade.entry_time) === date) ?? [];
-  const tradingTrades = todayTrades.filter((trade) => !isPracticeAccount(trade.account_id));
+  const tradingTrades = todayTrades.filter((trade) => !onPracticeAccount(trade.account_id));
   const pricedTrading = tradingTrades.filter((trade) => trade.pnl_cents != null);
   const todayPlans = input.plans?.filter((plan) => plan.session_date === date) ?? [];
   const todayReviews = input.reviews?.filter((review) => review.session_date === date) ?? [];
@@ -82,7 +82,7 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
     identity: { owner_user_id: input.owner_user_id, email: input.email ?? null, fingerprint: fingerprint(input.owner_user_id), key: input.key ? { token_id: input.key.token_id, scopes: [...input.key.scopes] } : null },
     today: {
       ct_session_date: date, rollover: "17:00 America/Chicago",
-      plans: input.plans && input.accounts ? available("server+device", { trading: todayPlans.filter((plan) => !plan.practice_session_id && !isPracticeAccount(plan.account_id ?? null)).length, practice: todayPlans.filter((plan) => !!plan.practice_session_id || isPracticeAccount(plan.account_id ?? null)).length }) : unavailable("server+device", "Plans could not be read from the journal server."),
+      plans: input.plans && input.accounts ? available("server+device", { trading: todayPlans.filter((plan) => !plan.practice_session_id && !onPracticeAccount(plan.account_id ?? null)).length, practice: todayPlans.filter((plan) => !!plan.practice_session_id || onPracticeAccount(plan.account_id ?? null)).length }) : unavailable("server+device", "Plans could not be read from the journal server."),
       trading: input.trades && input.accounts ? available("server+device", { trades: tradingTrades.length, open_trades: tradingTrades.filter((trade) => trade.status === "open").length, pnl_cents: pricedTrading.length ? pricedTrading.reduce((sum, trade) => sum + (trade.pnl_cents ?? 0), 0) : null }) : unavailable("server+device", "Trading accounts or trades could not be read from the journal server."),
       practice: input.practice_sessions && input.trades ? available("server+device", { passes_touched: touchedPasses.length, linked_trades: todayTrades.filter((trade) => !!trade.practice_session_id).length }) : unavailable("server+device", "Practice passes or trades could not be read from the journal server."),
       lab: input.lab_projects ? available("server+device", { projects_touched: touchedProjects.length, runs: null }, { runs: "Strategy Lab runs are stored on this device and are not visible to this server read." }) : unavailable("server+device", "Strategy Lab projects could not be read from the journal server."),

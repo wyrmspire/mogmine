@@ -233,7 +233,8 @@ test("guard (#185a): no 'use client' file imports server-only auth or archive mo
 test("guard: exactly one createClient( call in browser code; every other one is in server-only auth or market archive", () => {
   const browser = PRODUCTION.filter(
     (file) => /\bcreateClient\(/.test(read(file)) && !file.startsWith("lib/agent/")
-      && file !== "lib/market-data/archive.ts" && file !== "lib/market-data/top-up-store.ts",
+      && file !== "lib/market-data/archive.ts" && file !== "lib/market-data/top-up-store.ts"
+      && !file.startsWith("app/api/v1/plan-attachments/"), // service-role Storage signing, owner-prefixed paths only
   );
   assert.deepEqual(browser, ["lib/persistence/supabase-client.ts"]);
   assert.equal((read("lib/persistence/supabase-client.ts").match(/\bcreateClient\(/g) ?? []).length, 1);

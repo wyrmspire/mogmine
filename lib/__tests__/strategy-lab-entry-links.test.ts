@@ -12,10 +12,9 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), "utf8");
 
 test("TuneScreen links to /strategy-lab next to the Playbooks & Lab link", () => {
   const src = read("components/TuneScreen.tsx");
-  assert.match(src, /<Link href="\/strategy-lab">Strategy Lab<\/Link>/);
-  const lab = src.indexOf('<Link href="/playbooks/lab">Playbooks &amp; Lab</Link>');
-  const strategy = src.indexOf('<Link href="/strategy-lab">Strategy Lab</Link>');
-  assert.ok(lab > 0 && strategy > lab, "Strategy Lab link sits in the Playbooks section header");
+  const lab = src.indexOf('{ href: "/playbooks", title: "Playbooks & Lab"');
+  const strategy = src.indexOf('{ href: "/strategy-lab", title: "Strategy Lab"');
+  assert.ok(lab > 0 && strategy > lab, "Strategy Lab entry sits after Playbooks & Lab in the workspace links");
 });
 
 test("PlaybookLab playbook view has one Recipes row linking to /strategy-lab?playbook=<id>", () => {

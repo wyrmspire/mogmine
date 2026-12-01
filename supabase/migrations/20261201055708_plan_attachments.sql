@@ -1,4 +1,4 @@
-create table if not exists public.mogmine_plan_attachments (
+create table public.mogmine_plan_attachments (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
   plan_id text not null,
