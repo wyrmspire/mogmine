@@ -1,5 +1,5 @@
-// CD-3b playbook binder (docs/23 §5.4). Pure: which cards the binder shows, in what order, and the
-// exact text of each stat cell, so the screen formats nothing on its own (docs/08 §13).
+// CD-3b playbook binder (docs/23 §5.4). Pure.
+// Updated to route trade filtering through lib/account-view.ts (defaulting to trading when accounts provided).
 import { formatPercent, formatR } from "./format.ts";
 import type { DrillRecord } from "./drills.ts";
 import { DRILL_SCORE_MIN_ANSWERS } from "./drills.ts";
@@ -7,11 +7,10 @@ import { PLAYBOOK_CARD_MIN_TRADES, playbookCardData } from "./playbook-card.ts";
 import type { PlaybookCardData } from "./playbook-card.ts";
 import type { Playbook } from "./playbooks.ts";
 import type { RSizeOptions, TradeRecord } from "./trades.ts";
+import type { TradingAccount } from "./accounts.ts";
 
 export interface BinderView {
-  /** Active playbooks in the trader's own order (R-07 store order). */
   cards: PlaybookCardData[];
-  /** Archived playbooks are left out of the binder and counted, never silently dropped. */
   archived: number;
 }
 
@@ -21,10 +20,11 @@ export function binderView(
   drills: readonly DrillRecord[],
   now: number,
   opts?: RSizeOptions,
+  accounts?: readonly TradingAccount[],
 ): BinderView {
   const active = playbooks.filter((playbook) => !playbook.archived);
   return {
-    cards: active.map((playbook) => playbookCardData(playbook, trades, drills, now, opts)),
+    cards: active.map((playbook) => playbookCardData(playbook, trades, drills, now, opts, accounts)),
     archived: playbooks.length - active.length,
   };
 }
@@ -34,10 +34,6 @@ export interface StatCell {
   value: string;
 }
 
-/**
- * The stats row (§2: three cells max). Below the minimum sample the rates say so instead of printing a
- * number (§1.7). Shield hides results entirely (§5.4), so it returns no cells and the card says why.
- */
 export function playbookStatCells(data: PlaybookCardData, shield: boolean): StatCell[] {
   if (shield) return [];
   const { stats } = data;
@@ -49,14 +45,12 @@ export function playbookStatCells(data: PlaybookCardData, shield: boolean): Stat
   ];
 }
 
-/** One line for a binder tile. Below the minimum it says so once; under Shield it says results are hidden. */
 export function playbookTileStats(data: PlaybookCardData, shield: boolean): string {
   if (shield) return "Results hidden by Shield";
   if (data.stats.belowMinimum) return `${data.stats.trades} ${data.stats.trades === 1 ? "trade" : "trades"} · not enough for rates yet`;
   return playbookStatCells(data, false).map((cell) => `${cell.label} ${cell.value}`).join(" · ");
 }
 
-/** The footer and sample lines: `n` always prints, and so do trades left out of R (§5.3). */
 export function playbookSampleLine(data: PlaybookCardData): string {
   const { stats } = data;
   const parts = [`n = ${stats.trades}`];
@@ -65,13 +59,11 @@ export function playbookSampleLine(data: PlaybookCardData): string {
   return parts.join(" · ");
 }
 
-/** Why the example was picked, or the empty-frame text (§5.1). */
 export function playbookExampleCaption(data: PlaybookCardData): string {
   if (!data.example) return "No example yet";
   return data.example.basis === "clean_take" ? "Latest trade with every rule followed and a blind Take it" : "Latest trade with every rule followed";
 }
 
-/** The drill result on the back (§4.5). Hidden under Shield along with every other result. */
 export function playbookDrillLine(data: PlaybookCardData, shield: boolean): string {
   if (shield) return "Hidden by Shield";
   const { drill } = data;

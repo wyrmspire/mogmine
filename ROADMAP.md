@@ -364,6 +364,17 @@ The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` a
 9. **Bot 9 (`RM-W9` + `W10`):** `account_ids[]` / `workspace` / `practice_session_id`-aware `/api/v1` (`session`, `review-queue`, OpenAPI, house rules) + cross-workspace isolation & source-scan regression suite.
 10. **Master Integrator (`MM-W10-INT`):** Merge `bot-1`..`bot-9`, wire `AppShell.tsx`, `TodayScreen.tsx`, and `lib/persistence/*`, run full verification gate.
 
+### Wave 11-PC — Product Convergence (`MM-W11-PC`)
+*Blueprint §3 priorities 2–4 · Frozen contract in [docs/31](docs/31-product-convergence.md).*
+
+| ID | Package | Acceptance | Status |
+|---|---|---|---|
+| **RM-P1** | Complete versioned three-tier Playbook evidence from persisted Lab runs, valid Practice passes and scoped Trading records. | Honest per-tier and priced denominators; no silent mixing; unavailable differs from zero. | active (`PC-1`) |
+| **RM-P2** | Durable private screenshot attachments and production shared-prep visibility. | Owner-only immutable paths; metadata-only plan records; authorized upload/read; Practice cutoff fails closed. | active (`PC-2`) |
+| **RM-P3** | One State contract for the authenticated API and human page. | Identity, scoped whole-day activity, effective settings, health and loose ends render from the same pure builder. | active (`PC-3`) |
+| **RM-P4** | Canonical journal chronology over existing records. | Actual activity time and replay market time remain distinct; records are referenced, not copied; environments stay separate. | active (`PC-4`) |
+| **RM-P5** | Gallery-led visual semantics and mechanical interaction cleanup. | Labeled workspace cues, clear action hierarchy, mobile keyboard behavior, one palette control and no internal IDs in copy. | active (`PC-5`) |
+
 ### Wave 11 — Commissions & 11-Step Real-Phone Sign-Off
 *Blueprint §6 · Final convergence milestone.*
 - Land `RM-E4` + `RM-J1` (`commission_cents`, Gross R vs Net R) once owner locks default per-contract fee rates, and complete real-phone verification of Blueprint §6 (`RM-E1`, `E3`, `L1`, `M1`–`M3`; automated suite `blueprint-acceptance-e2e.test.ts` already green from `MM-W9`).
@@ -376,6 +387,9 @@ A reply pasted into the 2026-11-26 session made suggestions on several of these.
 
 | Decision | Suggestion on record | Blocks |
 |---|---|---|
+| Permanent journal and agent sandbox | Preserve both identities. Confirm exact user IDs and emails before approving any record transfer or key change. | Identity acceptance and operational trial |
+| Workspace visual cues | Prototype restrained warm Trading, violet Practice and cyan Lab cues in the gallery while preserving gold process semantics and non-color labels. | Broad visual rollout after `RM-P5` |
+| Plan attachment retention | Private owner-scoped storage, immutable object paths and metadata-only synchronized records. | Migration/application of `RM-P2` |
 | Three workspaces, account classification, read/write separation & revised `docs/30` `D1`–`D8` (`OD-57`) | Specified in `docs/30-account-scope.md` (2026-11-29 intervention) | `RM-W1`–`RM-W10` (`MM-W10`) |
 | Keep the `#07080c` canvas, soften primary text to `#e6e8ec` | Keep the canvas, soften the text | RM-B1, DS-12 |
 | Review badge: number or dot | Keep the number | RM-D4 |

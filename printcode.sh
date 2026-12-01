@@ -293,6 +293,8 @@ DEFAULT_EXCLUDES=(
     "*/.venv/*"
     "*/venv/*"
     "*_archive/*"
+    "$PROJECT_ROOT/wt-*/*"   # nested git worktrees
+    "$PROJECT_ROOT/lib/__tests__/*"   # tests: left out of full dumps; gitrdif still shows changed tests
 )
 
 # Merge user excludes

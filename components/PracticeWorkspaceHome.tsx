@@ -7,6 +7,7 @@ import {
 } from "../lib/practice-sessions.ts";
 import type { PracticeSessionsState } from "../lib/practice-sessions-store.ts";
 import { formatR } from "../lib/format.ts";
+import { sessionDate } from "../lib/session.ts";
 import { DEFAULT_TIME_ZONE, formatDetailTime, formatListTime } from "../lib/time.ts";
 import { dayReviewHref } from "./DayReviewScopeBar";
 import type { RSizeOptions, TradeRecord } from "../lib/trades.ts";
@@ -22,6 +23,7 @@ export interface PracticeWorkspaceHomeProps {
   onResumeSession: (sessionId: string) => void;
   onNewSession: (accountId: string) => void;
   onOpenCampaigns: () => void;
+  onAssignUnlinkedTrade?: (tradeId: string, sessionId: string) => void;
 }
 
 const marketDay = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" });
@@ -39,7 +41,7 @@ function SessionClocks({ session, timeZone }: { session: PracticeSession; timeZo
 
 export function PracticeWorkspaceHome({
   scope, store, selectedSessionId, trades, rOpts, timeZone = DEFAULT_TIME_ZONE, focus,
-  onResumeSession, onNewSession, onOpenCampaigns,
+  onResumeSession, onNewSession, onOpenCampaigns, onAssignUnlinkedTrade,
 }: PracticeWorkspaceHomeProps) {
   const account = resolvePracticeAccount(scope);
   if (!store.hydrated) return <p role="status">Loading Practice sessions…</p>;
@@ -119,10 +121,34 @@ export function PracticeWorkspaceHome({
         <section className="specular-card card-pad space-y-2">
           <h2>Unlinked practice trades</h2>
           <p className="muted text-sm">{unlinked.length} {unlinked.length === 1 ? "trade" : "trades"} on this account {unlinked.length === 1 ? "isn't" : "aren't"} in any pass, so {unlinked.length === 1 ? "it doesn't" : "they don't"} count toward pass reps.</p>
-          <ul className="space-y-1">
-            {unlinked.slice(0, 5).map((trade) => (
-              <li key={trade.id} className="font-mono tabular-nums text-sm">{trade.symbol} {trade.direction} · {formatListTime(trade.entry_time, timeZone)}</li>
-            ))}
+          <ul className="space-y-2">
+            {unlinked.slice(0, 5).map((trade) => {
+              const tradeDay = sessionDate(trade.entry_time);
+              const matchingPasses = resumable.filter((pass) => pass.market_date === tradeDay);
+              return (
+                <li key={trade.id} className="font-mono tabular-nums text-sm flex flex-wrap items-center justify-between gap-2">
+                  <span>{trade.symbol} {trade.direction} · {formatListTime(trade.entry_time, timeZone)}</span>
+                  {onAssignUnlinkedTrade && matchingPasses.length > 0 ? (
+                    <span className="flex flex-wrap gap-1">
+                      {matchingPasses.map((pass) => (
+                        <button
+                          key={pass.id}
+                          type="button"
+                          className="btn-secondary"
+                          style={{ minHeight: 44 }}
+                          disabled={!store.saved}
+                          onClick={() => onAssignUnlinkedTrade(trade.id, pass.id)}
+                        >
+                          Assign to {pass.title}
+                        </button>
+                      ))}
+                    </span>
+                  ) : (
+                    <span className="muted text-xs">No open pass for {tradeDay}</span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {unlinked.length > 5 && <p className="muted text-sm">…and {unlinked.length - 5} more</p>}
         </section>

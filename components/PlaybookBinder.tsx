@@ -1,13 +1,14 @@
 "use client";
 
-// CD-3b: the binder (docs/23 §5.4): a grid of every active playbook. Tiles are text only, so the grid
-// never mounts a chart per playbook; tapping one opens its full card with the example chart.
+// CD-3b: the binder (docs/23 §5.4).
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { PlaybookCard } from "./PlaybookCard";
+import { PlaybookEvidenceStrip } from "./PlaybookEvidenceStrip";
 import { useDrills } from "@/lib/drills-store";
 import { formatR, formatRateWithCount } from "@/lib/format";
 import { binderView, playbookSampleLine, playbookTileStats } from "@/lib/playbook-binder";
+import { buildPlaybookEvidence } from "@/lib/playbook-evidence";
 import type { PlaybookCardData } from "@/lib/playbook-card";
 import { useAccounts } from "@/lib/accounts-store";
 import { usePlaybooks } from "@/lib/playbooks-store";
@@ -15,6 +16,15 @@ import { usePrefs } from "@/lib/prefs";
 import { runningStats } from "@/lib/selectors";
 import type { SummaryStats } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
+import { usePracticeSessionsStore } from "@/lib/practice-sessions-store";
+import { useLabPersistence } from "@/lib/strategy-lab/use-lab-persistence";
+import { loadRecipeStore } from "@/lib/strategy-lab/recipes-store";
+import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
+import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
+
+function openEvidenceVersion(playbook: { version_history?: readonly { version: number }[] } | undefined): number | undefined {
+  return playbook?.version_history?.length ? playbook.version_history[playbook.version_history.length - 1].version : undefined;
+}
 
 function tileStatsText(card: PlaybookCardData, summary: SummaryStats | undefined, shield: boolean): string {
   if (shield) return playbookTileStats(card, true);
@@ -26,7 +36,6 @@ function tileStatsText(card: PlaybookCardData, summary: SummaryStats | undefined
   return `Trades ${card.stats.trades} · Win rate ${winRate} · Avg R ${formatR(card.stats.avgR)}`;
 }
 
-// Binder | Lab header (01 §2). Shared with the Lab page; a plain link pair, so it works with no client state.
 export function PlaybookModeTabs({ active }: { active: "binder" | "lab" }) {
   return (
     <nav className="lab-mode" aria-label="Playbook views">
@@ -42,8 +51,10 @@ export function PlaybookBinder() {
   const { records } = useDrills();
   const prefs = usePrefs();
   const accounts = useAccounts();
+  const practice = usePracticeSessionsStore();
+  const projectsState = useResearchProjects(DEFAULT_OWNER_USER_ID);
+  const labPersistence = useLabPersistence({ getRecipes: () => loadRecipeStore(typeof window === "undefined" ? null : window.localStorage).store, setRecipes: () => {} });
   const [openId, setOpenId] = useState<string | null>(null);
-  // Read once, like the drill screen, so the numbers do not shift while the binder is open.
   const [now] = useState(() => Date.now());
 
   const view = useMemo(
@@ -66,6 +77,28 @@ export function PlaybookBinder() {
   }
 
   const open = openId ? view.cards.find((card) => card.playbook_id === openId) : undefined;
+  const openPlaybook = openId ? playbooks.playbooks.find((p) => p.id === openId) : undefined;
+  const openEvidence = openId
+    ? buildPlaybookEvidence(openId, {
+        trades: journal.trades,
+        accounts: accounts.accounts,
+        playbookVersion: openPlaybook?.version_history?.length
+          ? openPlaybook.version_history[openPlaybook.version_history.length - 1].version
+          : undefined,
+        rOpts: { accounts: accounts.accounts, prefs },
+        accountView: prefs.accountView,
+        practiceSessions: practice.sessions,
+        labRuns: projectsState?.ok ? projectsState.value.projects.flatMap((project) => project.playbook_id === openId &&
+          (openPlaybook?.version_history?.length == null || project.playbook_version == null || project.playbook_version === openEvidenceVersion(openPlaybook))
+          ? labPersistence.runs.filter((run) => project.pinned_run_ids.includes(run.id) && project.recipe_ids.includes(run.recipeId)).map((run) => ({
+            playbookId: project.playbook_id ?? undefined, playbookVersion: project.playbook_version ?? undefined,
+            matches: run.matches.length, sessions: run.summary.data.sessionsUsed.length,
+            netR: run.matches.reduce((sum, match) => sum + match.outcome.resultR, 0),
+            validated: run.summary.data.research?.mode === "validation",
+          })) : []) : [],
+      })
+    : null;
+
   if (open) {
     return (
       <div className="page binder-page">
@@ -74,6 +107,7 @@ export function PlaybookBinder() {
           <div><span className="eyebrow">Binder</span><h1>{open.name}</h1></div>
           <button type="button" className="btn-secondary" onClick={() => setOpenId(null)} aria-label="Back to all playbooks in binder" style={{ minHeight: 44 }}>All playbooks</button>
         </div>
+        {openEvidence && <PlaybookEvidenceStrip evidence={openEvidence} />}
         <PlaybookCard data={open} example={open.example ? byId.get(open.example.trade_id) : undefined} shield={prefs.shield} zone={prefs.timeZone} />
       </div>
     );

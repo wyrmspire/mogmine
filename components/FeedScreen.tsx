@@ -13,6 +13,7 @@ import { applyFilters, describeFilterParts, describeFilters, filtersToQuery, gro
 import type { FeedFilters, FilterLookup, StatusFilter } from "@/lib/selectors";
 import { useJournal } from "@/lib/store";
 import { openAddTrade, rememberList, useOnline } from "@/lib/ui";
+import { KeyboardHint } from "./KeyboardHint";
 
 const STATUS_PILLS: Array<{ value: StatusFilter; label: string; icon?: string }> = [
   { value: "unreviewed", label: "Needs review" },
@@ -198,7 +199,7 @@ export function FeedScreen() {
         )
       ) : (
         <div ref={tradeListRef} onKeyDown={handleTradeListKeyDown} aria-describedby="feed-keyboard-hint">
-          <p className="eyebrow" id="feed-keyboard-hint">J/K navigate · Enter open · Esc clear focus</p>
+          <KeyboardHint><span className="eyebrow" id="feed-keyboard-hint">J/K navigate · Enter open · Esc clear focus</span></KeyboardHint>
           <p className="visually-hidden">Keyboard: J moves to the next trade, K to the previous trade, Enter opens the focused trade, and Escape clears focus.</p>
         {groups.map((group) => (
           <section key={group.date} className="day-group" aria-label={`Trading session ${group.date}`}>

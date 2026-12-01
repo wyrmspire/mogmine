@@ -178,3 +178,21 @@ export function unlinkedPracticeTrades(
     && trade.practice_session_id == null && !claimed.has(trade.id))
     .sort((a, b) => Date.parse(a.entry_time) - Date.parse(b.entry_time) || a.id.localeCompare(b.id));
 }
+
+/** Pure backlink recovery helper: reconcile session trade_ids and review_id from authoritative child records. */
+export function recoverPracticeSessionBacklinks(
+  session: PracticeSession,
+  trades: readonly (TradeRecord & { practice_session_id?: string | null })[],
+  reviews?: readonly { id: string; practice_session_id?: string | null }[],
+): { trade_ids: string[]; review_id: string | null } {
+  const tradeIds = [...new Set(
+    trades.filter((trade) => !trade.is_sample && trade.account_id === session.account_id && trade.user_id === session.user_id && trade.practice_session_id === session.id)
+      .map((trade) => trade.id)
+  )];
+  let reviewId: string | null = session.review_id;
+  if (reviews) {
+    const matching = reviews.find((r) => r.practice_session_id === session.id);
+    if (matching) reviewId = matching.id;
+  }
+  return { trade_ids: tradeIds, review_id: reviewId };
+}

@@ -161,7 +161,7 @@ test("PL-2a: Map and Gaps mount their dedicated components without TradeChart", 
 });
 
 test("PL-2a: wiring from Binder, Tune, layout, and the route", () => {
-  assert.match(readSource("components/TuneScreen.tsx"), /<Link href="\/playbooks\/lab">Playbooks &amp; Lab<\/Link>/);
+  assert.match(readSource("components/TuneScreen.tsx"), /href: "\/playbooks", title: "Playbooks & Lab"/);
   assert.match(readSource("app/layout.tsx"), /import "\.\/lab\.css";/);
   assert.match(readSource("app/playbooks/lab/page.tsx"), /<PlaybookLab \/>/);
   // Q-1: no fifth dock item.

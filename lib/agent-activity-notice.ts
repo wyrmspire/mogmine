@@ -18,7 +18,7 @@ export interface AgentActivityNotice {
   tradeIds: readonly string[];
 }
 
-/** Project unseen agent-created trades in journal order. The caller owns the seen IDs. */
+/** Project unseen agent-created trades in journal order, grouped by account. */
 export function agentActivityNotices(
   trades: readonly AgentActivityTrade[],
   accounts: readonly AgentActivityAccount[],
@@ -45,6 +45,31 @@ export function agentActivityNotices(
       tradeIds,
     };
   });
+}
+
+/**
+ * Scope agent-activity notices to the active workspace so Practice alerts stay in Practice
+ * and Trading alerts stay in Trading, while exposing a quiet cross-workspace trade count.
+ */
+export function scopedAgentActivityNotices(
+  trades: readonly AgentActivityTrade[],
+  accounts: readonly AgentActivityAccount[],
+  seenTradeIds: ReadonlySet<string>,
+  activeWorkspace?: AccountEnvironment | null,
+): {
+  notices: AgentActivityNotice[];
+  otherWorkspaceCount: number;
+} {
+  const allNotices = agentActivityNotices(trades, accounts, seenTradeIds);
+  if (!activeWorkspace) return { notices: allNotices, otherWorkspaceCount: 0 };
+
+  const notices: AgentActivityNotice[] = [];
+  let otherWorkspaceCount = 0;
+  for (const notice of allNotices) {
+    if (notice.workspace === activeWorkspace || notice.workspace === null) notices.push(notice);
+    else otherWorkspaceCount += notice.tradeIds.length;
+  }
+  return { notices, otherWorkspaceCount };
 }
 
 /** Agent-created trades not yet acknowledged: created after `seenAt` (all of them when nothing was seen yet). */

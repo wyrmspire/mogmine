@@ -80,6 +80,9 @@
   /* Issue #80: gold is reserved for good process (rules followed, clean process glow).
      Selected/active chrome and brand use --text-primary (plain white) on the dark ground. */
   --on-bright: #111214;
+  --workspace-trading: #e7b86a;
+  --workspace-practice: #b79aff;
+  --workspace-lab: #63d7e8;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono: var(--font-jetbrains-mono), "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -162,6 +165,18 @@ h1, h2, h3, p { margin: 0; }
 .topnav { display: none; }
 .topbar-spacer { flex: 1; }
 .workspace-bar { display: grid; gap: 8px; padding: 8px 16px 0; max-width: 1180px; margin: 0 auto; width: 100%; }
+.workspace-switcher { border-inline-start: 2px solid var(--workspace-trading); padding-inline-start: 8px; }
+.workspace-switcher[data-workspace="practice"] { border-color: var(--workspace-practice); }
+.workspace-switcher[data-workspace="lab"] { border-color: var(--workspace-lab); }
+.workspace-cue { display: inline-flex; align-items: center; gap: 7px; }
+.workspace-cue-mark { width: 7px; height: 7px; flex: none; border: 1px solid currentColor; border-radius: 2px; opacity: .9; }
+.workspace-cue[data-workspace="trading"] .workspace-cue-mark { color: var(--workspace-trading); }
+.workspace-cue[data-workspace="practice"] .workspace-cue-mark { color: var(--workspace-practice); }
+.workspace-cue[data-workspace="lab"] .workspace-cue-mark { color: var(--workspace-lab); }
+.workspace-cue[aria-pressed="true"] { border-color: currentColor; }
+.workspace-cue[aria-pressed="true"][data-workspace="trading"] { color: var(--workspace-trading); }
+.workspace-cue[aria-pressed="true"][data-workspace="practice"] { color: var(--workspace-practice); }
+.workspace-cue[aria-pressed="true"][data-workspace="lab"] { color: var(--workspace-lab); }
 .workspace-bar .banner { margin: 0; }
 .save-status { position: relative; display: flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 0.6875rem; white-space: nowrap; }
 .save-status i { width: 6px; height: 6px; border-radius: 50%; background: var(--profit-emerald); }

@@ -23,6 +23,8 @@ Its parts are stages of one feedback loop:
 **Prepare → Execute → Collect evidence → Reflect → Investigate → Feed back
 into the next session.**
 
+The product has five shared responsibilities beyond the three working environments: the **Journal** is the chronological record, **Playbooks** organize strategy knowledge, **State** explains the current journal to the trader and authorized agents, **Development** manages improvement over time, and **diagnostics** verify the software. Persistent Memory and Intelligence may compound verified knowledge later. They remain subordinate to current permissions, schemas, house rules and confirmed trader decisions. These responsibilities do not imply separate top-level navigation items.
+
 A conventional journal asks "how much money did I make?" MogMine asks: What
 was I expecting? What did I actually do? What objectively happened in the
 market? Where did my discretionary judgment help or hurt? Under which
@@ -99,7 +101,7 @@ AGENTS.md, DECISIONS.md, and the swarm decision documents).
    failed release — both numbers look plausible, which is what makes the
    split dangerous.
 
-## 3. Current release objective: CONVERGENCE, not expansion
+## 3. Current release objective: PRODUCT CONVERGENCE
 
 The audit's verdict: the vision is coherent (9/10) but integration is the
 weak point (end-to-end integration 5.5/10, production readiness 4.5/10).
@@ -112,7 +114,10 @@ Priority order:
 
 1. **This blueprint / baseline reconciliation.** (Done — this document.
    Keep it current.)
-2. **Financial and temporal truth.** Complete the R migration per §2 as one
+2. **Trust and identity.** Verify the intended personal journal and preserve the dedicated agent sandbox. Never transfer records or keys across identities without explicit approval and recoverable exports.
+3. **Finish partial capabilities.** Complete W10 Playbook evidence, durable screenshot planning, Practice integrity and production wiring before treating their foundations as finished.
+4. **State, journal and visual foundation.** Give the trader and agents one scoped aggregate state read, one canonical chronology, and a coherent readable shell before deeper intelligence work.
+5. **Financial and temporal truth.** Complete the R migration per §2 as one
    release boundary (the RS-* packages). Reconcile the overlapping evidence
    paths (`deriveTrade`, `observeTrade`, `buildMarks`, `excursions`,
    `validateTradeAgainstBars`, `buildHindsight`) so chart, statistics, and
@@ -120,20 +125,20 @@ Priority order:
    edge case: a fill shifted to a matched bar's open must not admit that
    bar's whole range as sequenced evidence — 1-minute OHLC cannot establish
    which price came first.
-3. **Permanent candle archive — landed (`e164930` PR #282, `4b9b75e` PR #296, `3b27d9a`).**
+6. **Permanent candle archive — landed (`e164930` PR #282, `4b9b75e` PR #296, `3b27d9a`).**
    `mogmine_market_candles` holds Databento `MES=F` 1m history (never overwritten
    by Yahoo), `GET /api/cron/archive-topup` runs daily at `23:00 UTC` (`D-015`),
    and `/api/v1/market/tradingview` fills live gaps (`2edd1ae`). Old PR #71 was
    closed as superseded by #282.
-4. **Sync & write integrity — landed (`1cb660d`, `3739a01`, `MM-W7`).**
+7. **Sync & write integrity — landed (`1cb660d`, `3739a01`, `MM-W7`).**
    `expectedUpdatedAt` OCC, `Idempotency-Key`, `If-Match`, hydration quarantine,
    `navigator.storage.persist()`, and backup recovery are integrated.
-5. **AI operation contract — landed (`1cb660d`, `MM-W7`, `MM-W8`).**
+8. **AI operation contract — landed (`1cb660d`, `MM-W7`, `MM-W8`).**
    `/vocabulary`, `/checks/trade`, `/candles`, `/levels`, `/review-queue`,
    `/session`, strict OpenAPI 3.1 write schemas, `"by agent"` UI provenance, and
    untrusted user-text markers (`HR-13`) are live.
-6. **Active convergence gate (2026-11-29): Three Working Environments & Account
-   Scope ([docs/30](docs/30-account-scope.md), `OD-57`, `AS-1`–`AS-10`).**
+9. **Three Working Environments & Account Scope — integrated foundation (2026-11-30).**
+   See [docs/30](docs/30-account-scope.md), `OD-57`, and `AS-1`–`AS-10`.
    Stop treating account selection as a header-only filter: separate
    `activeWorkspace` (`trading | practice | lab`), `viewByWorkspace` (read
    scope), and `writeAccountByWorkspace` (explicit write target, never inferred
@@ -142,7 +147,7 @@ Priority order:
    dual-clock resumable `PracticeSession`s, persistent Strategy Lab
    `ResearchProject`s, and side-by-side 3-tier Playbook evidence (`Lab` ·
    `Practice` · `Trading`).
-7. **Analytical intelligence & real-phone sign-off.** Strategy Lab holdout,
+10. **Analytical intelligence & real-phone sign-off.** Strategy Lab holdout,
    provenance, and ambiguity policies landed in `MM-W7`–`MM-W9`; keep hypothetical,
    practice, and live results strictly unblended, then complete real-phone
    verification of §6.

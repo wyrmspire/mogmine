@@ -278,20 +278,7 @@ function TodayView() {
                 </Link>
               )}
 
-              <TodayDecisionCockpit
-                sessionDate={viewedDate}
-                now={now}
-                trades={liveTrades}
-                sessionTrades={rawFocus?.trades ?? []}
-                accounts={accounts.accounts}
-                activeAccountId={activeAccount?.id ?? null}
-                activeAccountName={activeAccount?.name ?? null}
-                prefs={prefs}
-                plans={plansStore.plans}
-                reviews={dailyReviews.reviews}
-                reviewQueueCount={reviewQueue.length}
-                process={process.total ? process : null}
-              />
+              <PlanCard sessionDate={viewedDate} trades={liveTrades} zone={prefs.timeZone} />
 
               <Link
                 href={dayReviewHref}
@@ -307,7 +294,20 @@ function TodayView() {
                 <span className="btn-secondary daily-review-cta-action" aria-hidden="true">{dayReviewAction}</span>
               </Link>
 
-              <PlanCard sessionDate={viewedDate} trades={liveTrades} zone={prefs.timeZone} />
+              <TodayDecisionCockpit
+                sessionDate={viewedDate}
+                now={now}
+                trades={liveTrades}
+                sessionTrades={rawFocus?.trades ?? []}
+                accounts={accounts.accounts}
+                activeAccountId={activeAccount?.id ?? null}
+                activeAccountName={activeAccount?.name ?? null}
+                prefs={prefs}
+                plans={plansStore.plans}
+                reviews={dailyReviews.reviews}
+                reviewQueueCount={reviewQueue.length}
+                process={process.total ? process : null}
+              />
 
               {focus ? (
                 <section aria-label={`Today's trades, ${formatSessionDate(viewedDate)}`}>

@@ -44,13 +44,13 @@ test("TuneScreen provides accessible sliders and role=\"switch\" toggles (#19b)"
   assert.ok(src.includes("aria-valuenow="), "Position Box opacity slider must have aria-valuenow");
   assert.ok(src.includes("aria-valuetext="), "Position Box opacity slider must have aria-valuetext percentage");
 
-  // Toggles: Shield mode and Color-blind mode with role="switch" and aria-checked
+  // Shield stays a switch; the palette is one accessible segmented choice, not a duplicate switch.
   assert.ok(src.includes("role=\"switch\""), "TuneScreen must include role=\"switch\" toggles");
   assert.ok(src.includes("aria-checked={prefs.shield}"), "Shield toggle must have aria-checked binding");
   assert.ok(src.includes("aria-label=\"Shield mode"), "Shield toggle must have accessible label");
 
-  assert.ok(src.includes("aria-checked={prefs.palette === \"blue-orange\"}"), "Color-blind mode toggle must have aria-checked binding");
-  assert.ok(src.includes("aria-label=\"Color-blind mode\""), "Color-blind mode toggle must have accessible label");
+  assert.ok(src.includes("role=\"group\" aria-label=\"Profit and risk palette\""), "Palette choices must have an accessible group label");
+  assert.ok(src.includes("aria-pressed={prefs.palette === \"blue-orange\"}"), "Blue/orange palette choice must expose selected state");
 
   // Tap targets on buttons
   assert.ok(src.includes("style={{ minHeight: 44 }}"), "Segmented / preset buttons must ensure >=44px minimum height");
