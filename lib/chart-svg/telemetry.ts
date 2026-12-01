@@ -14,10 +14,12 @@ export interface RenderReport {
   collisions: number;
   dropped: DroppedLabel[];
   offScale: OffScaleLevel[];
+  /** Annotations priced outside the scale: drawn as edge markers, reported here like off-scale levels. */
+  offScaleNotes: OffScaleLevel[];
 }
 
 export function emptyReport(): RenderReport {
-  return { bars: 0, pxPerCandle: 0, coreLow: 0, coreHigh: 0, scaleLow: 0, scaleHigh: 0, collisions: 0, dropped: [], offScale: [] };
+  return { bars: 0, pxPerCandle: 0, coreLow: 0, coreHigh: 0, scaleLow: 0, scaleHigh: 0, collisions: 0, dropped: [], offScale: [], offScaleNotes: [] };
 }
 
 export interface ChartTelemetry {
@@ -27,6 +29,7 @@ export interface ChartTelemetry {
   collisions: number;
   dropped_labels: DroppedLabel[];
   off_scale_levels: OffScaleLevel[];
+  off_scale_annotations: OffScaleLevel[];
   /** Framing problems the agent can fix with one correction (shorter window, wider chart, fewer marks). */
   warnings: Array<{ code: "dense" | "compressed" | "no_bars"; message: string }>;
 }
@@ -44,6 +47,6 @@ export function buildTelemetry(r: RenderReport): ChartTelemetry {
   return {
     bars: r.bars, px_per_candle: round(r.pxPerCandle),
     price_range: { core_low: r.coreLow, core_high: r.coreHigh, scale_low: round(r.scaleLow), scale_high: round(r.scaleHigh), core_share: round(share) },
-    collisions: r.collisions, dropped_labels: r.dropped, off_scale_levels: r.offScale, warnings,
+    collisions: r.collisions, dropped_labels: r.dropped, off_scale_levels: r.offScale, off_scale_annotations: r.offScaleNotes, warnings,
   };
 }

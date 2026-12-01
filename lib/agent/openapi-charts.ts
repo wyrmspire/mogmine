@@ -4,16 +4,17 @@ const json = (schema: Record<string, unknown>) => ({ "application/json": { schem
 const err = (description: string) => ({ description, content: json(ref("Error")) });
 const price = { type: "number", exclusiveMinimum: 0 };
 const iso = { type: "string", format: "date-time" };
+const truth = { type: "string", enum: ["plan", "hypothetical", "annotation"], description: "How much the item can be trusted (docs/35 §5): plan draws dashed, hypothetical dotted and tagged, annotation muted with an agent marker. verified exists but is stamped by the server only (stored trade, canonical level) and is refused in requests." };
 
 export const CHART_DOCUMENT_SCHEMA = {
   type: "object", additionalProperties: false, required: ["layers"],
   anyOf: [{ required: ["symbol", "timeframe", "from", "to", "width", "height"] }, { required: ["trade_id"] }],
   description: "What to show. Every coordinate is computed from archived candles for symbol, timeframe and window; the document carries no OHLC. With trade_id, symbol, timeframe, window and size may be omitted: the chart frames itself around the stored trade (about 4 px per candle) and draws its position.",
   properties: {
-    trade_id: { type: "string", description: "A stored trade. Its entry, stop (first stop when known), target, exit, side and times become a position; the trade is cited in the manifest." },
+    trade_id: { type: "string", description: "A stored trade. Its entry, stop (first stop when known), target, exit, side and times become a position, with its stated stop moves drawn as a stepped path and its partial exits as fills; the position is stamped verified by the server and the trade is cited in the manifest." },
     practice_session_id: { type: "string", description: "A Practice pass. The window ends at the pass's cursor; nothing after it reaches bars, scale, indicators, levels, marks or the manifest." },
     shield: { type: "boolean", description: "Removes dollars, size and quantity from every text in the SVG, manifest and telemetry." },
-    preview: { type: "string", enum: ["png"], description: "With Accept: application/json, also return png_base64 when the deployment has a rasterizer; otherwise preview_unavailable says why." },
+    preview: { type: "string", enum: ["png"], description: "With Accept: application/json, also return png_base64: the same chart rasterized at the SVG's own pixel size (bundled rasterizer), for visual self-inspection." },
     save: { type: "object", additionalProperties: false, required: ["owner_type", "owner_id"], description: "Attach the rendered SVG and its manifest to a record. Needs write scope; answers 503 until saving is wired.",
       properties: { owner_type: { type: "string", enum: ["journal_entries", "plans", "playbooks", "daily_reviews", "memories"] }, owner_id: { type: "string" } } },
     symbol: { type: "string", example: "MES" }, timeframe: { type: "string", enum: ["1m", "5m", "15m"] },
@@ -29,11 +30,11 @@ export const CHART_DOCUMENT_SCHEMA = {
         ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
         levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh, pdl, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
           { type: "object", additionalProperties: false, required: ["key"], properties: { key: { type: "string", example: "pdh" } } },
-          { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] } } },
+          { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] }, truth } },
         ] } },
         shelves: { type: "array", maxItems: 50, items: { type: "object", required: ["low", "high", "label"], properties: { low: price, high: price, label: { type: "string" }, constituents: { type: "array", maxItems: 20, items: { type: "string" } } } } },
-        positions: { type: "array", maxItems: 20, items: { type: "object", required: ["entry", "side", "entry_at"], properties: { entry: price, stop: price, target: price, exit: price, side: { type: "string", enum: ["long", "short"] }, entry_at: iso, exit_at: iso } } },
-        annotations: { type: "array", maxItems: 50, items: { type: "object", required: ["at", "price", "text"], properties: { at: iso, price, text: { type: "string", maxLength: 120 } } } },
+        positions: { type: "array", maxItems: 20, items: { type: "object", required: ["entry", "side", "entry_at"], properties: { entry: price, stop: price, target: price, exit: price, side: { type: "string", enum: ["long", "short"] }, entry_at: iso, exit_at: iso, truth, stop_moves: { type: "array", maxItems: 24, description: "Stated stop movements after entry; drawn as a stepped stop path.", items: { type: "object", required: ["price", "at"], properties: { price, at: iso } } }, partial_exits: { type: "array", maxItems: 24, description: "Partial exit fills before the final exit. qty is size and is stripped under Shield.", items: { type: "object", required: ["price", "at"], properties: { price, at: iso, qty: { type: "integer", minimum: 1 } } } } } } },
+        annotations: { type: "array", maxItems: 50, items: { type: "object", required: ["at", "price", "text"], properties: { at: iso, price, text: { type: "string", maxLength: 120 }, truth } } },
       },
     },
   },
@@ -47,6 +48,7 @@ export const CHART_TELEMETRY_SCHEMA = {
     collisions: { type: "integer", description: "Price pills pushed off their level to avoid overlap." },
     dropped_labels: { type: "array", description: "Labels left out on purpose (not a failure).", items: { type: "object", properties: { label: { type: "string" }, reason: { type: "string", enum: ["overlap", "under_level_pill", "off_scale", "badge_cap"] } } } },
     off_scale_levels: { type: "array", description: "Levels outside the scale, drawn as directional badges.", items: { type: "object", properties: { label: { type: "string" }, price: { type: "number" }, direction: { type: "string", enum: ["above", "below"] } } } },
+    off_scale_annotations: { type: "array", description: "Annotations priced outside the scale, drawn as edge markers at their own time. Annotations never stretch the scale.", items: { type: "object", properties: { label: { type: "string" }, price: { type: "number" }, direction: { type: "string", enum: ["above", "below"] } } } },
     warnings: { type: "array", description: "Framing problems one correction can fix.", items: { type: "object", properties: { code: { type: "string", enum: ["dense", "compressed", "no_bars"] }, message: { type: "string" } } } },
   },
 } as const;
