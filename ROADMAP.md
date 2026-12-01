@@ -298,6 +298,20 @@ Each track has **Round out** items, needed for the feature to be complete, and *
 | **RM-W9** (`AS-9`) | **Workspace-, `account_ids`-, and `practice_session_id`-aware Agent API (`D8`).** Extend `/api/v1/session`, `/api/v1/review-queue`, `/api/v1/records/*`, OpenAPI, and `house-rules.ts` to accept `account_ids[]`, `workspace`, and `practice_session_id` while keeping `include_replay` working as a deprecated alias for one release. | Agents query multi-account views and practice sessions cleanly and never mutate browser workspace/write preferences. | ready |
 | **RM-W10** (`AS-10`) | **Cross-workspace isolation, resume & source-scan regression suite.** Add `lib/__tests__/workspace-and-account-scope.test.ts` testing multi-account/campaign/project fixtures across every surface + source-scan rule banning `isReplayAccount` / `isPracticeAccount` inside `.filter(` outside `lib/account-view.ts` and badge helpers. | All 10 `AS-*` invariants and source-scan checks are merge-blocking green. | ready |
 
+### Track X: Analytical Workbench, capability registry & shared chart document ([docs/32](docs/32-analytical-workbench.md))
+*Proposal 2026-12-01 (external review + owner's "SVG tool for the API" idea). Not approved; sequence after convergence closure. Does not block the operational trial.*
+
+| ID | Round out | Acceptance criteria | Status |
+|---|---|---|---|
+| **RM-X1** | Inventory existing analytical primitives (Strategy Lab, indicators, levels, excursions, discretionary grading, trade document/render grammar, overlays) and propose extension points. | A written inventory with file references and gaps, before any new engine. | ready |
+| **RM-X2** | Observation model: `computed` / `trader` / `candidate` / `agent` kinds, versioned results with parameters and data cutoff. | Every stored observation names its kind, capability version and cutoff; Practice/Lab results never see data after the decision time. | parked |
+| **RM-X3** | Shared chart document extending the `docs/15` display list: OHLCV, volume (overlay or pane), indicators, levels, shelves, positions, annotations, theme. | The interactive chart and the SVG renderer draw the same document identically (snapshot test). | parked |
+| **RM-X4** | Deterministic server-side **SVG renderer + agent endpoint** (e.g. `POST /api/v1/charts/render`), optionally saved as a private attachment on a plan, review, trade or Playbook. | Agent supplies what to show; all geometry comes from archived candles; same input → byte-identical SVG; output follows chart colour rules. | parked |
+| **RM-X5** | Level shelves that keep their constituent levels. | Shelves list every contributing level; no strength score assumed. | parked |
+| **RM-X6** | Configurable ADR (lookback, session, incomplete-session rule, anchor convention). | Each use records its convention; historical use cut off at decision time. | parked |
+| **RM-X7** | Capability registry: discover, execute, configure, compose, evaluate, promote (levels 1–6) via the API; new primitives only through development. | Registry lists versioned capabilities; recipes reproducible from stored parameters; no agent-supplied code runs on the server. | parked |
+| **RM-X8** | Observation catalogue: stop/target location, impulse/pullback, VWAP behaviour, management vs intention, opportunity, regime. | Each lands as an `experimental` capability with tests; none becomes mandatory input. | parked |
+
 ---
 
 ## 4b. Sequenced Execution Plan (Waves 6–11)
@@ -369,11 +383,23 @@ The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` a
 
 | ID | Package | Acceptance | Status |
 |---|---|---|---|
-| **RM-P1** | Complete versioned three-tier Playbook evidence from persisted Lab runs, valid Practice passes and scoped Trading records. | Honest per-tier and priced denominators; no silent mixing; unavailable differs from zero. | active (`PC-1`) |
-| **RM-P2** | Durable private screenshot attachments and production shared-prep visibility. | Owner-only immutable paths; metadata-only plan records; authorized upload/read; Practice cutoff fails closed. | active (`PC-2`) |
-| **RM-P3** | One State contract for the authenticated API and human page. | Identity, scoped whole-day activity, effective settings, health and loose ends render from the same pure builder. | active (`PC-3`) |
-| **RM-P4** | Canonical journal chronology over existing records. | Actual activity time and replay market time remain distinct; records are referenced, not copied; environments stay separate. | active (`PC-4`) |
-| **RM-P5** | Gallery-led visual semantics and mechanical interaction cleanup. | Labeled workspace cues, clear action hierarchy, mobile keyboard behavior, one palette control and no internal IDs in copy. | active (`PC-5`) |
+| **RM-P1** | Complete versioned three-tier Playbook evidence from persisted Lab runs, valid Practice passes and scoped Trading records. | Honest per-tier and priced denominators; no silent mixing; unavailable differs from zero. | review — first pass merged (#323); closure in `RM-P6` |
+| **RM-P2** | Durable private screenshot attachments and production shared-prep visibility. | Owner-only immutable paths; metadata-only plan records; authorized upload/read; Practice cutoff fails closed. | review — first pass merged (#323); closure in `RM-P7` |
+| **RM-P3** | One State contract for the authenticated API and human page. | Identity, scoped whole-day activity, effective settings, health and loose ends render from the same pure builder. | review — first pass merged (#323); closure in `RM-P8` |
+| **RM-P4** | Canonical journal chronology over existing records. | Actual activity time and replay market time remain distinct; records are referenced, not copied; environments stay separate. | review — first pass merged (#323); closure in `RM-P9` |
+| **RM-P5** | Gallery-led visual semantics and mechanical interaction cleanup. | Labeled workspace cues, clear action hierarchy, mobile keyboard behavior, one palette control and no internal IDs in copy. | review — first pass merged (#323); closure in `RM-P10` |
+
+#### Convergence closure (`MM-W11-CC`, next)
+*From the external review of #323 (2026-12-01). Finish RM-P1–P5 by extending what landed; a passing unit test or a new route is not the same as a finished feature.*
+
+| ID | Closes | Acceptance | Status |
+|---|---|---|---|
+| **RM-P6** | RM-P1 Playbook evidence | Unversioned evidence labelled "legacy / unknown version" when a version is selected; Practice evidence also counts trades assigned to the Playbook directly, not only via the pass; Lab average is per-trade R (comparable with Practice/Trading), not per-run total; a pinned run counts once across projects. | ready |
+| **RM-P7** | RM-P2 attachments | UUID ids and owned-plan check on upload (done, `fix/w11-closure-attachments`); metadata marked pending until the upload completes, with cleanup of failed uploads; browser screenshot picker moves from base64 to the private store; backup, restore and deletion policy defined. | ready (partly done) |
+| **RM-P8** | RM-P3 State | Fingerprint covers journal counts, account inventory and a separate identity fingerprint; Practice "today" counts work done today (actual clock), not replay market dates; real plans, accounts, passes and review status shown, not just counts; archive and levels health on the human page; browser sync status shown; unknown accounts stay unassigned, never Trading; Lab runs marked device-local. | ready |
+| **RM-P9** | RM-P4 journal | Timeline orders Practice by when the work was done (actual clock), showing market time separately; Practice membership comes from account classification, not pass presence; entries link to their canonical records. Then plan standalone reflections, check-ins, observations, screenshots and agent-written entries. | ready |
+| **RM-P10** | RM-P5 visual | Keep the restrained workspace accents (Trading `#E7B86A`, Practice `#B79AFF`, Lab `#63D7E8`); continue gallery-led chart, navigation, card and Playbooks design. | ready |
+| **RM-P11** | Operational acceptance | Attachment migration applied (done, `20261201064130`); signed-in desktop and phone check of State, Journal, Tune links, attachments, archive; live API check. Then the operational trial (trade and practise normally) — not deferred for Track X. | ready |
 
 ### Wave 11 — Commissions & 11-Step Real-Phone Sign-Off
 *Blueprint §6 · Final convergence milestone.*

@@ -3,7 +3,7 @@
 -- by practice_session_id (reviewScopeKey in lib/daily-review-sanitize.ts); the unique index from
 -- 20261124120000 did not, so a second Practice pass's review for the same date and account hit 23505 and
 -- the API answered 409 "This record already exists".
--- MIGRATION NEEDS APPLYING (apply_migration via Supabase MCP). Written by a worker; never applied by a worker.
+-- Applied on showmob-dev as version 20261130135238 (confirmed 2026-12-01).
 -- MogMine-only: drops and recreates one mogmine_ index on a mogmine_ table. No table, policy, function,
 -- auth setting or other app's object is touched.
 

@@ -1,5 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 import { agentFail, agentOk } from "@/lib/agent/http";
+import { createJournalCommands } from "@/lib/commands/journal-commands";
+import { createMemoryCandleStore } from "@/lib/persistence/local-adapter";
+import { createSupabaseAdapter } from "@/lib/persistence/supabase-adapter";
 import { authenticateAgent, defaultAgentDeps, recordAgentUse, sharedWriteLimiter } from "@/lib/agent/server-auth";
 import { attachmentPath, isSafeAttachmentId, PLAN_ATTACHMENT_BUCKET, PLAN_ATTACHMENT_TABLE, PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS, validAttachmentInput } from "@/lib/agent/plan-attachment-storage";
 
@@ -18,8 +21,12 @@ export async function POST(request: Request) {
   const byteSize = typeof body?.byte_size === "number" ? body.byte_size : NaN;
   const capturedAt = typeof body?.captured_at === "string" && Number.isFinite(Date.parse(body.captured_at)) ? body.captured_at : "";
   if (!planId || !isSafeAttachmentId(attachmentId) || !capturedAt || !validAttachmentInput({ mimeType, byteSize })) {
-    return new Response(JSON.stringify(agentFail(422, "invalid", "id (letters, digits, - and _), plan_id, captured_at, mime_type and byte_size are required.")), { status: 422 });
+    return new Response(JSON.stringify(agentFail(422, "invalid", "id (a UUID), plan_id, captured_at, mime_type and byte_size are required.")), { status: 422 });
   }
+  // The plan must exist in this owner's journal before anything is signed or stored.
+  const commands = createJournalCommands(createSupabaseAdapter({ client: auth.ctx.db, candles: createMemoryCandleStore() }).repositories, auth.ctx.userId);
+  const plan = await commands.read("plans", planId);
+  if (!plan.ok) return new Response(JSON.stringify(agentFail(404, "not_found", "No plan with that plan_id in this journal.")), { status: 404 });
   const path = attachmentPath(auth.ctx.userId, attachmentId, mimeType);
   const storage = createClient(deps.env.url!, deps.env.serviceKey!, { auth: { persistSession: false } }).storage.from(PLAN_ATTACHMENT_BUCKET);
   const signed = await storage.createSignedUploadUrl(path);

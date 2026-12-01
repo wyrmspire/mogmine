@@ -54,10 +54,10 @@ const sessionRecord = async (commands: Awaited<ReturnType<typeof setup>>, id: st
 const message = (result: { body: unknown }) => JSON.stringify(result.body);
 
 describe("migration: daily review uniqueness includes the pass", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261130131500_mogmine_daily_reviews_practice_scope.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../supabase/migrations/20261130135238_mogmine_daily_reviews_practice_scope.sql", import.meta.url), "utf8");
 
   it("rebuilds the scope index with the pass id and touches nothing but that mogmine_ index", () => {
-    assert.match(sql, /MIGRATION NEEDS APPLYING \(apply_migration via Supabase MCP\)\. Written by a worker; never applied by a worker\./);
+    assert.match(sql, /Applied on showmob-dev as version 20261130135238/);
     assert.match(sql, /drop index public\.mogmine_daily_reviews_scope_idx;/);
     assert.match(sql, /create unique index mogmine_daily_reviews_scope_idx on public\.mogmine_daily_reviews \(user_id, session_date, coalesce\(account_id, ''\), coalesce\(record->>'practice_session_id', ''\)\);/);
     assert.doesNotMatch(sql, /showmob_/i);

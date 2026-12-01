@@ -34,6 +34,10 @@ For a first memory slice, retrieve one verified Practice logging procedure in a 
 
 Deterministic checks can identify new evidence or unfinished work and create persistent jobs. Authorized agents claim relevant jobs during conversations and submit evidence-backed findings. Plan deduplication, expiring claims and stale-input handling before multiple workers consume the queue. Background models remain optional consumers. Development goals guide investigations and measurement of whether coaching transfers to live execution.
 
+## Analytical growth
+
+Proposal (2026-12-01): an **Analytical Workbench** so MogMine's analysis can grow with the trader — a versioned capability registry agents can discover, run, configure and compose; level shelves; configurable ADR; stop/target/volume observations; and a shared chart document with a deterministic **SVG renderer** so agents can illustrate ideas from trades, Playbooks, reviews, Practice and drills. Spec and incoming notes: [docs/32](docs/32-analytical-workbench.md). Roadmap: Track X (`RM-X1`–`RM-X8`), after convergence closure (`RM-P6`–`RM-P11`). The operational trial is not deferred for it.
+
 ## Deferred product questions
 
 - When weekly review earns a dedicated destination in compact navigation.

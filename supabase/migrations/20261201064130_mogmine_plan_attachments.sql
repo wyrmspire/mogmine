@@ -1,3 +1,5 @@
+-- Applied 2026-12-01 on showmob-dev as version 20261201064130 (mogmine_plan_attachments). Policy names carry the mogmine_ prefix.
+-- Select/insert only: attachments are immutable. Deleting a plan screenshot needs a follow-up policy (RM-P7).
 create table public.mogmine_plan_attachments (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -21,14 +23,14 @@ values ('mogmine-plan-attachments', 'mogmine-plan-attachments', false, 5242880,
 on conflict (id) do update set public = false, file_size_limit = 5242880,
   allowed_mime_types = excluded.allowed_mime_types;
 
-create policy "plan attachments owner select" on public.mogmine_plan_attachments
+create policy "mogmine_plan_attachments_owner_select" on public.mogmine_plan_attachments
   for select to authenticated using ((select auth.uid()) = user_id);
-create policy "plan attachments owner insert" on public.mogmine_plan_attachments
+create policy "mogmine_plan_attachments_owner_insert" on public.mogmine_plan_attachments
   for insert to authenticated with check ((select auth.uid()) = user_id);
 
-create policy "plan attachment objects owner insert" on storage.objects
+create policy "mogmine_plan_attachment_objects_owner_insert" on storage.objects
   for insert to authenticated
   with check (bucket_id = 'mogmine-plan-attachments' and (storage.foldername(name))[1] = (select auth.uid())::text);
-create policy "plan attachment objects owner select" on storage.objects
+create policy "mogmine_plan_attachment_objects_owner_select" on storage.objects
   for select to authenticated
   using (bucket_id = 'mogmine-plan-attachments' and (storage.foldername(name))[1] = (select auth.uid())::text);
