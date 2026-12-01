@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- diagnostics deliberately accept loosely shaped records: malformed or missing data must yield "unavailable", never a type-driven crash. */
 // Orchestrator for the AI Verification Surface diagnostics snapshot
 import type { DiagnosticsSnapshot, DiagnosticStatus } from "./types.ts";
 import {

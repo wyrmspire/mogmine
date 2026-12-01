@@ -14,8 +14,8 @@ test("loadDiagnostics calls runner with ownerUserId and records", async () => {
     checks: [],
   };
 
-  let calledWithInput: any = null;
-  const mockRunner = (input: any) => {
+  let calledWithInput: unknown = null;
+  const mockRunner = (input: unknown) => {
     calledWithInput = input;
     return stubSnapshot;
   };
@@ -28,6 +28,6 @@ test("loadDiagnostics calls runner with ownerUserId and records", async () => {
   const res = await loadDiagnostics("user-123", mockCommands as JournalCommands, mockRunner, "2026-12-01T00:00:00.000Z");
   assert.strictEqual(res.ok, true);
   assert.deepStrictEqual(res.value, stubSnapshot);
-  assert.strictEqual(calledWithInput.ownerUserId, "user-123");
-  assert.strictEqual(calledWithInput.now, "2026-12-01T00:00:00.000Z");
+  assert.strictEqual((calledWithInput as { ownerUserId: string }).ownerUserId, "user-123");
+  assert.strictEqual((calledWithInput as { now: string }).now, "2026-12-01T00:00:00.000Z");
 });

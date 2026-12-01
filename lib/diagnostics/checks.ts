@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- diagnostics deliberately accept loosely shaped records: malformed or missing data must yield "unavailable", never a type-driven crash. */
 // Pure diagnostic check functions for isolation, scope, and playbooks
 import type { DiagnosticCheck } from "./types.ts";
 import { isPracticeAccount } from "../accounts.ts";

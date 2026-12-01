@@ -3,6 +3,7 @@ import { createMemoryCandleStore } from "@/lib/persistence/local-adapter";
 import { createJournalCommands } from "@/lib/commands/journal-commands";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, recordAgentUse, sharedReadLimiter } from "@/lib/agent/server-auth";
 import { agentError, agentOk } from "@/lib/agent/http";
+import type { AgentErrorCode } from "@/lib/agent/http";
 import { loadDiagnostics } from "@/lib/diagnostics/load";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     const loaded = await loadDiagnostics(auth.ctx.userId, commands);
     if (!loaded.ok) {
       await audit(500, loaded.error?.code ?? "internal");
-      return respond(agentError((loaded.error?.code as any) ?? "internal", loaded.error?.message ?? "Failed to load diagnostics"));
+      return respond(agentError((loaded.error?.code as AgentErrorCode | undefined) ?? "unknown", loaded.error?.message ?? "Failed to load diagnostics"));
     }
 
     await audit(200, "ok");
