@@ -6,6 +6,7 @@ import { createJournalCommands } from "../commands/journal-commands.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
+import { isPracticeAccount } from "../accounts.ts";
 import { sessionDate } from "../session.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
 import type { ComputedLevelType } from "../levels.ts";
@@ -15,15 +16,18 @@ import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
 import type { SupabaseLike } from "../persistence/supabase-adapter.ts";
 import type { ChartDocument, ChartLevelInput } from "./document.ts";
-import { selectWarmup } from "./indicators.ts";
+import { seedAnchor, selectWarmup } from "./indicators.ts";
 import type { WarmupNeed } from "./indicators.ts";
 
-export interface PracticePass { cursor_time: string }
+export interface PracticePass { cursor_time: string; account_id?: string | null }
+export type AccountEnv = "trading" | "practice";
 export interface Lookup { userId: string; db: SupabaseLike }
 
 export interface ChartLookups {
   loadTrade?: (id: string, who: Lookup) => Promise<TradeRecord | null>;
   loadPractice?: (id: string, who: Lookup) => Promise<PracticePass | null>;
+  /** The environment of the trade's account, to tell an unlinked Practice trade from a Trading one. Null when unknown. */
+  loadAccountEnv?: (id: string, who: Lookup) => Promise<AccountEnv | null>;
   /** Canonical levels at `asOfIso` for the chart's session. Null when they cannot be computed. */
   resolveLevels?: (query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string }) => Promise<AgentLevelsPayload | null>;
 }
@@ -34,12 +38,21 @@ function commandsFor(who: Lookup): JournalCommands {
 
 export async function defaultLoadTrade(id: string, who: Lookup): Promise<TradeRecord | null> {
   const read = await commandsFor(who).read("trades", id);
-  return read.ok ? (read.value as unknown as TradeRecord) : null;
+  return read.ok ? (read.value.record as unknown as TradeRecord) : null;
 }
 
 export async function defaultLoadPractice(id: string, who: Lookup): Promise<PracticePass | null> {
   const read = await commandsFor(who).read("practice_sessions", id);
-  return read.ok ? { cursor_time: (read.value as unknown as { cursor_time: string }).cursor_time } : null;
+  if (!read.ok) return null;
+  const record = read.value.record as unknown as { cursor_time: string; account_id?: string | null };
+  return { cursor_time: record.cursor_time, account_id: record.account_id ?? null };
+}
+
+export async function defaultLoadAccountEnv(id: string, who: Lookup): Promise<AccountEnv | null> {
+  try {
+    const read = await commandsFor(who).read("accounts", id);
+    return read.ok ? (isPracticeAccount(read.value.record as { mode?: string; environment?: string }) ? "practice" : "trading") : null;
+  } catch { return null; }
 }
 
 export async function defaultResolveLevels(query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string }): Promise<AgentLevelsPayload | null> {
@@ -75,7 +88,13 @@ export function levelsFromPayload(keys: readonly string[], payload: AgentLevelsP
 
 /** Agent-supplied price levels are marked as such so a reader never mistakes them for computed ones. */
 export const AGENT_SUFFIX = " (agent)";
-export const labelAgentLevels = (levels: readonly ChartLevelInput[]): ChartLevelInput[] => levels.map((l) => ({ ...l, label: `${l.label}${AGENT_SUFFIX}` }));
+export const labelAgentLevels = (levels: readonly ChartLevelInput[]): ChartLevelInput[] => levels.map((l) => ({ ...l, label: `${l.label}${AGENT_SUFFIX}`, truth: l.truth ?? "annotation" }));
+/** Canonical levels resolved after the trade's entry are hindsight and say so. */
+export const HINDSIGHT_SUFFIX = " (hindsight)";
+
+/** Canonical levels are stamped "verified" (server-computed, docs/35 §5); chart-end resolution adds the hindsight label. */
+export const markCanonicalLevels = (levels: readonly ChartLevelInput[], hindsight: boolean): ChartLevelInput[] =>
+  levels.map((l) => ({ ...l, truth: "verified", ...(hindsight ? { label: `${l.label}${HINDSIGHT_SUFFIX}` } : {}) }));
 
 /** Session date the canonical levels are read for: the session of the last instant the chart may know. */
 export const levelSessionDate = (asOfMs: number): string => sessionDate(asOfMs - 1);
@@ -84,8 +103,9 @@ export const levelSessionDate = (asOfMs: number): string => sessionDate(asOfMs -
  * Loads bars before the window for indicator seeding: up to four loader-sized windows going back, stopping when the need is
  * met. Failure is not fatal; the chart then says the warm-up was incomplete.
  */
-export async function loadWarmup(loader: CandleLoader, doc: ChartDocument, from: number, need: WarmupNeed, tokenId: string): Promise<{ bars: Candle[]; complete: boolean }> {
-  if (!need.vwap && need.emaBars === 0) return { bars: [], complete: true };
+export async function loadWarmup(loader: CandleLoader, doc: ChartDocument, from: number, need: WarmupNeed, tokenId: string): Promise<{ bars: Candle[]; complete: boolean; seedAnchor: number | null }> {
+  if (!need.vwap && need.emaBars === 0) return { bars: [], complete: true, seedAnchor: null };
+  const anchor = need.emaBars > 0 ? seedAnchor(from, doc.timeframe, Math.max(0, ...(doc.layers.ema ?? []))) : undefined;
   const cap = RANGE_CAP_MS[doc.timeframe];
   let prior: Candle[] = [];
   let end = from;
@@ -95,7 +115,7 @@ export async function loadWarmup(loader: CandleLoader, doc: ChartDocument, from:
     prior = [...loaded.value.bars, ...prior];
     end -= cap;
     if (need.emaBars === 0 && prior.length > 0) break;
-    if (need.emaBars > 0 && prior.length >= need.emaBars + 1) break;
+    if (need.emaBars > 0 && prior.length >= need.emaBars + 1 && (anchor === undefined || prior[0].time <= anchor)) break;
   }
-  return selectWarmup(prior, from, need);
+  return { ...selectWarmup(prior, from, need, anchor), seedAnchor: anchor ?? null };
 }
