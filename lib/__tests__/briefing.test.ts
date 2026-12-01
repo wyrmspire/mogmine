@@ -100,5 +100,5 @@ test("route: filters validated, owner never selectable, read scope pattern, Open
   assert.match(handler, /authenticateAgent\(request, deps, sharedReadLimiter\)/);
   assert.match(handler, /auth\.ctx\.userId/);
   assert.doesNotMatch(handler, /searchParams\.get\(["']owner|user_id/);
-  assert.equal(BRIEFING_PATHS["/briefing"].get.operationId, "getBriefing");
+  assert.equal((BRIEFING_PATHS["/briefing"] as { get: { operationId: string } }).get.operationId, "getBriefing");
 });

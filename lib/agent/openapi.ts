@@ -5,9 +5,6 @@ import type { AgentErrorCode } from "./http.ts";
 import { HOUSE_RULES, HOUSE_RULES_VERSION, formatHouseRulesMarkdown } from "./house-rules.ts";
 import { ACCOUNT_SCOPE_QUERY, AGENT_COMPONENT_SCHEMAS } from "./openapi-schemas.ts";
 import { CONVERGENCE_OPENAPI_PATHS } from "./openapi-convergence.ts";
-import { CHARTS_OPENAPI_PATHS } from "./openapi-charts.ts";
-import { SKILLS_RUN_OPENAPI_PATHS } from "./openapi-skills-run.ts";
-import { BRIEFING_PATHS } from "./openapi-briefing.ts";
 
 export const AGENT_API_VERSION = "1.0.0";
 
@@ -197,7 +194,6 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
     security: [{ bearerAuth: [] }],
     paths: {
       ...CONVERGENCE_OPENAPI_PATHS,
-      ...CHARTS_OPENAPI_PATHS, ...SKILLS_RUN_OPENAPI_PATHS, ...BRIEFING_PATHS,
       "/me": {
         get: operation({
           operationId: "getMe", summary: "The owner and scopes behind this key", scope: "read",

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import type { TradingAccount } from "@/lib/accounts";
-import { isPracticeAccount } from "@/lib/accounts";
+import { accountEnvironment } from "@/lib/accounts";
 import type { GoalDraft } from "@/lib/development-goals";
 import { TARGET_KIND_LABELS } from "@/lib/development-progress";
 import { GOAL_LIMITS, GOAL_TARGET_KINDS, type GoalTarget, type GoalTargetKind } from "@/lib/goals";
@@ -20,7 +20,8 @@ export function GoalEditor({ initial, accounts, playbooks, saveLabel, onSave, on
     const has = draft.links.some((link) => link.type === type && link.id === id);
     setDraft({ ...draft, links: has ? draft.links.filter((link) => !(link.type === type && link.id === id)) : [...draft.links, { type, id }] });
   };
-  const practiceAccounts = accounts.filter((account) => isPracticeAccount(account) && !account.archived);
+  // Practice targets list Practice accounts only, by classification (environment), not an ad hoc filter.
+  const practiceAccounts = accounts.filter((account) => !account.archived && accountEnvironment(account) === "practice");
   const valid = draft.title.trim().length > 0 && draft.targets.every((t) => t.target >= 1 && (t.kind !== "custom" || (t.label ?? "").trim()));
   return <form className="dev-editor" onSubmit={(event) => { event.preventDefault(); if (valid) onSave({ ...draft, targets: draft.targets.map((t) => (t.label !== undefined ? { ...t, label: t.label.trim() } : t)) }); }}>
     <label className="field"><span>Title</span>

@@ -35,7 +35,7 @@ export function PlanAttachmentsSection({ planId, attachments, onChange, cutoffIs
   const [pending, setPending] = useState<Pending[]>([]);
   const [capturedLocal, setCapturedLocal] = useState("");
   const latest = useRef(attachments);
-  latest.current = attachments;
+  useEffect(() => { latest.current = attachments; }, [attachments]);
   useEffect(() => { onBusyChange?.(pending.some((p) => p.state === "uploading")); }, [pending, onBusyChange]);
 
   // In Practice the chart is dated at the pass cursor unless the trader says otherwise; elsewhere, now.
@@ -88,7 +88,7 @@ export function PlanAttachmentsSection({ planId, attachments, onChange, cutoffIs
     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       {cutoffIso && (
         <label className="field">
-          <span>Chart captured at (defaults to the pass cursor; can't be later)</span>
+          <span>Chart captured at (defaults to the pass cursor; can&apos;t be later)</span>
           <input type="datetime-local" value={capturedLocal} onChange={(e) => setCapturedLocal(e.target.value)} />
         </label>
       )}

@@ -21,7 +21,7 @@ export function WeekReviewScreen({ week }: { week: string }) {
   if (!hydrated) return <div className="screen dev-screen" aria-busy="true"><p className="dev-muted">Loading the week…</p></div>;
   const shown = days.filter((day) => ![0, 6].includes(new Date(`${day.date}T00:00:00Z`).getUTCDay())
     || day.reviews.length + day.tradingTrades.length + day.practiceTrades.length + day.passes.length + day.plans.length + day.journal.length > 0);
-  const today = chicagoDate(Date.now()) ?? "";
+  const today = chicagoDate(new Date().getTime()) ?? "";
   return <div className="screen dev-screen dev-week">
     <div className="page-head">
       <div>

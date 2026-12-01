@@ -154,9 +154,7 @@ export const DailyReviewInputSchema: OpenApiSchema = {
   not: forbidFields(["totals", "cards"]),
 };
 
-const intentionsSchema = strictObj(Object.fromEntries(
-  ["thesis", "invalidation", "targets", "management", "risk"].map((k) => [k, untrusted({ type: "string", maxLength: 2000 })])));
-
+const intentionsSchema = strictObj(Object.fromEntries(["thesis", "invalidation", "targets", "management", "risk"].map((k) => [k, untrusted({ type: "string", maxLength: 2000 })])));
 const plannedLevelSchema = strictObj({
   id: { type: "string", minLength: 1 },
   price_ticks: { type: "integer" },

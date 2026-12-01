@@ -6,13 +6,17 @@ import { attachmentDisplayUrl, getBrowserAttachmentBackend } from "@/lib/plan-at
 
 /** Legacy base64 shows directly; stored screenshots fetch a short-lived signed URL when viewed. */
 export function AttachmentThumb({ attachment, style }: { attachment: PlanAttachment; style?: React.CSSProperties }) {
-  const [src, setSrc] = useState<string | null>(attachment.storage_path ? null : (attachment.local_data_url ?? null));
+  // Legacy base64 needs no state; a stored screenshot's signed URL is fetched per storage path.
+  const legacy = attachment.storage_path ? null : (attachment.local_data_url ?? null);
+  const [signed, setSigned] = useState<{ path: string; url: string | null } | null>(null);
   useEffect(() => {
+    if (!attachment.storage_path) return;
     let alive = true;
-    if (!attachment.storage_path) { setSrc(attachment.local_data_url ?? null); return; }
-    void getBrowserAttachmentBackend().then((backend) => attachmentDisplayUrl(backend, attachment)).then((url) => { if (alive) setSrc(url); });
+    const path = attachment.storage_path;
+    void getBrowserAttachmentBackend().then((backend) => attachmentDisplayUrl(backend, attachment)).then((url) => { if (alive) setSigned({ path, url }); });
     return () => { alive = false; };
   }, [attachment]);
+  const src = legacy ?? (signed && signed.path === attachment.storage_path ? signed.url : null);
   if (!src) return <span className="muted" style={{ fontSize: "0.6875rem" }}>{attachment.storage_path ? "Loading…" : "No preview"}</span>;
   // eslint-disable-next-line @next/next/no-img-element
   return <img src={src} alt={attachment.label} style={style} />;
