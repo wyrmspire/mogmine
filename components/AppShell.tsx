@@ -1,5 +1,6 @@
 "use client";
 
+import { SECTION_GROUPS, inSection } from "./SectionNav";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect } from "react";
@@ -47,7 +48,7 @@ const icons = {
 
 const NAV = [
   { href: "/", label: "Today", icon: icons.today },
-  { href: "/feed", label: "Feed", icon: icons.feed },
+  { href: "/journal", label: "Journal", icon: icons.feed },
   { href: "/review", label: "Review", icon: icons.review },
   { href: "/tune", label: "Tune", icon: icons.tune },
 ];
@@ -65,7 +66,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); hydrateJournalEntries(); hydrateGoals(); hydrateMemories(); void hydrateStoragePersist(); }, []);
 
-  const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
+  // A primary tab stays lit across its section group (SectionNav): Journal ⊃ Trades, Review ⊃ Development, Memory.
+  const isActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    const group = href === "/journal" ? SECTION_GROUPS.journal : href === "/review" ? SECTION_GROUPS.review : null;
+    return group ? group.some((item) => inSection(pathname, item.href)) : pathname.startsWith(href);
+  };
   // The first tab is the active workspace's home: Today (Trading), Session (Practice) or Lab.
   const workspace = prefs.activeWorkspace ?? "trading";
   const home = { href: WORKSPACE_HOME[workspace], label: workspace === "trading" ? "Today" : workspace === "practice" ? "Session" : "Lab", icon: icons.today };
