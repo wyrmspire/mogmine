@@ -1,4 +1,84 @@
 "use client";
-import { useEffect, useState } from "react";
-import type { MogMineStateSnapshot } from "@/lib/state-snapshot";
-export function StateScreen() { const [state, setState] = useState<MogMineStateSnapshot | null>(null); const [error, setError] = useState<string | null>(null); useEffect(() => { fetch("/api/v1/state").then(async (r) => { if (!r.ok) throw new Error("State is unavailable."); return r.json(); }).then(setState).catch((e) => setError(e instanceof Error ? e.message : "State is unavailable.")); }, []); if (error) return <main><h1>State</h1><p>{error}</p></main>; if (!state) return <main><h1>State</h1><p>Loading…</p></main>; return <main><h1>State</h1><p>{state.today.ct_session_date} · {state.identity.email ?? "Signed-in owner"}</p><p>Trading: {state.today.trading.value?.trades ?? "unavailable"} trades · Practice: {state.today.practice.value?.sessions ?? "unavailable"} sessions · Lab: {state.today.lab.value?.projects ?? "unavailable"} projects</p><p>Archive: {state.data_health.archive.value?.state ?? "unavailable"} · Fixed R: {state.settings.effective_fixed_r_cents == null ? "unavailable" : `$${(state.settings.effective_fixed_r_cents / 100).toFixed(2)}`}</p><p>Loose ends: {state.loose_ends.unreviewed_trades ?? "unavailable"} unreviewed trades · {state.loose_ends.untagged_trades ?? "unavailable"} untagged</p></main>; }
+import { useMemo } from "react";
+import { pnlCents } from "@/lib/accounts";
+import { useAccounts } from "@/lib/accounts-store";
+import { useDailyReviewsStore } from "@/lib/daily-review-store";
+import { usePlansStore } from "@/lib/plans-store";
+import { usePracticeSessionsStore } from "@/lib/practice-sessions-store";
+import { usePrefs } from "@/lib/prefs";
+import { buildMogMineStateSnapshot, type StateSection } from "@/lib/state-snapshot";
+import { useJournal } from "@/lib/store";
+import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
+import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
+import { useAuth } from "./useAuth";
+
+const panel: React.CSSProperties = { padding: 14, border: "1px solid var(--border)", borderRadius: 12, background: "var(--surface)", display: "grid", gap: 8 };
+const grid: React.CSSProperties = { display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" };
+const number = (value: number | null) => value == null ? "Unavailable" : value.toLocaleString();
+const money = (cents: number | null) => cents == null ? "Unavailable" : new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+
+function Unavailable({ section }: { section: StateSection<unknown> }) {
+  return section.availability === "unavailable" ? <p className="muted" role="status">Unavailable — {section.reason}</p> : null;
+}
+
+function Visibility({ section }: { section: StateSection<unknown> }) {
+  return <small className="muted">Visible from {section.visibility === "server+device" ? "server and this device" : section.visibility}</small>;
+}
+
+export function StateScreen() {
+  const auth = useAuth();
+  const ownerId = auth.userId ?? DEFAULT_OWNER_USER_ID;
+  const accounts = useAccounts();
+  const journal = useJournal();
+  const plans = usePlansStore();
+  const reviews = useDailyReviewsStore();
+  const practice = usePracticeSessionsStore();
+  const prefs = usePrefs();
+  const projectsResult = useResearchProjects(ownerId);
+  const projects = projectsResult?.ok ? projectsResult.value.projects : undefined;
+  const snapshot = useMemo(() => buildMogMineStateSnapshot({
+    owner_user_id: ownerId,
+    email: auth.email,
+    accounts: accounts.hydrated ? accounts.accounts : undefined,
+    trades: journal.hydrated ? journal.trades.map((trade) => ({ ...trade, pnl_cents: pnlCents(trade) })) : undefined,
+    plans: plans.hydrated ? plans.plans : undefined,
+    reviews: reviews.hydrated ? reviews.reviews : undefined,
+    practice_sessions: practice.hydrated ? practice.sessions : undefined,
+    lab_projects: projects,
+    prefs,
+  }), [accounts, auth.email, journal, ownerId, plans, practice, prefs, projects, reviews]);
+  const { today, settings, data_health: health, loose_ends: loose } = snapshot;
+
+  return (
+    <main style={{ display: "grid", gap: 18, maxWidth: 960, margin: "0 auto", padding: "16px 14px 32px" }}>
+      <header>
+        <h1 style={{ marginBottom: 4 }}>State</h1>
+        <p className="muted" style={{ margin: 0 }}>{today.ct_session_date} CT session · rolls at {today.rollover}</p>
+        <small className="muted">{snapshot.identity.email ?? "This device journal"} · {snapshot.identity.fingerprint}</small>
+      </header>
+
+      <section aria-labelledby="state-today"><h2 id="state-today">Today</h2><div style={grid}>
+        <article style={panel}><h3>Trading</h3><Unavailable section={today.trading} />{today.trading.value && <><b>{number(today.trading.value.trades)} trades · {number(today.trading.value.open_trades)} open</b><span>{money(today.trading.value.pnl_cents)} closed P&amp;L</span></>}<Visibility section={today.trading} /></article>
+        <article style={panel}><h3>Plans</h3><Unavailable section={today.plans} />{today.plans.value && <span>{number(today.plans.value.trading)} Trading · {number(today.plans.value.practice)} Practice</span>}<Visibility section={today.plans} /></article>
+        <article style={panel}><h3>Practice</h3><Unavailable section={today.practice} />{today.practice.value && <span>{number(today.practice.value.passes_touched)} passes touched · {number(today.practice.value.linked_trades)} linked trades</span>}<Visibility section={today.practice} /></article>
+        <article style={panel}><h3>Strategy Lab</h3><Unavailable section={today.lab} />{today.lab.value && <><span>{number(today.lab.value.projects_touched)} projects touched</span><span className="muted">Runs unavailable — {today.lab.unavailable_fields?.runs}</span></>}<Visibility section={today.lab} /></article>
+        <article style={panel}><h3>Reviews</h3><Unavailable section={today.reviews} />{today.reviews.value && <span>{number(today.reviews.value.trading)} Trading · {number(today.reviews.value.practice)} Practice · {number(today.reviews.value.completed)} done</span>}<Visibility section={today.reviews} /></article>
+      </div></section>
+
+      <section aria-labelledby="state-settings"><h2 id="state-settings">Settings</h2><div style={grid}>
+        <article style={panel}><h3>Fixed R</h3><b className="num">{money(settings.effective_fixed_r_cents)}</b><span className="muted">{settings.r_source === "account" ? "Selected Trading account" : settings.r_source === "preference" ? "Default risk preference" : "No saved source"}</span></article>
+        <article style={panel}><h3>Chart and session</h3><Unavailable section={settings.chart} />{settings.chart.value && <span>VWAP {settings.chart.value.vwap_anchor} · bands {settings.chart.value.vwap_bands} · 200 EMA {settings.chart.value.ema_200 ? "on" : "off"} · labels {settings.chart.value.level_labels} · {settings.chart.value.time_zone}</span>}<Visibility section={settings.chart} /></article>
+      </div></section>
+
+      <section aria-labelledby="state-health"><h2 id="state-health">Data health</h2><div style={grid}>
+        {(["archive", "levels", "sync"] as const).map((key) => { const section = health[key]; return <article style={panel} key={key}><h3>{key[0].toUpperCase() + key.slice(1)}</h3><Unavailable section={section} />{key === "archive" && health.archive.value && <span>{health.archive.value.state} · {number(health.archive.value.covered_sessions)} covered sessions</span>}<Visibility section={section} /></article>; })}
+      </div></section>
+
+      <section aria-labelledby="state-loose"><h2 id="state-loose">Loose ends</h2><div style={panel}>
+        <span>{number(loose.unreviewed_trades)} unreviewed trades · {number(loose.untagged_trades)} untagged trades</span>
+        <span>{number(loose.open_practice_passes)} open Practice passes · {number(loose.unfinished_reviews)} unfinished reviews</span>
+        <span>{number(loose.plans_without_trades)} plans without trades · {number(loose.unresolved_links)} unresolved links</span>
+      </div></section>
+    </main>
+  );
+}

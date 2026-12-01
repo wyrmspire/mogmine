@@ -40,15 +40,17 @@ export async function signOutToLogin(): Promise<void> {
 
 export interface AuthState {
   status: AuthStatus;
+  /** Authenticated journal owner. Null while signed out, unavailable, or when auth is off. */
+  userId: string | null;
   email: string | null;
   /** Friendly message for the `error` status. */
   message: string | null;
 }
 
-const SIGNED_OUT: AuthState = { status: "signed-out", email: null, message: null };
+const SIGNED_OUT: AuthState = { status: "signed-out", userId: null, email: null, message: null };
 
 export function useAuth(): AuthState & { retry(): void } {
-  const [state, setState] = useState<AuthState>(() => ({ status: GATE_ON ? "loading" : "off", email: null, message: null }));
+  const [state, setState] = useState<AuthState>(() => ({ status: GATE_ON ? "loading" : "off", userId: null, email: null, message: null }));
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
@@ -70,11 +72,11 @@ export function useAuth(): AuthState & { retry(): void } {
       if (keepsCheckedUser(checkedUid, session)) return;
       checkedUid = null;
       const email = session.user.email ?? null;
-      if (alive) setState({ status: "checking", email, message: null });
+      if (alive) setState({ status: "checking", userId: session.user.id, email, message: null });
       const result = await checkAllowed(client, session.user.id);
       if (!alive || token !== latest) return;
       checkedUid = result === "error" ? null : session.user.id;
-      setState({ status: result, email, message: result === "error" ? CHECK_MESSAGE : null });
+      setState({ status: result, userId: session.user.id, email, message: result === "error" ? CHECK_MESSAGE : null });
     };
 
     const load = async () => {
@@ -82,7 +84,7 @@ export function useAuth(): AuthState & { retry(): void } {
       try {
         client = await getAuthClient();
       } catch {
-        if (alive) setState({ status: "error", email: null, message: ENV_MESSAGE });
+        if (alive) setState({ status: "error", userId: null, email: null, message: ENV_MESSAGE });
         return;
       }
       if (!alive) return;
@@ -96,12 +98,12 @@ export function useAuth(): AuthState & { retry(): void } {
         const { data: result, error } = await client.auth.getSession();
         if (!alive) return;
         if (error) {
-          setState({ status: "error", email: null, message: CHECK_MESSAGE });
+          setState({ status: "error", userId: null, email: null, message: CHECK_MESSAGE });
           return;
         }
         await apply(client, result.session);
       } catch {
-        if (alive) setState({ status: "error", email: null, message: CHECK_MESSAGE });
+        if (alive) setState({ status: "error", userId: null, email: null, message: CHECK_MESSAGE });
       }
     };
 
@@ -113,7 +115,7 @@ export function useAuth(): AuthState & { retry(): void } {
   }, [attempt]);
 
   const retry = useCallback(() => {
-    setState({ status: "loading", email: null, message: null });
+    setState({ status: "loading", userId: null, email: null, message: null });
     setAttempt((value) => value + 1);
   }, []);
 
