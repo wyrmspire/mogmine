@@ -51,9 +51,9 @@ export function StateScreen() {
   const { today, settings, data_health: health, loose_ends: loose } = snapshot;
 
   return (
-    <div className="page" style={{ display: "grid", gap: 18, maxWidth: 960 }}>
+    <section className="page" aria-labelledby="state-title" style={{ display: "grid", gap: 18, maxWidth: 960 }}>
       <header>
-        <h1 style={{ marginBottom: 4 }}>State</h1>
+        <h1 id="state-title" style={{ marginBottom: 4 }}>State</h1>
         <p className="muted" style={{ margin: 0 }}>{today.ct_session_date} CT session · rolls at {today.rollover}</p>
         <small className="muted">{snapshot.identity.email ?? "This device journal"} · {snapshot.identity.fingerprint}</small>
       </header>
@@ -75,11 +75,11 @@ export function StateScreen() {
         {(["archive", "levels", "sync"] as const).map((key) => { const section = health[key]; return <article style={panel} key={key}><h3>{key[0].toUpperCase() + key.slice(1)}</h3><Unavailable section={section} />{key === "archive" && health.archive.value && <span>{health.archive.value.state} · {number(health.archive.value.covered_sessions)} covered sessions</span>}<Visibility section={section} /></article>; })}
       </div></section>
 
-      <section aria-labelledby="state-loose"><h2 id="state-loose">Loose ends</h2><div style={panel}>
+      <section aria-labelledby="state-loose"><h2 id="state-loose">Loose ends</h2><div style={panel} role="group" aria-labelledby="state-loose">
         <span>{number(loose.unreviewed_trades)} unreviewed trades · {number(loose.untagged_trades)} untagged trades</span>
         <span>{number(loose.open_practice_passes)} open Practice passes · {number(loose.unfinished_reviews)} unfinished reviews</span>
         <span>{number(loose.plans_without_trades)} plans without trades · {number(loose.unresolved_links)} unresolved links</span>
       </div></section>
-    </div>
+    </section>
   );
 }

@@ -1,0 +1,51 @@
+// Small, self-contained route fragments keep the main discovery document below its file-size ceiling.
+const ok = { $ref: "#/components/schemas/Ok" };
+const error = { $ref: "#/components/schemas/Error" };
+const json = (schema: Record<string, unknown>) => ({ "application/json": { schema } });
+const errors = (statuses: readonly number[]) => Object.fromEntries(statuses.map((status) => [String(status), {
+  description: "The request could not be completed.", content: json(error),
+}]));
+
+function readOperation(operationId: string, summary: string, extraErrors: readonly number[] = []) {
+  return {
+    operationId, summary, "x-mogmine-scope": "read",
+    responses: {
+      "200": { description: "Owner-scoped result.", content: json(ok) },
+      ...errors([401, 403, 429, 500, 503, ...extraErrors]),
+    },
+  };
+}
+
+export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
+  "/state": {
+    get: readOperation("getState", "Read the owner journal's aggregate State snapshot"),
+  },
+  "/plan-attachments/read": {
+    get: {
+      ...readOperation("getPlanAttachment", "Authorize a short-lived read of one private plan attachment", [404]),
+      parameters: [{ name: "path", in: "query", required: true, schema: { type: "string" }, description: "The owner-prefixed immutable storage path returned by the upload authorization." }],
+    },
+  },
+  "/plan-attachments/upload": {
+    post: {
+      operationId: "createPlanAttachmentUpload", summary: "Authorize one private plan attachment upload", "x-mogmine-scope": "write",
+      requestBody: {
+        required: true,
+        description: "Metadata for a PNG, JPEG or WebP image no larger than 5 MB. The binary is uploaded directly with the returned token.",
+        content: json({
+          type: "object", additionalProperties: false,
+          required: ["id", "plan_id", "captured_at", "mime_type", "byte_size"],
+          properties: {
+            id: { type: "string", format: "uuid" }, plan_id: { type: "string" }, captured_at: { type: "string", format: "date-time" },
+            mime_type: { type: "string", enum: ["image/png", "image/jpeg", "image/webp"] },
+            byte_size: { type: "integer", minimum: 1, maximum: 5 * 1024 * 1024 }, label: { type: "string", maxLength: 80 }, timeframe: { type: "string", maxLength: 20 },
+          },
+        }),
+      },
+      responses: {
+        "200": { description: "Private bucket path and signed upload token.", content: json(ok) },
+        ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
+      },
+    },
+  },
+};

@@ -5,6 +5,7 @@ import { readArchiveStatus, type ArchiveStatus } from "../market-data/archive.ts
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import { buildMogMineStateSnapshot, type MogMineStateSnapshot } from "../state-snapshot.ts";
+import { agentFail, agentOk } from "./http.ts";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, recordAgentUse, type AgentServerDeps } from "./server-auth.ts";
 
 export interface StateReadOptions {
@@ -61,7 +62,7 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
 
 export async function handleStateRequest(request: Request, options: StateReadOptions = {}): Promise<Response> {
   const deps = options.deps === undefined ? defaultAgentDeps() : options.deps;
-  if (!deps || !agentEnabled(deps.env)) return json({ error: "The agent API is off on this deployment." }, 503);
+  if (!deps || !agentEnabled(deps.env)) return json(agentFail(503, "unavailable", "The agent API is off on this deployment.").body, 503);
   const auth = await authenticateAgent(request, deps);
   if (!auth.ok) return json(auth.body, auth.status, auth.headers);
   const { ctx } = auth;
@@ -78,9 +79,9 @@ export async function handleStateRequest(request: Request, options: StateReadOpt
     ]);
     const snapshot = await readOwnerState({ ownerId: ctx.userId, tokenId: ctx.tokenId, scopes: ctx.scopes, email: owner.email, commands, archiveStatus: archive, nowMs: options.nowMs ?? deps.now() });
     await recordAgentUse(deps, ctx, { method: request.method, path: new URL(request.url).pathname, status: 200, outcome: "ok", recordType: "state" });
-    return json(snapshot);
+    return json(agentOk(snapshot).body);
   } catch {
     await recordAgentUse(deps, ctx, { method: request.method, path: new URL(request.url).pathname, status: 500, outcome: "unknown", recordType: "state" });
-    return json({ error: "State could not be assembled. Try again." }, 500);
+    return json(agentFail(500, "unknown", "State could not be assembled. Try again.").body, 500);
   }
 }
