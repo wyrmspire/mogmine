@@ -154,6 +154,7 @@ export const DailyReviewInputSchema: OpenApiSchema = {
   not: forbidFields(["totals", "cards"]),
 };
 
+const intentionsSchema = strictObj(Object.fromEntries(["thesis", "invalidation", "targets", "management", "risk"].map((k) => [k, untrusted({ type: "string", maxLength: 2000 })])));
 const plannedLevelSchema = strictObj({
   id: { type: "string", minLength: 1 },
   price_ticks: { type: "integer" },
@@ -178,6 +179,7 @@ export const PlanInputSchema: OpenApiSchema = {
     bias: { type: ["string", "null"], enum: ["bullish", "bearish", "neutral", null] },
     watch_playbook_ids: { type: "array", items: { type: "string", minLength: 1 } },
     levels: untrusted({ type: "array", maxItems: 30, items: plannedLevelSchema }),
+    intentions: intentionsSchema,
     revisions: untrusted({
       type: "array",
       items: strictObj({
@@ -188,6 +190,7 @@ export const PlanInputSchema: OpenApiSchema = {
         bias: { type: ["string", "null"], enum: ["bullish", "bearish", "neutral", null] },
         watch_playbook_ids: { type: "array", items: { type: "string" } },
         levels: untrusted({ type: "array", maxItems: 30, items: plannedLevelSchema }),
+        intentions: intentionsSchema,
       }, ["id", "saved_at"]),
     }),
     archived: { type: "boolean", default: false },

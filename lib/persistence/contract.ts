@@ -14,6 +14,9 @@ import type { DiscretionCall, PromptDismissal } from "../calls.ts";
 import type { PromptLibraryV1 } from "../discretionary-prompts.ts";
 import type { DailyReview } from "../daily-review.ts";
 import type { PracticeSession } from "../practice-sessions.ts";
+import type { JournalEntry } from "../journal-entries.ts";
+import type { Goal } from "../goals.ts";
+import type { MemoryEntry } from "../memory.ts";
 import type { ResearchProject } from "../strategy-lab/projects.ts";
 import type { TagRegistry } from "../tag-registry.ts";
 
@@ -129,6 +132,12 @@ export interface CollectionRecordTypes {
   practice_sessions: PracticeSession;
   /** W10-B7: a Strategy Lab research project (hypothetical results only; never journal trades). */
   lab_projects: ResearchProject;
+  /** W12: a reflection, lesson or check-in the trader wrote (dual clock: recorded_at vs market_at). */
+  journal_entries: JournalEntry;
+  /** W12: a month objective or week focus; progress is computed, never stored. */
+  goals: Goal;
+  /** W12: a candidate or confirmed lesson/procedure; agents may only propose candidates. */
+  memories: MemoryEntry;
 }
 
 export interface SingletonRecordTypes {

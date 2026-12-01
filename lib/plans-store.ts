@@ -9,10 +9,11 @@ import {
   isAfterTheFact,
   PLAN_LIMITS,
   type PlannedLevel,
+  type PlanIntentions,
   type PlanningSession,
   type PlanRevision,
 } from "./plans.ts";
-import { trimText, sanitizePlanningSession, sanitizePlans } from "./plans-sanitize.ts";
+import { trimText, sanitizeIntentions, sanitizePlanningSession, sanitizePlans } from "./plans-sanitize.ts";
 import { createCollectionSync } from "./persistence/store-sync.ts";
 import type { CollectionSync, CollectionSyncOptions } from "./persistence/store-sync.ts";
 import type { PlanScopeKind, PlanAttachment } from "./plan-attachments.ts";
@@ -139,6 +140,7 @@ export interface PlanUpdatePayload {
   bias?: "bullish" | "bearish" | "neutral" | null;
   watch_playbook_ids?: readonly string[];
   levels?: readonly PlannedLevel[];
+  intentions?: PlanIntentions;
   archived?: boolean;
   scope_kind?: PlanScopeKind;
   attachments?: readonly PlanAttachment[];
@@ -160,10 +162,15 @@ export function updatePlan(id: string, patch: PlanUpdatePayload) {
     bias: current.bias,
     watch_playbook_ids: current.watch_playbook_ids,
     levels: current.levels,
+    ...(current.intentions ? { intentions: current.intentions } : {}),
   };
 
+  const nextIntentions = patch.intentions !== undefined ? sanitizeIntentions(patch.intentions) : current.intentions;
+  const { intentions: _oldIntentions, ...currentRest } = current;
+  void _oldIntentions;
   const updated: PlanningSession = {
-    ...current,
+    ...currentRest,
+    ...(nextIntentions ? { intentions: nextIntentions } : {}),
     name: patch.name !== undefined ? trimText(patch.name, PLAN_LIMITS.name) || current.name : current.name,
     observations: patch.observations !== undefined ? patch.observations.slice(0, PLAN_LIMITS.observations) : current.observations,
     bias: patch.bias !== undefined ? patch.bias : current.bias,

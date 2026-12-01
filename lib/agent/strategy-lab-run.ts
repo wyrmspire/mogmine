@@ -1,0 +1,153 @@
+// MM-W12 K: POST /api/v1/strategy-lab/skills/run (read scope; a computation, nothing is written). Runs approved registry
+// skills at a point in time on MES, or against a closed journal trade's entry (trade_id, read through the command layer).
+// The computation is lib/strategy-lab/execute.ts; this file loads the bars and shapes the envelope.
+import { canonicalSymbol } from "../trades.ts";
+import type { TradeRecord } from "../trades.ts";
+import { createJournalCommands } from "../commands/journal-commands.ts";
+import type { JournalCommands } from "../commands/journal-commands.ts";
+import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
+import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
+import { equityIndexSessionBounds, sessionDate } from "../session.ts";
+import { sanitizePrefs } from "../prefs-sanitize.ts";
+import { labRSize } from "../strategy-lab/r.ts";
+import { executeSkills } from "../strategy-lab/execute.ts";
+import type { TradeEvidence } from "../strategy-lab/execute.ts";
+import { getSkill } from "../strategy-lab/registry.ts";
+import type { SourceBar } from "../strategy-lab/types.ts";
+import { agentError, agentOk, isIsoTimestamp, statusFor } from "./http.ts";
+import type { AgentErrorCode } from "./http.ts";
+import { defaultCandleLoader, loadAgentCandles } from "./candles.ts";
+import { gate, recentSessions, respond, CONTEXT_SESSIONS } from "./strategy-lab.ts";
+import type { StrategyLabRequestOptions } from "./strategy-lab.ts";
+
+const MINUTE_MS = 60_000;
+const BODY_LIMIT_CHARS = 8192;
+const MAX_SKILLS = 30;
+const SHAPE = "Body must be { symbol: \"MES\", timeframe?: \"1m\", at, skills: [\"id@major\"], params? } or { trade_id, skills, params? }.";
+export const SKILLS_RUN_NOTICE = "Every value is computed by MogMine's code from 1m bars that had closed by the stated cutoff. Quote it as given; do not recompute or estimate it.";
+
+type Parsed =
+  | { ok: true; mode: "point"; atMs: number; skills: string[]; params?: Record<string, Record<string, unknown>> }
+  | { ok: true; mode: "trade"; tradeId: string; skills: string[]; params?: Record<string, Record<string, unknown>> }
+  | { ok: false; message: string };
+
+export function parseSkillsRunBody(body: unknown, nowMs: number): Parsed {
+  const fail = (message: string): Parsed => ({ ok: false, message });
+  if (!body || typeof body !== "object" || Array.isArray(body)) return fail(SHAPE);
+  const raw = body as Record<string, unknown>;
+  if (!Array.isArray(raw.skills) || raw.skills.length === 0 || raw.skills.length > MAX_SKILLS || !raw.skills.every((s) => typeof s === "string")) {
+    return fail(`skills must be a list of 1 to ${MAX_SKILLS} "id@major" strings.`);
+  }
+  let params: Record<string, Record<string, unknown>> | undefined;
+  if (raw.params !== undefined) {
+    const p = raw.params;
+    if (!p || typeof p !== "object" || Array.isArray(p) || !Object.values(p).every((v) => v && typeof v === "object" && !Array.isArray(v))) {
+      return fail("params must be an object keyed by skill ref, each value an object of that skill's parameters.");
+    }
+    params = p as Record<string, Record<string, unknown>>;
+  }
+  const skills = raw.skills as string[];
+  if (raw.trade_id !== undefined) {
+    if (typeof raw.trade_id !== "string" || raw.trade_id === "") return fail("trade_id must be a non-empty string.");
+    if (raw.at !== undefined || raw.symbol !== undefined) return fail("Send trade_id alone: the trade supplies the symbol and the entry time.");
+    return { ok: true, mode: "trade", tradeId: raw.trade_id, skills, params };
+  }
+  if (canonicalSymbol(typeof raw.symbol === "string" ? raw.symbol : "") !== "MES") return fail("symbol must be MES (the Strategy Lab's MVP symbol).");
+  if (raw.timeframe !== undefined && raw.timeframe !== "1m") return fail("timeframe must be 1m.");
+  if (typeof raw.at !== "string" || !isIsoTimestamp(raw.at)) return fail("at must be an ISO-8601 time with a zone, for example 2026-11-25T13:12:00Z.");
+  const atMs = Date.parse(raw.at);
+  if (atMs > nowMs) return fail("at must not be in the future.");
+  return { ok: true, mode: "point", atMs, skills, params };
+}
+
+function evidenceOf(trade: TradeRecord): TradeEvidence | string {
+  if (canonicalSymbol(trade.symbol) !== "MES") return "Only MES trades can be evaluated by Strategy Lab skills.";
+  if (trade.status !== "closed" || trade.exit_time === null) return "The trade is still open. Skills run on a closed trade only.";
+  const entryMs = Date.parse(trade.entry_time);
+  const exitMs = Date.parse(trade.exit_time);
+  if (!Number.isFinite(entryMs) || !Number.isFinite(exitMs) || exitMs < entryMs) return "The trade's entry and exit times are not usable.";
+  return {
+    entryMs, exitMs, side: trade.direction === "LONG" ? "long" : "short",
+    stop: trade.initial_stop_price ?? trade.stop_loss_price ?? null, target: trade.planned_target_price ?? null,
+  };
+}
+
+type BarLoad = { ok: true; bars: SourceBar[] } | { ok: false; code: AgentErrorCode; message: string; retryAfterSec?: number };
+
+async function loadBars(endMs: number, nowMs: number, loader: ReturnType<typeof defaultCandleLoader>, limitKey: string): Promise<BarLoad> {
+  const bars: SourceBar[] = [];
+  for (const day of recentSessions(sessionDate(endMs), CONTEXT_SESSIONS)) {
+    const bounds = equityIndexSessionBounds(day);
+    const load = await loadAgentCandles(loader, { symbol: "MES", timeframe: "1m", from: bounds.open, to: bounds.close }, limitKey);
+    if (!load.ok) return { ok: false, code: load.code, message: load.message, ...(load.retryAfterSec ? { retryAfterSec: load.retryAfterSec } : {}) };
+    for (const bar of load.value.bars) {
+      if (bar.time + MINUTE_MS <= nowMs) bars.push({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume });
+    }
+  }
+  return { ok: true, bars };
+}
+
+/** POST /api/v1/strategy-lab/skills/run. */
+export async function handleSkillsRunRequest(req: Request, options: StrategyLabRequestOptions = {}): Promise<Response> {
+  try {
+    const opened = await gate(req, "POST", options);
+    if (!opened.ok) return opened.response;
+    const { ctx, audit } = opened.gate;
+    const nowMs = (options.now ?? (() => Date.now()))();
+    const invalid = async (message: string) => { await audit(422, "invalid"); return respond(agentError("invalid", message)); };
+
+    const text = await req.text();
+    if (text.length > BODY_LIMIT_CHARS) return invalid("The body is too large.");
+    let body: unknown;
+    try { body = JSON.parse(text); } catch { return invalid(SHAPE); }
+    const parsed = parseSkillsRunBody(body, nowMs);
+    if (!parsed.ok) return invalid(parsed.message);
+
+    const commands: JournalCommands = options.commands ?? createJournalCommands(
+      createSupabaseAdapter({ client: ctx.db, candles: createMemoryCandleStore() }).repositories,
+      ctx.userId,
+    );
+    let atMs: number;
+    let trade: TradeEvidence | undefined;
+    let accountId: string | null = null;
+    if (parsed.mode === "trade") {
+      const read = await commands.read("trades", parsed.tradeId);
+      if (!read.ok) { await audit(statusFor(read.error.code), read.error.code); return respond(agentError(read.error.code, read.error.message)); }
+      const evidence = evidenceOf(read.value.record);
+      if (typeof evidence === "string") return invalid(evidence);
+      trade = evidence;
+      atMs = evidence.entryMs;
+      accountId = read.value.record.account_id;
+    } else {
+      atMs = parsed.atMs;
+    }
+    // Measures need bars up to the exit; everything else stops at the decision time.
+    const needsExit = trade !== undefined && parsed.skills.some((ref) => getSkill(ref)?.meta.knownAt === "after-entry");
+    const endMs = needsExit && trade ? trade.exitMs : atMs;
+    const loaded = await loadBars(endMs, nowMs, options.loader ?? defaultCandleLoader(), ctx.tokenId);
+    if (!loaded.ok) {
+      await audit(statusFor(loaded.code), loaded.code);
+      return respond(agentError(loaded.code, loaded.message, loaded.retryAfterSec ? { "Retry-After": String(loaded.retryAfterSec) } : {}));
+    }
+
+    let rSizeUsd = labRSize(null).usd;
+    if (trade) {
+      const accounts = await commands.list("accounts", { includeArchived: true, includeSamples: false });
+      const stored = await commands.readSingleton("prefs");
+      if (accounts.ok && stored.ok) {
+        rSizeUsd = labRSize(accountId, accounts.value.map((a) => ({ id: a.id, r_size_cents: a.r_size_cents })), sanitizePrefs(stored.value?.record ?? null)).usd;
+      }
+    }
+    const done = executeSkills({ skillRefs: parsed.skills, params: parsed.params, bars: loaded.bars, at: new Date(atMs).toISOString(), trade, rSizeUsd });
+    if (!done.ok) return invalid(done.errors.map((e) => e.message).join(" "));
+    await audit(200, "ok");
+    return respond(agentOk({
+      symbol: "MES", timeframe: "1m", at: done.at,
+      ...(parsed.mode === "trade" ? { trade_id: parsed.tradeId } : {}),
+      results: done.results,
+      provenance: { provider: (options.loader ?? defaultCandleLoader()).provider.name, as_of: new Date(nowMs).toISOString(), notice: SKILLS_RUN_NOTICE },
+    }));
+  } catch {
+    return respond(agentError("unknown", "Something went wrong. Try again."));
+  }
+}

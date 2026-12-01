@@ -94,6 +94,40 @@ A discoverable, versioned registry, e.g.:
 - **Possible API shape (to design in `RM-X4`):** `POST /api/v1/charts/render` taking a chart document and returning SVG; optionally saving it as an attachment on a plan, review, trade or Playbook via the private attachment store (`RM-P2`).
 - **Uses:** agent-written reviews, Playbook examples, comparison grids ("my last 10 stops"), Practice debriefs, export/share.
 
+## 7b. Agentic charting: the agent operates a visual instrument (revised 2026-12-01)
+
+Source: "Agent Charting API & SOPs" research (24 pp.), as summarised by the owner's GPT review; the PDF itself has not been read in this repo, and some of its codebase references predate W11/W12. Treat its numbers as **testable defaults**, not laws.
+
+**Principle.** The agent decides *what the chart must communicate* (what to investigate, emphasise, compare). MogMine owns market truth, indicator math, geometry, framing and safe rendering. We are building a visual analytical instrument an agent knows how to operate, not an SVG exporter.
+
+**What exists after `MM-W12`** (verify before relying): `lib/chart-svg/` — `ChartDocument` + validator, deterministic `renderChartSvg` (candles, volume overlay/pane, session VWAP, EMA, levels, shelves, positions, annotations, axes, themes), `POST /api/v1/charts/render` (geometry only from archived candles, read scope). Still separate from the `docs/15` `Mark[]` display list.
+
+**Target architecture**
+
+```
+agent intent ─▶ semantic chart spec ─▶ chart compiler ─▶ SVG (hands) ─▶ PNG + layout telemetry (eyes) ─▶ bounded refine ─▶ deliver / save
+                (framing, timeframes,   (canonical data, indicator math,
+                 anchors, emphasis,       coordinate mapping, framing,
+                 annotations)             collision avoidance, design tokens)
+```
+
+1. **Three levels of control**, all on verified data and deterministic geometry:
+   - *Automatic* — "chart this trade / this session"; MogMine picks everything.
+   - *Directed* — the agent chooses windows, timeframes, indicators, levels, emphasis, annotations, framing preferences.
+   - *Composed* — multi-chart investigations and comparisons ("my last three stops placed between levels, side by side, highlight the pre-entry move"). No fixed list of coaching modes.
+2. **Semantic anchors, not pixels.** Primitives in trading language, built on the `Mark[]` grammar: level ray, price shelf, range measurement, price movement, position box, time window, event callout, counterfactual. Anchors reference a bar time, a level id, a trade event or a record — never raw coordinates.
+3. **Framing intelligence (testable defaults).** ~4 px/candle for execution views, ~2.5 px/candle for dense session views; keep core price action ≥ 50% of vertical range; distant levels become off-scale directional badges; split into two charts when one timeframe can't tell the story. Routine mobile coaching stays compact (≤ 2 panels); research reports and weekly reviews may use more.
+4. **Eyes.** Every render returns layout telemetry (pixels/candle, price-range compression, collisions, dropped labels with reasons — an intentionally omitted low-priority label is not a failure) and a PNG preview the agent can actually inspect (inline/base64, not only a signed URL). Loop: render → read telemetry → look at PNG → at most N bounded corrections.
+5. **Render manifest** stored with every saved chart: data source, data cutoff, calculation versions, chart parameters, evidence refs. A chart can be re-rendered identically later.
+6. **Truth classes on the chart.** Visually distinct: confirmed evidence, the plan, hindsight, hypothetical/counterfactual.
+7. **Privacy and sealing.** Shield removes dollars/size from SVG source, metadata, telemetry and filenames, not just visible labels. Sealed Practice charts contain nothing after the cursor — including hidden elements and scale/extent calculations.
+8. **SOPs and learning.** Publish the initial charting SOPs through `/api/v1/guide`; agents then accumulate charting knowledge as memories (operational, visual preference, analytical, presentation, failure, strategy), e.g. "trader prefers volume below price". Schemas and deterministic rules stay authoritative.
+9. **Evaluation** on five separate axes: truth, relevance, framing, craft, coaching value (a beautiful chart can still be pointless).
+
+**Connections.** Saved charts attach as evidence to journal entries, plans, Playbooks, weekly reviews and memories (private attachment store).
+
+**First end-to-end slice (proposed `MM-W13` candidate):** ask the agent to explain one recorded trade → `trade_id` render from the archive with framing defaults → PNG + telemetry back to the agent → semantic annotations → save SVG + manifest as an attachment on a journal reflection. Packages: (a) trade-anchored chart spec + compiler on `Mark[]`, (b) framing + collision telemetry, (c) PNG preview, (d) manifest + save-as-attachment (needs an attachment owner beyond plans), (e) Shield/sealed-Practice audit of the artifact, (f) initial SOPs in `/guide`.
+
 ## 8. How it compounds (worked example: "are my stops too tight?")
 
 1. **Journal** — the trader notes stops keep getting hit before the move.
@@ -109,3 +143,4 @@ A discoverable, versioned registry, e.g.:
 Append dated notes here (planning chats, agent proposals about the SVG tool, etc.). Fold them into the sections above when they are agreed.
 
 - 2026-12-01 — Owner: exploring an SVG tool in the API so agents can express chart ideas from entries, Playbooks, daily reviews, Practice and drills. Captured as §7 / `RM-X4`.
+- 2026-12-01 — "Agent Charting API & SOPs" research (via GPT review): semantic compiler, framing defaults, telemetry + PNG eyes, manifest, three control levels, visual vocabulary, charting memories. Folded into §7b; PDF not in repo.

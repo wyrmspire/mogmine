@@ -207,7 +207,7 @@ export interface StrategyLabRequestOptions {
   now?: () => number;
 }
 
-function respond(response: AgentResponse): Response {
+export function respond(response: AgentResponse): Response {
   return Response.json(response.body, {
     status: response.status,
     headers: { ...response.headers, "Cache-Control": "no-store" },
@@ -226,7 +226,7 @@ interface Gate {
  * Off switch, then auth with read scope. A POST is authenticated as a GET-shaped copy of the request (same URL and headers),
  * so it needs only read scope, as /checks/trade does. Failed auth is audited when the key is known, then returned.
  */
-async function gate(req: Request, method: "GET" | "POST", options: StrategyLabRequestOptions): Promise<{ ok: true; gate: Gate } | { ok: false; response: Response }> {
+export async function gate(req: Request, method: "GET" | "POST", options: StrategyLabRequestOptions): Promise<{ ok: true; gate: Gate } | { ok: false; response: Response }> {
   const deps = options.deps === undefined ? defaultAgentDeps() : options.deps;
   if (!deps || !agentEnabled(deps.env)) {
     return { ok: false, response: respond(agentError("unavailable", "The agent API is off on this deployment.")) };
@@ -248,7 +248,7 @@ export async function handleSkillsRequest(req: Request, options: StrategyLabRequ
     const opened = await gate(req, "GET", options);
     if (!opened.ok) return opened.response;
     await opened.gate.audit(200, "ok");
-    return respond(agentOk({ skills: listSkills() }));
+    return respond(agentOk({ skills: listSkills(), run: "POST /api/v1/strategy-lab/skills/run" }));
   } catch {
     // Nothing about the failure leaves the server: no message, stack or cause.
     return respond(agentError("unknown", "Something went wrong. Try again."));

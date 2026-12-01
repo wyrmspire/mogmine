@@ -1,6 +1,7 @@
 // Pure planning-session sanitizers (no React, no window). Split out of lib/plans-store.ts so server routes can import the command layer (#185a).
 import { PLAN_LIMITS, PLAN_PRESETS } from "./plans.ts";
-import type { PlannedLevel, PlannedLevelKind, PlanningSession, PlanPreset, PlanRevision } from "./plans.ts";
+import { INTENTION_KEYS } from "./plans.ts";
+import type { PlanIntentions, PlannedLevel, PlannedLevelKind, PlanningSession, PlanPreset, PlanRevision } from "./plans.ts";
 import { sanitizePlanAttachment, type PlanScopeKind, type PlanAttachment } from "./plan-attachments.ts";
 import { DEFAULT_OWNER_USER_ID, specFor } from "./trades.ts";
 
@@ -13,6 +14,18 @@ function isValidIsoDate(value: unknown): value is string {
 
 function isValidSessionDate(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+}
+
+/** Intentions keep line breaks, trim, cap at 2000 chars; empty fields (and an empty object) are omitted. */
+export function sanitizeIntentions(raw: unknown): PlanIntentions | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const out: PlanIntentions = {};
+  for (const key of INTENTION_KEYS) {
+    const value = typeof obj[key] === "string" ? (obj[key] as string).trim().slice(0, PLAN_LIMITS.intention).trim() : "";
+    if (value) out[key] = value;
+  }
+  return Object.keys(out).length ? out : undefined;
 }
 
 export function sanitizePlannedLevel(raw: unknown): PlannedLevel | null {
@@ -59,6 +72,7 @@ export function sanitizePlanRevision(raw: unknown): PlanRevision | null {
     if (level) levels.push(level);
     if (levels.length >= PLAN_LIMITS.maxLevels) break;
   }
+  const intentions = sanitizeIntentions(obj.intentions);
 
   return {
     id,
@@ -68,6 +82,7 @@ export function sanitizePlanRevision(raw: unknown): PlanRevision | null {
     bias,
     watch_playbook_ids: watchPlaybookIds,
     levels,
+    ...(intentions ? { intentions } : {}),
   };
 }
 
@@ -101,6 +116,7 @@ export function sanitizePlanningSession(raw: unknown): PlanningSession | null {
     if (levels.length >= PLAN_LIMITS.maxLevels) break;
   }
 
+  const intentions = sanitizeIntentions(obj.intentions);
   const rawRevisions = Array.isArray(obj.revisions) ? obj.revisions : [];
   const revisions: PlanRevision[] = [];
   for (const item of rawRevisions) {
@@ -145,6 +161,7 @@ export function sanitizePlanningSession(raw: unknown): PlanningSession | null {
     bias,
     watch_playbook_ids: watchPlaybookIds,
     levels,
+    ...(intentions ? { intentions } : {}),
     revisions,
     archived: obj.archived === true,
     ...(typeof obj.lesson === "string" && obj.lesson.trim() ? { lesson: obj.lesson.slice(0, PLAN_LIMITS.lesson) } : {}),

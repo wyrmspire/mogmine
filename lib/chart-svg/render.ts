@@ -1,0 +1,181 @@
+// RM-X4: deterministic SVG renderer for a chart document. `renderChartSvg(doc, candles)` is pure: the same input gives
+// byte-identical output (fixed number format, no clock, no random ids). Geometry comes only from `candles`.
+import { hasRealVolume } from "../volume.ts";
+import type { Candle } from "../trades.ts";
+import { formatPrice } from "../format.ts";
+import type { ChartDocument } from "./document.ts";
+import { annotationsLayer, levelsLayer, positionsLayer, shelvesLayer } from "./layers.ts";
+import type { LayerCtx } from "./layers.ts";
+import { barIndexAt, ctParts, emaSeries, esc, fx, linePath, niceStep, sessionVwap } from "./geometry.ts";
+import { themeFor } from "./theme.ts";
+
+const GUTTER = 64;
+const PAD_LEFT = 8;
+
+/** Candles drawn as filled bodies; wicks take the body colour; the border differs up vs down (not colour alone). */
+function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>): string {
+  const bodyW = Math.max(1, Math.min(14, step * 0.72));
+  const border = bodyW >= 4;
+  const up: string[] = [];
+  const down: string[] = [];
+  bars.forEach((b, i) => {
+    const isUp = b.close >= b.open;
+    const color = isUp ? t.up : t.down;
+    const yO = y(b.open);
+    const yC = y(b.close);
+    const top = Math.min(yO, yC);
+    const h = Math.max(1, Math.abs(yO - yC));
+    const wick = `<line x1="${fx(xs[i])}" y1="${fx(y(b.high))}" x2="${fx(xs[i])}" y2="${fx(y(b.low))}" stroke="${color}" stroke-width="${bodyW >= 3 ? 1.25 : 1}"/>`;
+    const body = `<rect x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="${color}"${border ? ` stroke="${isUp ? t.upBorder : t.downBorder}" stroke-width="${isUp ? 1 : 0.75}"` : ""}/>`;
+    (isUp ? up : down).push(wick + body);
+  });
+  return `<g class="candles"><g class="up">${up.join("")}</g><g class="down">${down.join("")}</g></g>`;
+}
+
+/** Render one chart. `candles` must be sorted archived bars inside the document window. */
+export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): string {
+  const t = themeFor(doc.theme);
+  const { width: W, height: H, layers } = doc;
+  const bars = [...candles].sort((a, b) => a.time - b.time);
+  const symbol = doc.symbol;
+  const volumeMode = layers.volume && hasRealVolume(bars) ? layers.volume : false;
+  const showCandles = layers.candles !== false;
+  const marks = [...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit]), ...(layers.annotations ?? []).map((a) => a.price)]
+    .filter((v): v is number => typeof v === "number");
+
+  const top = doc.title ? 40 : 26;
+  const bottomAxis = 22;
+  const left = PAD_LEFT;
+  const right = W - GUTTER;
+  const plotH = Math.max(40, H - top - bottomAxis);
+  const paneH = volumeMode === "pane" ? Math.round(plotH * 0.2) : 0;
+  const priceBottom = top + plotH - (paneH ? paneH + 6 : 0);
+  const overlayH = volumeMode === "overlay" ? (priceBottom - top) * 0.18 : 0;
+  const candleBottom = priceBottom - overlayH;
+
+  const n = bars.length;
+  const step = (right - left) / Math.max(1, n);
+  const xs = bars.map((_, i) => left + (i + 0.5) * step);
+  const lows = [...bars.map((b) => b.low), ...marks];
+  const highs = [...bars.map((b) => b.high), ...marks];
+  let lo = lows.length ? Math.min(...lows) : 0;
+  let hi = highs.length ? Math.max(...highs) : 1;
+  if (hi - lo < 0.5) { lo -= 0.5; hi += 0.5; }
+  const pad = (hi - lo) * 0.06;
+  lo -= pad;
+  hi += pad;
+  const y = (p: number) => top + ((hi - p) / (hi - lo)) * (candleBottom - top);
+  const xAt = (ms: number) => {
+    const i = barIndexAt(bars, ms);
+    return i < 0 ? left : xs[Math.min(i, n - 1)];
+  };
+  const ctx: LayerCtx = { t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt };
+
+  const body: string[] = [];
+  // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
+  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] };
+  const step$ = niceStep(hi - lo, Math.max(3, Math.floor((candleBottom - top) / 56)));
+  const grid: string[] = [];
+  for (let p = Math.ceil(lo / step$) * step$; p <= hi; p += step$) {
+    const yy = y(p);
+    if (yy < top || yy > candleBottom) continue;
+    grid.push(`<line x1="${fx(left)}" y1="${fx(yy)}" x2="${fx(right)}" y2="${fx(yy)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity}"/>`);
+    if (!levels.pillYs.some((py) => Math.abs(py - yy) < 10)) {
+      grid.push(`<text x="${fx(right + 8)}" y="${fx(yy + 3.5)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatPrice(p, symbol))}</text>`);
+    }
+  }
+  body.push(`<g class="grid">${grid.join("")}</g>`);
+
+  // Time axis: label every Nth bar (>= 76 px apart), a faint separator and the date where the CT day changes.
+  const every = Math.max(1, Math.ceil(76 / step));
+  const axis: string[] = [];
+  let prevDay = "";
+  let lastLabelRight = -1e9; // right edge of the previous label, so wide date labels never overlap the next time
+  bars.forEach((b, i) => {
+    const p = ctParts(b.time);
+    const newDay = p.day !== prevDay;
+    if (newDay && prevDay) axis.push(`<line x1="${fx(xs[i] - step / 2)}" y1="${fx(top)}" x2="${fx(xs[i] - step / 2)}" y2="${fx(top + plotH)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.6}" stroke-dasharray="2 4"/>`);
+    const text = newDay ? `${p.md} ${p.hm}` : p.hm;
+    const width = text.length * 6.2; // 10px monospace
+    const anchorStart = xs[i] - width / 2 < left;
+    const x0 = anchorStart ? left : xs[i] - width / 2;
+    if ((i % every === 0 || newDay) && x0 >= lastLabelRight + 10 && x0 + width < right) {
+      axis.push(`<text x="${fx(anchorStart ? left : xs[i])}" y="${fx(top + plotH + 15)}" text-anchor="${anchorStart ? "start" : "middle"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(text)}</text>`);
+      lastLabelRight = x0 + width;
+    }
+    prevDay = p.day;
+  });
+  body.push(`<g class="time-axis">${axis.join("")}</g>`);
+
+  if (volumeMode) {
+    const maxV = Math.max(...bars.map((b) => b.volume));
+    const baseY = priceBottom;
+    const hMax = volumeMode === "pane" ? paneH : overlayH;
+    const bw = Math.max(1, step * 0.72);
+    const rects = bars.map((b, i) => {
+      const h = Math.max(1, (b.volume / maxV) * hMax);
+      return `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
+    });
+    if (volumeMode === "pane") {
+      body.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
+      // Scale: the tallest bar's volume, top right of the pane.
+      body.push(`<text x="${fx(right + 8)}" y="${fx(priceBottom + 16)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}</text>`);
+    }
+    body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
+  }
+  const clipped: string[] = [];
+  if (layers.shelves?.length) clipped.push(shelvesLayer(ctx, layers.shelves));
+  if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
+  const legend: Array<[string, string, string]> = [];
+  if (layers.vwap && hasRealVolume(bars)) {
+    clipped.push(`<path class="vwap" d="${linePath(xs, sessionVwap(bars), y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
+    legend.push(["VWAP", t.vwap, ""]);
+  }
+  (layers.ema ?? []).forEach((period, k) => {
+    const color = t.ema[k % t.ema.length];
+    const dash = ["", "5 3", "2 2", "8 3 2 3", "1 3", "10 4"][k % 6];
+    clipped.push(`<path class="ema" d="${linePath(xs, emaSeries(bars, period), y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
+    legend.push([`EMA ${period}`, color, dash]);
+  });
+  body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
+  body.push(levels.svg);
+  if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
+  if (layers.annotations?.length) body.push(annotationsLayer(ctx, layers.annotations));
+
+  // Header: title, then symbol/timeframe/window in CT, then the legend.
+  const first = bars[0];
+  const last = bars[n - 1];
+  const sub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars` : `${symbol} · ${doc.timeframe} · no bars`;
+  const head = [
+    doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
+    `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,
+  ];
+  let lx = right;
+  for (const [name, color, dash] of [...legend].reverse()) {
+    const wText = name.length * 6.4;
+    lx -= wText + 30;
+    head.push(`<line x1="${fx(lx)}" y1="${doc.title ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
+      + `<text x="${fx(lx + 23)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
+  }
+  const label = `${doc.title ? `${doc.title}. ` : ""}${symbol} ${doc.timeframe} chart, ${n} bars`;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" font-family="${t.font.replace(/"/g, "'")}" style="font-variant-numeric:tabular-nums">`,
+    `<title>${esc(label)}</title>`,
+    `<desc>${esc(`Rendered by MogMine from archived ${symbol} ${doc.timeframe} candles, ${doc.from} to ${doc.to}. Geometry is computed from the candles only.`)}</desc>`,
+    `<defs><clipPath id="mm-plot"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(priceBottom - top)}"/></clipPath>`
+      + `<clipPath id="mm-all"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(plotH)}"/></clipPath>`
+      + `<pattern id="mm-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="${t.risk}" stroke-width="1.4" stroke-opacity="0.55"/></pattern></defs>`,
+    `<rect width="${W}" height="${H}" fill="${t.bg}" rx="8"/>`,
+    ...head,
+    ...body,
+    `</svg>`,
+  ].join("\n");
+}
+
+/** Compact volume for the pane scale: 950, 12.4K, 1.2M. */
+function formatVolume(v: number): string {
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e4) return `${Math.round(v / 1e3)}K`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(Math.round(v));
+}

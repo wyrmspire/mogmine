@@ -14,6 +14,9 @@ import { AccountViewPicker } from "./AccountViewPicker";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { WORKSPACE_HOME } from "@/lib/workspace-state";
 import { hydratePracticeSessions } from "@/lib/practice-sessions-store";
+import { hydrateJournalEntries } from "@/lib/journal-entries-store";
+import { hydrateGoals } from "@/lib/goals-store";
+import { hydrateMemories } from "@/lib/memories-store";
 import { hydrateJournal, useJournal } from "@/lib/store";
 import { useHeaderSaveLabel } from "./useSaveLabel";
 import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
@@ -60,7 +63,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const save = useHeaderSaveLabel(journal.saveState);
   useBarStoreAutoTopUp(journal.trades, journal.hydrated, online);
 
-  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); void hydrateStoragePersist(); }, []);
+  useLayoutEffect(() => { hydratePrefs(); hydrateJournal(); hydrateMood(); hydrateAccounts(); hydrateChallenges(); hydratePlaybooks(); hydrateTagRegistry(); hydratePlans(); hydrateDrills(); hydrateCalls(); hydrateDailyReviews(); hydratePracticeSessions(); hydrateJournalEntries(); hydrateGoals(); hydrateMemories(); void hydrateStoragePersist(); }, []);
 
   const isActive = (href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
   // The first tab is the active workspace's home: Today (Trading), Session (Practice) or Lab.
