@@ -165,7 +165,13 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
     async create(key, raw) {
       const derived = derivedFieldIn(key, raw);
       if (derived) return fail("forbidden", `${derived} is derived and cannot be stored.`, key, idOf(raw));
-      const parsed = parseAt(key, raw);
+      // Owned types are stamped with the caller's owner at write (ownedBy), but a sanitizer may
+      // require user_id up front (practice_sessions does), so an absent one is stamped before
+      // parsing. A present foreign user_id still parses and is refused by ownedBy below.
+      const toParse = isObject(raw) && contractFor(key).ownership === "user_id" && raw.user_id === undefined
+        ? { ...raw, user_id: owner }
+        : raw;
+      const parsed = parseAt(key, toParse);
       if (!parsed.ok) return fail("invalid", parsed.message, key, idOf(raw));
       const existing = await repoFor(key).get(owner, idOf(parsed.value));
       if (existing.ok) return fail("conflict", `A ${key} record with this id already exists.`, key, idOf(parsed.value));
