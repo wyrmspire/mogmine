@@ -56,12 +56,17 @@ export interface MemoryEntry {
 }
 
 /**
- * Authority tiers (docs/34 §3). The basis an agent confirmation would carry, or null when only the trader may confirm:
- * a `procedure` (verified_procedure) and an `observation` with at least one evidence ref (deterministic).
+ * Authority tiers (docs/34 §3): which kinds an agent confirmation may cover at all, and the basis it would carry.
+ * Null when only the trader may confirm (strategy, preference, lesson, hypothesis, decision). Both agent tiers need
+ * at least one evidence ref: a confirmation with nothing behind it can never be verified. Eligibility is only the
+ * structural floor — the agent write path additionally verifies the evidence before stamping a confirmation
+ * (lib/agent/memory-verification.ts: refs must resolve, and a procedure needs a recorded successful operation).
+ * Read paths cannot re-run that check, so an agent confirmation outside eligibility reads as a candidate.
  */
 export function agentConfirmationBasis(kind: MemoryKind, evidenceCount: number): MemoryConfirmationBasis | null {
+  if (evidenceCount < 1) return null;
   if (kind === "procedure") return "verified_procedure";
-  if (kind === "observation" && evidenceCount > 0) return "deterministic";
+  if (kind === "observation") return "deterministic";
   return null;
 }
 

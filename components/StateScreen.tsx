@@ -25,6 +25,9 @@ function Visibility({ section }: { section: StateSection<unknown> }) {
   return <small className="muted">Visible from {section.visibility === "server+device" ? "server and this device" : section.visibility}</small>;
 }
 
+/** The two State clocks (docs/35 §3), as the panel labels name them. */
+const clockLabel = (clock: "session" | "activity"): string => (clock === "session" ? "session" : "activity day");
+
 export function StateScreen() {
   const auth = useAuth();
   const ownerId = auth.userId ?? DEFAULT_OWNER_USER_ID;
@@ -54,16 +57,16 @@ export function StateScreen() {
     <section className="page" aria-labelledby="state-title" style={{ display: "grid", gap: 18, maxWidth: 960 }}>
       <header>
         <h1 id="state-title" style={{ marginBottom: 4 }}>State</h1>
-        <p className="muted" style={{ margin: 0 }}>{today.ct_session_date} CT session · rolls at {today.rollover}</p>
+        <p className="muted" style={{ margin: 0 }}>{today.ct_session_date} CT session · rolls at {today.rollover} · Activity day {today.activity_date} (Chicago calendar)</p>
         <small className="muted">{snapshot.identity.email ?? "This device journal"} · {snapshot.identity.fingerprint}</small>
       </header>
 
       <section aria-labelledby="state-today"><h2 id="state-today">Today</h2><div style={grid}>
-        <article style={panel}><h3>Trading</h3><Unavailable section={today.trading} />{today.trading.value && <><b>{number(today.trading.value.trades)} trades · {number(today.trading.value.open_trades)} open</b><span>{money(today.trading.value.pnl_cents)} closed P&amp;L</span></>}<Visibility section={today.trading} /></article>
-        <article style={panel}><h3>Plans</h3><Unavailable section={today.plans} />{today.plans.value && <span>{number(today.plans.value.trading)} Trading · {number(today.plans.value.practice)} Practice</span>}<Visibility section={today.plans} /></article>
-        <article style={panel}><h3>Practice</h3><Unavailable section={today.practice} />{today.practice.value && <span>{number(today.practice.value.passes_touched)} passes touched · {number(today.practice.value.linked_trades)} linked trades</span>}<Visibility section={today.practice} /></article>
-        <article style={panel}><h3>Strategy Lab</h3><Unavailable section={today.lab} />{today.lab.value && <><span>{number(today.lab.value.projects_touched)} projects touched</span><span className="muted">Runs unavailable — {today.lab.unavailable_fields?.runs}</span></>}<Visibility section={today.lab} /></article>
-        <article style={panel}><h3>Reviews</h3><Unavailable section={today.reviews} />{today.reviews.value && <span>{number(today.reviews.value.trading)} Trading · {number(today.reviews.value.practice)} Practice · {number(today.reviews.value.completed)} done</span>}<Visibility section={today.reviews} /></article>
+        <article style={panel}><h3>Trading <small className="muted">{clockLabel(today.clocks.trading)}</small></h3><Unavailable section={today.trading} />{today.trading.value && <><b>{number(today.trading.value.trades)} trades · {number(today.trading.value.open_trades)} open</b><span>{money(today.trading.value.pnl_cents)} closed P&amp;L</span></>}<Visibility section={today.trading} /></article>
+        <article style={panel}><h3>Plans <small className="muted">{clockLabel(today.clocks.plans)}</small></h3><Unavailable section={today.plans} />{today.plans.value && <span>{number(today.plans.value.trading)} Trading · {number(today.plans.value.practice)} Practice</span>}<Visibility section={today.plans} /></article>
+        <article style={panel}><h3>Practice <small className="muted">{clockLabel(today.clocks.practice)}</small></h3><Unavailable section={today.practice} />{today.practice.value && <span>{number(today.practice.value.passes_touched)} passes touched · {number(today.practice.value.linked_trades)} linked trades</span>}<Visibility section={today.practice} /></article>
+        <article style={panel}><h3>Strategy Lab <small className="muted">{clockLabel(today.clocks.lab)}</small></h3><Unavailable section={today.lab} />{today.lab.value && <><span>{number(today.lab.value.projects_touched)} projects touched</span><span className="muted">Runs unavailable — {today.lab.unavailable_fields?.runs}</span></>}<Visibility section={today.lab} /></article>
+        <article style={panel}><h3>Reviews <small className="muted">{clockLabel(today.clocks.reviews)}</small></h3><Unavailable section={today.reviews} />{today.reviews.value && <span>{number(today.reviews.value.trading)} Trading · {number(today.reviews.value.practice)} Practice · {number(today.reviews.value.completed)} done</span>}<Visibility section={today.reviews} /></article>
       </div></section>
 
       <section aria-labelledby="state-settings"><h2 id="state-settings">Settings</h2><div style={grid}>
