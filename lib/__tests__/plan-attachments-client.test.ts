@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  attachmentDisplayUrl, buildAttachmentPath, practiceCutoffError, uploadPlanAttachment, validateAttachmentFile,
+  attachmentDisplayUrl, attachmentsForDisplay, buildAttachmentPath, planAttachmentsToPersist, practiceCutoffError,
+  uploadPlanAttachment, validateAttachmentFile,
   type AttachmentBackend,
 } from "../plan-attachments-client.ts";
 import { sanitizePlanAttachment } from "../plan-attachments.ts";
@@ -68,6 +69,35 @@ test("practice cutoff refuses a capture after the cursor", async () => {
   const r = await uploadPlanAttachment(backend, { planId: "p", file: file(), capturedAt: "2026-12-01T16:00:00.000Z", cutoffIso: cursor });
   assert.equal(!r.ok && r.reason, "cutoff");
   assert.equal(calls.length, 0);
+});
+
+test("a failed metadata row removes the just-uploaded object (no orphan left behind)", async () => {
+  const calls: string[] = [];
+  const backend: AttachmentBackend = {
+    userId: "user-1",
+    upload: async (path) => { calls.push(`upload:${path}`); return { error: null }; },
+    insertRow: async () => { calls.push("row"); return { error: { message: "denied" } }; },
+    signedUrl: async () => ({ url: null, error: null }),
+    removeObject: async (path) => { calls.push(`remove:${path}`); return { error: null }; },
+  };
+  const r = await uploadPlanAttachment(backend, { planId: "p", file: file(), capturedAt: "2026-12-01T10:00:00.000Z", newId: () => ID });
+  assert.equal(r.ok, false);
+  assert.deepEqual(calls, [`upload:user-1/${ID}.png`, "row", `remove:user-1/${ID}.png`]);
+});
+
+test("canonical read: stored rows win; the legacy list is only the no-rows fallback", () => {
+  const rows = [{ id: "row-1" }];
+  const legacy = [{ id: "legacy-1" }];
+  assert.deepEqual(attachmentsForDisplay(rows, legacy), rows);
+  assert.deepEqual(attachmentsForDisplay([], legacy), legacy);
+  assert.deepEqual(attachmentsForDisplay([], []), []);
+});
+
+test("only device-only attachments are still written to a plan record; row-backed ones are not", () => {
+  const stored = { id: ID, kind: "chart_screenshot", label: "Cloud", mime_type: "image/png", byte_size: 3, storage_path: `u/${ID}.png`, captured_at: "2026-12-01T10:00:00.000Z" } as const;
+  const deviceOnly = { id: "att-1", kind: "chart_screenshot", label: "Device", mime_type: "image/png", byte_size: 3, local_data_url: "data:image/png;base64,AAA", captured_at: "2026-12-01T10:00:00.000Z" } as const;
+  assert.deepEqual(planAttachmentsToPersist([stored, deviceOnly]), [deviceOnly]);
+  assert.deepEqual(planAttachmentsToPersist([stored]), []);
 });
 
 test("display: legacy base64 reads as is, stored files use signed URLs", async () => {

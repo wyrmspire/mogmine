@@ -1,6 +1,7 @@
 // Browser-side plan screenshot storage (RM-P7). The signed-in browser uploads straight to the private
-// `mogmine-plan-attachments` bucket with its own session, then inserts the metadata row. The plan record only ever
-// holds metadata, and only after BOTH steps succeeded, so a plan can never reference a missing object.
+// `mogmine-plan-attachments` bucket with its own session, then inserts the metadata row — object first, row
+// last, so a stored row always means the object is there (`ready`, docs/35 §4). Rows are the canonical
+// attachment relationship (D-017); a record's own legacy attachment list only ever holds device-only items.
 // Pure and injectable: the Supabase client is passed in, so the flow is testable with a fake.
 import {
   ALLOWED_ATTACHMENT_MIME_TYPES,
@@ -29,23 +30,45 @@ export interface AttachmentBackend {
   signedUrl(path: string, expiresIn: number): Promise<{ url: string | null; error: { message: string } | null }>;
   /** Owner-typed extras (journal, goals, ...). Optional so older fakes keep working. */
   listRows?(ownerType: string, ownerId: string): Promise<{ rows: StoredAttachmentRow[]; error: { message: string } | null }>;
+  /** Legacy fallback read: rows by attachment id, for records whose `attachment_ids` predate owner rows. */
+  listRowsByIds?(ids: readonly string[]): Promise<{ rows: StoredAttachmentRow[]; error: { message: string } | null }>;
+  /** Every row this user owns (RLS-scoped). Used by backup export, which covers attachment metadata. */
+  listAllRows?(): Promise<{ rows: StoredAttachmentRow[]; error: { message: string } | null }>;
   removeObject?(path: string): Promise<{ error: { message: string } | null }>;
   deleteRow?(id: string): Promise<{ error: { message: string } | null }>;
 }
 
 export interface StoredAttachmentRow {
   id: string; kind: string; label: string; mime_type: string; byte_size: number; storage_path: string; captured_at: string;
+  owner_type?: string; plan_id?: string; timeframe?: string | null; manifest?: unknown;
 }
 
-/** Deletes the stored object first, then its row, so a failure never leaves a row pointing at nothing. */
+/**
+ * Deletes a stored attachment. The ROW deletion is authoritative (docs/35 §4, D-017): once the row is gone
+ * the attachment no longer exists for any reader. The object is removed afterwards and its outcome is
+ * reported (`object_removed`), never allowed to block or silently fail the delete.
+ */
 export async function deleteStoredAttachment(
   backend: AttachmentBackend, row: { id: string; storage_path: string },
-): Promise<{ ok: true } | { ok: false; message: string }> {
+): Promise<{ ok: true; object_removed: boolean } | { ok: false; message: string }> {
   if (!backend.removeObject || !backend.deleteRow) return { ok: false, message: "Removing stored attachments is not available." };
-  const removed = await backend.removeObject(row.storage_path);
-  if (removed.error) return { ok: false, message: `Could not remove the file: ${removed.error.message}` };
   const gone = await backend.deleteRow(row.id);
-  return gone.error ? { ok: false, message: `Could not remove the record: ${gone.error.message}` } : { ok: true };
+  if (gone.error) return { ok: false, message: `Could not remove the record: ${gone.error.message}` };
+  const removed = await backend.removeObject(row.storage_path);
+  return { ok: true, object_removed: !removed.error };
+}
+
+/** Canonical read (D-017): a record's stored rows win; its legacy list is used only when it has no rows. */
+export function attachmentsForDisplay<T>(rows: readonly T[], legacy: readonly T[]): readonly T[] {
+  return rows.length ? rows : legacy;
+}
+
+/**
+ * What new code may still write into a plan record's legacy `attachments` list: only device-only items
+ * (no stored row — they exist nowhere else). Row-backed items live in their row alone (D-017).
+ */
+export function planAttachmentsToPersist(items: readonly PlanAttachment[]): PlanAttachment[] {
+  return items.filter((item) => !item.storage_path);
 }
 
 export function validateAttachmentFile(file: Pick<AttachmentFileLike, "type" | "size">): string | null {
@@ -103,7 +126,12 @@ export async function uploadPlanAttachment(backend: AttachmentBackend, input: Up
     id, user_id: backend.userId, plan_id: planId, ...(input.ownerType && input.ownerType !== "plans" ? { owner_type: input.ownerType } : {}), kind: "chart_screenshot",
     storage_path: path, mime_type: mime, byte_size: file.size, label, captured_at: capturedAt,
   });
-  if (row.error) return { ok: false, reason: "metadata", message: `Saving screenshot details failed: ${row.error.message}` };
+  if (row.error) {
+    // The row is what makes an attachment visible; without it the uploaded object would be an orphan.
+    // Remove it (best effort) so a failed save leaves nothing behind.
+    await backend.removeObject?.(path).catch(() => null);
+    return { ok: false, reason: "metadata", message: `Saving screenshot details failed: ${row.error.message}` };
+  }
   return {
     ok: true,
     attachment: { id, kind: "chart_screenshot", label, mime_type: mime, byte_size: file.size, storage_path: path, captured_at: capturedAt },
@@ -143,8 +171,19 @@ export async function getBrowserAttachmentBackend(): Promise<AttachmentBackend |
         return { error: res.error ? { message: res.error.message } : null };
       },
       listRows: async (ownerType, ownerId) => {
-        const res = await client.from(PLAN_ATTACHMENT_TABLE).select("id,kind,label,mime_type,byte_size,storage_path,captured_at")
+        const res = await client.from(PLAN_ATTACHMENT_TABLE).select("id,kind,label,mime_type,byte_size,storage_path,captured_at,owner_type,plan_id,timeframe,manifest")
           .eq("plan_id", ownerId).eq("owner_type", ownerType).order("created_at", { ascending: true });
+        return { rows: (res.data ?? []) as StoredAttachmentRow[], error: res.error ? { message: res.error.message } : null };
+      },
+      listRowsByIds: async (ids) => {
+        if (!ids.length) return { rows: [], error: null };
+        const res = await client.from(PLAN_ATTACHMENT_TABLE).select("id,kind,label,mime_type,byte_size,storage_path,captured_at,owner_type,plan_id,timeframe,manifest")
+          .in("id", [...ids]);
+        return { rows: (res.data ?? []) as StoredAttachmentRow[], error: res.error ? { message: res.error.message } : null };
+      },
+      listAllRows: async () => {
+        const res = await client.from(PLAN_ATTACHMENT_TABLE).select("id,kind,label,mime_type,byte_size,storage_path,captured_at,owner_type,plan_id,timeframe,manifest")
+          .order("created_at", { ascending: true });
         return { rows: (res.data ?? []) as StoredAttachmentRow[], error: res.error ? { message: res.error.message } : null };
       },
       removeObject: async (path) => {

@@ -1,5 +1,13 @@
-// Owner-typed attachment storage (MM-W13 a-attach). Builds on the plan attachment bucket/table: `plan_id` is the
-// owner id column for every owner type. Pure and injectable so the order of operations is testable.
+// Owner-typed attachment storage (MM-W13 a-attach; lifecycle MM-W14 lane A). Builds on the plan attachment
+// bucket/table: `plan_id` is the owner id column for every owner type. Pure and injectable so the order of
+// operations is testable.
+//
+// Canonical rule (docs/35 §4, D-017): rows in this table are the ONLY authoritative attachment relationship.
+// A screenshot upload is two-phase: `beginAttachmentUpload` validates and names the object (the attachment is
+// `pending` — no row exists, so no reader can see it), and `confirmAttachmentUpload` inserts the row only after
+// the object is confirmed in storage. A row therefore always means `ready`. Chart renders are uploaded by the
+// server before their row is inserted, so they are born ready too. (A literal `status` column would need a
+// migration; the pending state lives in this handshake instead — see the W14 handoff.)
 import { isSafeAttachmentId, PLAN_ATTACHMENT_TABLE } from "./plan-attachment-storage.ts";
 
 export const ATTACHMENT_OWNER_TYPES = ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks"] as const;
@@ -39,10 +47,14 @@ export function sanitizeSvg(svg: string): { ok: true; svg: string } | { ok: fals
   return { ok: true, svg };
 }
 
+export type AttachmentStatus = "pending" | "ready";
+
 export interface AttachmentRow {
   id: string; user_id: string; plan_id: string; owner_type: AttachmentOwnerType;
   kind: "chart_screenshot" | "chart_render"; storage_path: string; mime_type: string; byte_size: number;
   label: string; timeframe: string | null; captured_at: string; created_at?: string; manifest?: unknown;
+  /** Rows exist only once their object is confirmed, so a stored row is always `ready` (stamped on read). */
+  status?: "ready";
 }
 
 export interface AttachmentDb {
@@ -55,9 +67,10 @@ export interface AttachmentDb {
 export interface AttachmentObjects {
   upload(path: string, body: Uint8Array | Blob, contentType: string): PromiseLike<{ error: { message: string } | null }>;
   remove(path: string): PromiseLike<{ error: { message: string } | null }>;
+  exists(path: string): PromiseLike<{ exists: boolean; error: { message: string } | null }>;
 }
 
-type Failure = { ok: false; code: "invalid" | "not_found" | "storage" | "database"; message: string };
+type Failure = { ok: false; code: "invalid" | "not_found" | "pending" | "storage" | "database"; message: string };
 
 /** Wraps a Supabase-style client (user session or service) as the small table interface above. */
 export function attachmentDbFrom(client: { from(table: string): unknown }): AttachmentDb {
@@ -111,39 +124,92 @@ export async function saveChartAttachment(input: SaveChartAttachmentInput): Prom
   return { ok: true, attachment_id: id };
 }
 
+/** Readers only ever see rows, and rows are only written once their object is confirmed: every row is `ready`. */
 export async function listAttachments(db: AttachmentDb, owner: { owner_type: AttachmentOwnerType; owner_id: string }): Promise<{ ok: true; attachments: AttachmentRow[] } | Failure> {
   const res = await db.listByOwner(owner.owner_type, owner.owner_id);
-  return res.error ? { ok: false, code: "database", message: res.error.message } : { ok: true, attachments: res.data ?? [] };
+  return res.error
+    ? { ok: false, code: "database", message: res.error.message }
+    : { ok: true, attachments: (res.data ?? []).map((row) => ({ ...row, status: "ready" as const })) };
 }
 
-/** Deletes the object first, then the row, so a failed object removal never leaves an orphaned blob without its row. */
-export async function deleteAttachment(db: AttachmentDb, objects: AttachmentObjects, id: string): Promise<{ ok: true } | Failure> {
+/**
+ * Deletes an attachment. The ROW deletion is authoritative (docs/35 §4): once the row is gone the attachment
+ * no longer exists for any reader. The stored object is removed afterwards and its outcome is reported
+ * honestly (`object_removed: false` plus the error) instead of blocking or hiding the delete.
+ */
+export async function deleteAttachment(db: AttachmentDb, objects: AttachmentObjects, id: string): Promise<{ ok: true; object_removed: boolean; object_error?: string } | Failure> {
   if (!isSafeAttachmentId(id)) return { ok: false, code: "invalid", message: "id must be a UUID." };
   const found = await db.getById(id);
   if (found.error) return { ok: false, code: "database", message: found.error.message };
   if (!found.data) return { ok: false, code: "not_found", message: "Attachment not found." };
-  const removed = await objects.remove(found.data.storage_path);
-  if (removed.error) return { ok: false, code: "storage", message: removed.error.message };
   const gone = await db.deleteById(id);
-  return gone.error ? { ok: false, code: "database", message: gone.error.message } : { ok: true };
+  if (gone.error) return { ok: false, code: "database", message: gone.error.message };
+  const removed = await objects.remove(found.data.storage_path);
+  return removed.error
+    ? { ok: true, object_removed: false, object_error: removed.error.message }
+    : { ok: true, object_removed: true };
 }
 
-export interface SaveAttachmentInput {
-  db: AttachmentDb; ownerExists: OwnerExists; userId: string; owner_type: AttachmentOwnerType; owner_id: string;
-  id: string; mime_type: string; byte_size: number; captured_at: string; label?: string; timeframe?: string | null;
+export interface BeginAttachmentInput {
+  ownerExists: OwnerExists; userId: string; owner_type: AttachmentOwnerType; owner_id: string;
+  id: string; mime_type: string; byte_size: number;
 }
 
-/** Registers the metadata row for a screenshot whose object the caller uploads through a signed URL (owner verified first). */
-export async function saveAttachment(input: SaveAttachmentInput): Promise<{ ok: true; storage_path: string } | Failure> {
-  const ext = input.mime_type === "image/png" ? "png" : input.mime_type === "image/webp" ? "webp" : input.mime_type === "image/jpeg" ? "jpg" : null;
+type ScreenshotExt = "png" | "jpg" | "webp";
+
+function screenshotExt(mimeType: string): ScreenshotExt | null {
+  return mimeType === "image/png" ? "png" : mimeType === "image/webp" ? "webp" : mimeType === "image/jpeg" ? "jpg" : null;
+}
+
+/** Shared validation for both upload phases: shape, size, and that the owner record exists for this user. */
+async function checkScreenshot(input: BeginAttachmentInput): Promise<{ ok: true; ext: ScreenshotExt } | Failure> {
+  const ext = screenshotExt(input.mime_type);
   if (!ext || !isOwnerType(input.owner_type) || !input.owner_id.trim() || !isSafeAttachmentId(input.id)) return { ok: false, code: "invalid", message: "Invalid attachment." };
   if (!Number.isSafeInteger(input.byte_size) || input.byte_size <= 0 || input.byte_size > 5 * 1024 * 1024) return { ok: false, code: "invalid", message: "byte_size must be 1 byte to 5 MB." };
   if (!(await input.ownerExists(input.owner_type, input.owner_id))) return { ok: false, code: "not_found", message: `No ${input.owner_type} record with that owner_id.` };
-  const path = ownerAttachmentPath(input.userId, input.id, ext);
+  return { ok: true, ext };
+}
+
+/**
+ * Phase 1 — `pending`. Validates the screenshot and names its storage path. Writes NO row: until the caller
+ * uploads the object and confirms, the attachment is invisible to every reader.
+ */
+export async function beginAttachmentUpload(input: BeginAttachmentInput): Promise<{ ok: true; storage_path: string; status: "pending" } | Failure> {
+  const check = await checkScreenshot(input);
+  if (!check.ok) return check;
+  return { ok: true, storage_path: ownerAttachmentPath(input.userId, input.id, check.ext), status: "pending" };
+}
+
+export interface ConfirmAttachmentInput extends BeginAttachmentInput {
+  db: AttachmentDb; objects: AttachmentObjects; captured_at: string; label?: string; timeframe?: string | null;
+}
+
+/**
+ * Phase 2 — `ready`. Inserts the metadata row, but only once the object is confirmed present in storage.
+ * If the object is not there yet the attachment stays `pending` (code "pending") and no row is written.
+ */
+export async function confirmAttachmentUpload(input: ConfirmAttachmentInput): Promise<{ ok: true; attachment_id: string; status: "ready" } | Failure> {
+  const check = await checkScreenshot(input);
+  if (!check.ok) return check;
+  const path = ownerAttachmentPath(input.userId, input.id, check.ext);
+  const found = await input.objects.exists(path);
+  if (found.error) return { ok: false, code: "storage", message: found.error.message };
+  if (!found.exists) return { ok: false, code: "pending", message: "The uploaded file is not in storage yet; the attachment stays pending." };
   const inserted = await input.db.insert({
     id: input.id, user_id: input.userId, plan_id: input.owner_id, owner_type: input.owner_type, kind: "chart_screenshot",
     storage_path: path, mime_type: input.mime_type, byte_size: input.byte_size, label: (input.label ?? "Chart Screenshot").slice(0, 80),
     timeframe: input.timeframe?.slice(0, 20) ?? null, captured_at: input.captured_at,
   });
-  return inserted.error ? { ok: false, code: "database", message: inserted.error.message } : { ok: true, storage_path: path };
+  return inserted.error ? { ok: false, code: "database", message: inserted.error.message } : { ok: true, attachment_id: input.id, status: "ready" };
+}
+
+/**
+ * Cleans up a `pending` upload that failed or was abandoned: removes the object at its path if one was
+ * uploaded. No row exists yet, so ready attachments are never touched.
+ */
+export async function discardPendingUpload(objects: AttachmentObjects, input: { userId: string; id: string; mime_type: string }): Promise<{ ok: true } | Failure> {
+  const ext = screenshotExt(input.mime_type);
+  if (!ext || !isSafeAttachmentId(input.id)) return { ok: false, code: "invalid", message: "Invalid attachment." };
+  const removed = await objects.remove(ownerAttachmentPath(input.userId, input.id, ext));
+  return removed.error ? { ok: false, code: "storage", message: removed.error.message } : { ok: true };
 }
