@@ -9,8 +9,9 @@ import { dispatchAgentRoute } from "../agent/dispatch.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
-import { computePassSummary, unlinkedPracticeTrades, type PracticeSession } from "../practice-sessions.ts";
+import { computePassSummary, unlinkedPracticeTrades, recoverPracticeSessionBacklinks, type PracticeSession } from "../practice-sessions.ts";
 import { DEFAULT_OWNER_USER_ID, normalizeTrade } from "../trades.ts";
+import { DailyReviewInputSchema } from "../agent/openapi-schemas.ts";
 import { createFakeSupabase } from "./fake-supabase.ts";
 
 const owner = DEFAULT_OWNER_USER_ID;
@@ -180,5 +181,42 @@ describe("pass summaries for the Practice page", () => {
 
   it("lists only the account's unclaimed, non-sample practice trades as unlinked", () => {
     assert.deepEqual(unlinkedPracticeTrades(account, [first, second], trades).map((item) => item.id), ["t4"]);
+  });
+});
+
+describe("authoritative backlinks, archived passes, trade edits, and OpenAPI schema", () => {
+  it("recovers session backlinks cleanly via recoverPracticeSessionBacklinks", () => {
+    const s = pass("pass-1");
+    const trs = [normalizeTrade({ id: "t1", symbol: "MES", direction: "LONG", quantity: 1, entry_time: `${day}T15:00:00Z`, exit_time: `${day}T15:05:00Z`, entry_price: 6000, exit_price: 6004, account_id: "campaign", practice_session_id: "pass-1" })];
+    const revs = [{ id: "r1", practice_session_id: "pass-1" }];
+    const recovered = recoverPracticeSessionBacklinks(s, trs, revs);
+    assert.deepEqual(recovered, { trade_ids: ["t1"], review_id: "r1" });
+  });
+
+  it("blocks new trade execution on an archived pass", async () => {
+    const archivedPass = pass("pass-archived", { status: "archived" });
+    const commands = await setup([archivedPass]);
+    const res = await dispatchAgentRoute({ kind: "create", type: "trades", body: tradeBody("a", { practice_session_id: "pass-archived" }) }, commands, who, { nowMs: Date.parse(now) });
+    assert.equal(res.status, 422);
+  });
+
+  it("allows annotation or note update on an existing trade already linked to a completed pass", async () => {
+    const commands = await setup([donePass]);
+    // Create trade first while pass was active or by bypassing check if needed, or create trade then complete pass
+    const created = await dispatchAgentRoute({ kind: "create", type: "trades", body: tradeBody("t-existing", { practice_session_id: "pass-done" }) }, commands, who, { nowMs: Date.parse(now) });
+    // Wait, create trade on completed pass should be blocked. Let's create on pass-1 then complete pass-1.
+    const commands2 = await setup([pass("pass-1")]);
+    const ok = await dispatchAgentRoute({ kind: "create", type: "trades", body: tradeBody("t-existing", { practice_session_id: "pass-1" }) }, commands2, who, { nowMs: Date.parse(now) });
+    assert.equal(ok.status, 201);
+    // Now complete pass-1
+    await commands2.update("practice_sessions", "pass-1", { status: "completed", completed_at: now });
+    // Now update existing trade annotation (e.g. note or post_exit_notes)
+    const updated = await dispatchAgentRoute({ kind: "update", type: "trades", id: "t-existing", body: { note: "Good management review" } }, commands2, who, { nowMs: Date.parse(now) });
+    assert.equal(updated.status, 200, message(updated));
+  });
+
+  it("documents uniqueness and review guidance in DailyReviewInputSchema description", () => {
+    assert.ok(DailyReviewInputSchema.description);
+    assert.match(DailyReviewInputSchema.description as string, /session_date/);
   });
 });

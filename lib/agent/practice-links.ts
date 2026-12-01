@@ -56,8 +56,8 @@ export async function practiceLinkProblem(
   if (session.market_date !== link.date) {
     return `Practice session "${session.title}" (${session.id}) is for ${session.market_date}, not ${link.date}.`;
   }
-  if (link.isTrade && session.status === "completed") {
-    return `Practice session "${session.title}" (${session.id}) is completed; trades cannot be added to a completed pass.`;
+  if (link.isTrade && (session.status === "completed" || session.status === "archived")) {
+    return `Practice session "${session.title}" (${session.id}) is ${session.status}; trades cannot be added to a completed or archived pass.`;
   }
   return null;
 }
