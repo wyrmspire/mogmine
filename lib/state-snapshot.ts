@@ -71,8 +71,11 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
   const selectedAccount = input.accounts?.find((account) => account.id === input.prefs?.writeAccountByWorkspace?.trading);
   const fixedR = selectedAccount?.r_size_cents ?? (input.prefs ? Math.round(input.prefs.riskBudgetUsd * 100) : null);
   const linkedPlanIds = new Set(input.practice_sessions?.flatMap((pass) => pass.plan_id ? [pass.plan_id] : []) ?? []);
-  const recordIds = new Set([...(input.plans?.map((plan) => plan.id) ?? []), ...(input.reviews?.map((review) => review.id) ?? [])]);
-  const unresolvedLinks = input.practice_sessions?.reduce((count, pass) => count + [pass.plan_id, pass.review_id].filter((id) => id && !recordIds.has(id)).length, 0) ?? null;
+  const planIds = new Set(input.plans?.map((plan) => plan.id) ?? []);
+  const reviewIds = new Set(input.reviews?.map((review) => review.id) ?? []);
+  const unresolvedLinks = input.practice_sessions?.reduce((count, pass) => count
+    + (pass.plan_id && !planIds.has(pass.plan_id) ? 1 : 0)
+    + (pass.review_id && !reviewIds.has(pass.review_id) ? 1 : 0), 0) ?? null;
 
   return {
     version: "mogmine.state.v1", as_of: new Date(now).toISOString(),

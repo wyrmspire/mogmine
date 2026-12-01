@@ -34,7 +34,8 @@ export function StateScreen() {
   const reviews = useDailyReviewsStore();
   const practice = usePracticeSessionsStore();
   const prefs = usePrefs();
-  const projectsResult = useResearchProjects(ownerId);
+  // Device records keep their portable local owner; sync rewrites that owner at the server boundary.
+  const projectsResult = useResearchProjects(DEFAULT_OWNER_USER_ID);
   const projects = projectsResult?.ok ? projectsResult.value.projects : undefined;
   const snapshot = useMemo(() => buildMogMineStateSnapshot({
     owner_user_id: ownerId,
@@ -50,7 +51,7 @@ export function StateScreen() {
   const { today, settings, data_health: health, loose_ends: loose } = snapshot;
 
   return (
-    <main style={{ display: "grid", gap: 18, maxWidth: 960, margin: "0 auto", padding: "16px 14px 32px" }}>
+    <div className="page" style={{ display: "grid", gap: 18, maxWidth: 960 }}>
       <header>
         <h1 style={{ marginBottom: 4 }}>State</h1>
         <p className="muted" style={{ margin: 0 }}>{today.ct_session_date} CT session · rolls at {today.rollover}</p>
@@ -79,6 +80,6 @@ export function StateScreen() {
         <span>{number(loose.open_practice_passes)} open Practice passes · {number(loose.unfinished_reviews)} unfinished reviews</span>
         <span>{number(loose.plans_without_trades)} plans without trades · {number(loose.unresolved_links)} unresolved links</span>
       </div></section>
-    </main>
+    </div>
   );
 }
