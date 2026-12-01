@@ -79,7 +79,8 @@ export function TuneScreen() {
   const sampleCount = journal.trades.length - realCount;
 
   const downloadBackup = () => {
-    exportDeviceBackup(journal.trades, prefs, journal.quarantined);
+    // Async since W14: the export first fetches attachment metadata from the attachment store.
+    void exportDeviceBackup(journal.trades, prefs, journal.quarantined);
     showToast("Backup downloaded to this device");
   };
 
@@ -387,6 +388,7 @@ export function TuneScreen() {
                   {pending.playbooks ? ` Playbooks will be replaced with the ${pending.playbooks.length} in this file.` : " This file has no playbooks, so the ones on this device stay."} Charts for real trades will re-fetch Yahoo Finance candles when opened (and samples keep their offline fixture bars).
                 </p>}
                 {!!pending.quarantined?.length && <p className="muted">Restore {pending.quarantined.length} raw records into quarantine for recovery.</p>}
+                {!!pending.missing_objects?.length && <p className="muted">This backup carries metadata for {pending.missing_objects.length} attachment {pending.missing_objects.length === 1 ? "image" : "images"} but not the image files themselves — the originals stay in private cloud storage and will not be restored from this file.</p>}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 12 }}>
                   <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} onClick={confirmRestore}>{pending.trades.length ? "Replace journal" : "Restore backup"}</button>
                   <button type="button" className="btn-secondary" style={{ minHeight: 44, minWidth: 44 }} onClick={() => setPending(null)}>Cancel</button>
