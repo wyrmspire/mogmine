@@ -6,22 +6,26 @@
 
 ---
 
-> **ACTIVE WAVE — `MM-W11-PC` Product Convergence.** Lead: Codex. Baseline: `9c2bbc4` from `wrap/mm-w10-wrap-integrated`. Before integration, reconcile the active diagnostics follow-up separately. Read [docs/31-product-convergence.md](docs/31-product-convergence.md).
+> **ACTIVE WAVE — `MM-W14` Pre-trial acceptance.** Lead: Claude (execution model). Baseline: `main` @ `edf6d0c`. Branch `wave/mm-w14-integration`. Read [docs/35](docs/35-w14-pre-trial-acceptance.md). Small wave: chart truth, attachment lifecycle, memory verification, clocks. **Do not merge until the owner applies the W13 migration.** After acceptance the owner starts using the app; further analytical work follows real questions (first study: structural stop placement).
 
-## PC. Five-lane product convergence wave
+## W14. Four-lane acceptance wave
 
-Workers use `gpt-5.6-luna` at low reasoning in isolated worktrees. Each worker owns the listed files, runs one focused test command with `nice -n 15` and `--test-concurrency=1`, runs typecheck only when its shared types require it, commits, and returns a compact handoff. Workers do not run lint, build, the full suite, migrations, deployments, or live-data mutations.
+Workers run in isolated worktrees (`../mogmine-w14-<lane>`, branch `wave14/<lane>`), max 3 at once. Each runs only its focused test (`nice -n 15`, `--test-concurrency=1`) and typecheck, commits, and writes `notes/handoffs/<date>-w14-<lane>.md`. No lint, build, full suite, migrations or live data.
 
 | Lane | Package | Writable files | Acceptance | Status |
 |---|---|---|---|---|
-| `MM-W11-PC-01` | `RM-P1` Playbook evidence completion | `lib/playbook-evidence.ts`, `components/PlaybookEvidenceStrip.tsx`, `components/PlaybookBinder.tsx`, focused Playbook evidence test | Versioned Lab runs are wired; Practice reps require valid passes; account view applies; each average exposes its denominator. | claimed `#318` |
-| `MM-W11-PC-02` | `RM-P2` durable screenshot planning | `lib/plan-attachments.ts`, new attachment API/storage helpers and routes, one generated Storage migration, focused attachment tests | Metadata-only records, private immutable owner paths, authorized upload/read, and fail-closed replay visibility. | claimed `#319` |
-| `MM-W11-PC-03` | `RM-P3` State | New State model, route, page/component and focused tests; `components/useAuth.ts` may add authenticated user ID | Pure shared contract with owner fingerprint, scoped day, settings, health and loose ends. Device-only facts are explicit. | claimed `#320` |
-| `MM-W11-PC-04` | `RM-P4` journal chronology | New journal timeline model, `/journal` page/component, focused tests | Canonical record references sort by actual activity and preserve separate market time and environment. | claimed `#321` |
-| `MM-W11-PC-05` | `RM-P5` visual and interaction convergence | `components/DevGallery.tsx`, `WorkspaceSwitcher.tsx`, `KeyboardHint.tsx`, `FeedScreen.tsx`, `TuneScreen.tsx`, `DayReviewScreen.tsx`, `app/globals.css`, focused usability test | Gallery-backed workspace semantics, mobile hints fixed, duplicate palette control removed, user copy cleaned. | claimed `#322` |
-| `MM-W11-PC-INT` | Integration | `AppShell.tsx`, OpenAPI registration/schema extraction, persistence registry only if required, coordination docs and conflicts | Merge in lane order `01 → 02 → 03 → 04 → 05`, reconcile diagnostics follow-up, run one full gate, record browser acceptance and issue outcomes. | after lanes |
+| `MM-W14-C1` | `RM-X3`/`X4`/`X7` chart truth | `lib/chart-svg/{pipeline,resolve,indicators,manifest,seal,trade,request}.ts`, `lib/agent/openapi-charts.ts`, `lib/__tests__/chart-svg-w14-truth.test.ts` | Practice scope inherited and conflicts rejected; symbol mismatch rejected; levels resolve at entry; EMA seed + warm-up provenance reproducible. | `ready` |
+| `MM-W14-C2` | `RM-X3`/`X4` render + PNG | `lib/chart-svg/{render,layers,theme,telemetry,handler,marks-svg,rasterize}.ts`, `app/api/v1/charts/render/route.ts`, `lib/__tests__/chart-svg-w14-render.test.ts` | Fills, partial exits, stop moves; truth styling; real PNG with text. | `after C1/A/M slot` |
+| `MM-W14-A` | `RM-P7`/`P12` attachments | attachment storage/routes/client/components, journal timeline card, backup, unapplied W13 migration (amend in place) | One relationship; pending/ready upload; delete; timeline thumbnails; backup reports missing objects. | `ready` |
+| `MM-W14-M` | `RM-P8`/`P9`/`P13`/`P14` memory + clocks | `lib/memory.ts`, `lib/agent/{learning-writes,memory-verification,briefing,house-rules}.ts`, `lib/{state-snapshot,activity-time,development-progress}.ts` | Server-verified procedures/observations; two clocks labelled; briefing = Development progress. | `ready` |
+| `MM-W14-INT` | Integration | `lib/agent/openapi.ts`, `components/DevGallery.tsx`, e2e learning-loop test, docs, full gate, PR (no merge) | Gate green; gallery covers new pages and charts; PR open. | after lanes |
 
-**Must avoid across all lanes:** active diagnostics files (`app/api/v1/diagnostics/route.ts`, `lib/diagnostics/**`, `lib/__tests__/diagnostics-route.test.ts`) and `lib/agent/openapi.ts`; owner identities, live Supabase data, Vercel and applying migrations; issue `#271`; legacy candle retirement.
+**Frozen interface (committed in the baseline):** `lib/chart-svg/document.ts` (`levels_at`, `truth`) and `ChartRenderManifest.warmup`/`levels`. Lanes do not edit `document.ts`.
+
+---
+
+> **Archived:** `MM-W11-PC` Product Convergence (lanes `#318`–`#322`) merged in W11; W12 and W13 followed.
+
 
 **Identity lane outside code:** verify the personal journal and agent sandbox read-only. Record exact IDs/emails and deployment/migration truth without merging datasets. Record transfers or key changes only after an owner decision.
 
@@ -219,5 +223,6 @@ Workers use `gpt-5.6-luna` at low reasoning in isolated worktrees. Each worker o
 
 ## 6. Archive (completed milestones & waves through `c2a607b`)
 
+- **Waves `MM-W11`–`MM-W13` (`edf6d0c`, Dec 1):** product convergence, learning-loop collections, journal/Development/Memory pages, SVG chart engine with warm-up, trade references, Practice seal, Shield, telemetry and manifest, owner-typed attachments, authority-tier memory, week reviews. Reported gate 2,280 tests, 0 lint errors. Migration `20261202000000` still unapplied.
 - **Waves `MM-W6`–`MM-W9` & Daily Review Charts (`1cb660d` → `dd2a98f`, Nov 27–29):** Archive status (`RM-A4`), agent top-up & TradingView receiver (`RM-A11`, `3b27d9a`), canonical archive reads & legacy `mogmine_bars_1m` retirement (`RM-A14`), Agent write safety (`RM-A7`), Shield API isolation (`RM-A8`), untrusted prose (`RM-K5`), strict OpenAPI schemas (`RM-A9`), storage persist (`RM-A12`), APCA contrast & canvas primitive gates (`RM-B1`, `B2`, `B6`, `D-013`), continuous ~1px zoom (`RM-E2`, `D-014`), `formatRateWithCount` denominators (`RM-B5`), Today decision cockpit (`RM-C1`–`C5`), `/api/v1/session` & `/review-queue` (`RM-C4`, `D5`, `K2`), `"by agent"` provenance (`RM-K1`), `Account Guardrails` vs `Skill Challenges` + planned no-trade days (`RM-H1`, `H2`), Playbook version history (`RM-I1`), Strategy Lab holdout/provenance/slippage/ambiguity (`RM-B4`, `J2`, `J3`, `J5`–`J7`), mobile Trade Detail disclosure (`RM-E6`), UI/state/responsive/a11y gates + 11-step Blueprint E2E suite (`RM-B7`–`B10`, `M4`, `1c10979`), and full-indicator Daily Review charts (`dd2a98f`).
 - **Earlier Foundations (`#1`–`#185b`, Waves 1–5, PRs `#282`/`#295`/`#296`):** Fixed `$300` 1R + whole-micro ceiling sizing, Databento 90,840-bar `MES=F` archive + daily `23:00 UTC` cron (`D-015`), Trade Document & Canvas marks, Drills, Cards, Supabase sync, magic-link auth, and UX/Architecture Charter.

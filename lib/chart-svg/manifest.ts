@@ -19,7 +19,10 @@ export interface ChartRenderManifest {
   /** The normalized document as rendered (levels resolved to prices, positions from the trade, shield applied). */
   parameters: ChartDocument;
   bars: { count: number; first: string | null; last: string | null; digest: string };
-  warmup: { bars: number; complete: boolean };
+  /** Warm-up provenance (W14): the extra history the indicators were seeded from. Optional fields are filled by the pipeline. */
+  warmup: { bars: number; complete: boolean; from?: string | null; to?: string | null; seed_anchor?: string | null; provider?: string; digest?: string };
+  /** When canonical levels were resolved, and for which mode. */
+  levels?: { mode: "entry" | "chart_end"; as_of: string } | null;
   evidence_refs: RecordRef[];
   sealed: { practice_session_id: string; cursor: string } | null;
   shield: boolean;
@@ -39,7 +42,8 @@ export interface ManifestInput {
   doc: ChartDocument;
   bars: readonly Candle[];
   provider: string;
-  warmup: { bars: number; complete: boolean };
+  warmup: ChartRenderManifest["warmup"];
+  levels?: ChartRenderManifest["levels"];
   evidenceRefs?: RecordRef[];
   sealed?: { practice_session_id: string; cursor: number } | null;
   usedLevels?: boolean;
@@ -62,6 +66,7 @@ export function buildRenderManifest(input: ManifestInput): ChartRenderManifest {
     parameters: doc,
     bars: { count: sorted.length, first: sorted.length ? iso(sorted[0].time) : null, last: sorted.length ? iso(sorted.at(-1)!.time) : null, digest: barsDigest(sorted) },
     warmup: input.warmup,
+    levels: input.levels ?? null,
     evidence_refs: input.evidenceRefs ?? [],
     sealed: input.sealed ? { practice_session_id: input.sealed.practice_session_id, cursor: iso(input.sealed.cursor) } : null,
     shield: doc.shield === true,

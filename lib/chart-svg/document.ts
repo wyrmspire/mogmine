@@ -22,15 +22,21 @@ export const CHART_LIMITS = {
   maxConstituents: 20,
 } as const;
 
-export interface ChartLevelInput { price: number; label: string; role: LevelRole }
+/** How much a drawn item can be trusted (W14, docs/35): recorded fact, a plan, a hypothetical, or an unverified agent note. */
+export const TRUTH_CLASSES = ["verified", "plan", "hypothetical", "annotation"] as const;
+export type TruthClass = (typeof TRUTH_CLASSES)[number];
+/** When canonical levels are resolved: at the trade's entry (what was knowable) or at the end of the chart (hindsight). */
+export const LEVELS_AT = ["entry", "chart_end"] as const;
+export type LevelsAt = (typeof LEVELS_AT)[number];
+export interface ChartLevelInput { price: number; label: string; role: LevelRole; truth?: TruthClass }
 /** A canonical level named by key (pdh, pdl, onh, ...). The server resolves its price at the chart's time. */
 export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 export interface ChartShelfInput { low: number; high: number; label: string; constituents: string[] }
 export interface ChartPositionInput {
   entry: number; stop?: number; target?: number; exit?: number;
-  side: "long" | "short"; entry_at: string; exit_at?: string;
+  side: "long" | "short"; entry_at: string; exit_at?: string; truth?: TruthClass;
 }
-export interface ChartAnnotationInput { at: string; price: number; text: string }
+export interface ChartAnnotationInput { at: string; price: number; text: string; truth?: TruthClass }
 
 export interface ChartDocument {
   symbol: string;
@@ -51,6 +57,8 @@ export interface ChartDocument {
   shield?: boolean;
   /** Canonical level keys to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`). */
   level_keys?: string[];
+  /** Default "entry" with a trade_id, otherwise "chart_end". */
+  levels_at?: LevelsAt;
   layers: {
     candles?: boolean;
     volume?: "overlay" | "pane" | false;
@@ -68,7 +76,12 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield"];
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at"];
+/** Agents may label an item plan, hypothetical or annotation. "verified" is stamped by the server (stored trade, canonical level), never accepted from input. */
+function truthOf(row: Rec, where: string): TruthClass | undefined | { error: string } {
+  if (row.truth === undefined) return undefined;
+  return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
+}
 const LAYER_KEYS = ["candles", "volume", "vwap", "ema", "levels", "shelves", "positions", "annotations"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
@@ -129,6 +142,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   for (const key of ["trade_id", "practice_session_id"] as const) {
     if (raw[key] !== undefined && !isRecordId(raw[key])) return fail(`${key} must be a record id.`);
   }
+  if (raw.levels_at !== undefined && !(LEVELS_AT as readonly unknown[]).includes(raw.levels_at)) return fail('levels_at must be "entry" or "chart_end".');
   if (raw.shield !== undefined && typeof raw.shield !== "boolean") return fail("shield must be true or false.");
   for (const key of ["candles", "vwap"] as const) {
     if (layersIn[key] === undefined) continue;
@@ -162,7 +176,9 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       if (typeof label !== "string") return fail(label.error);
       if (!price(row.price)) return fail("levels[].price must be a positive number.");
       if (!(LEVEL_ROLES as readonly unknown[]).includes(row.role)) return fail(`levels[].role must be one of ${LEVEL_ROLES.join(", ")}.`);
-      layers.levels.push({ price: row.price, label, role: row.role as LevelRole });
+      const truth = truthOf(row, "levels[]");
+      if (truth && typeof truth !== "string") return fail(truth.error);
+      layers.levels.push({ price: row.price, label, role: row.role as LevelRole, ...(truth ? { truth } : {}) });
     }
   }
   if (layersIn.shelves !== undefined) {
@@ -202,6 +218,9 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       if (row.stop !== undefined) position.stop = row.stop as number;
       if (row.target !== undefined) position.target = row.target as number;
       if (row.exit !== undefined) { position.exit = row.exit as number; position.exit_at = new Date(Date.parse(row.exit_at as string)).toISOString(); }
+      const truth = truthOf(row, "positions[]");
+      if (truth && typeof truth !== "string") return fail(truth.error);
+      if (truth) position.truth = truth;
       layers.positions.push(position);
     }
   }
@@ -215,7 +234,9 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       const t = text(row.text, "annotations[].text");
       if (typeof t !== "string") return fail(t.error);
       if (!price(row.price)) return fail("annotations[].price must be a positive number.");
-      layers.annotations.push({ at: new Date(at).toISOString(), price: row.price, text: t });
+      const truth = truthOf(row, "annotations[]");
+      if (truth && typeof truth !== "string") return fail(truth.error);
+      layers.annotations.push({ at: new Date(at).toISOString(), price: row.price, text: t, ...(truth ? { truth } : {}) });
     }
   }
   const value: ChartDocument = {
@@ -227,6 +248,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (raw.trade_id !== undefined) value.trade_id = raw.trade_id as string;
   if (raw.practice_session_id !== undefined) value.practice_session_id = raw.practice_session_id as string;
   if (raw.shield === true) value.shield = true;
+  if (raw.levels_at !== undefined) value.levels_at = raw.levels_at as LevelsAt;
   if (levelKeys.length) value.level_keys = [...new Set(levelKeys)];
   return { ok: true, value };
 }

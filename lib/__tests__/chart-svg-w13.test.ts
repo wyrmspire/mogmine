@@ -304,3 +304,14 @@ test("openapi: the new request fields and response are documented", () => {
   const props = post.requestBody.content["application/json"].schema.properties;
   for (const key of ["trade_id", "practice_session_id", "shield", "preview", "save"]) assert.ok(key in props, key);
 });
+
+// W14 frozen interface: levels_at and truth classes parse; "verified" is server-only.
+
+test("w14 interface: levels_at and truth classes", () => {
+  const base = { symbol: "MES", timeframe: "5m", from: "2026-11-23T14:00:00Z", to: "2026-11-23T15:00:00Z", width: 800, height: 400 };
+  const ok = parseChartDocument({ ...base, levels_at: "entry", layers: { annotations: [{ at: "2026-11-23T14:10:00Z", price: 6000, text: "x", truth: "hypothetical" }] } });
+  assert.equal(ok.ok, true);
+  if (ok.ok) { assert.equal(ok.value.levels_at, "entry"); assert.equal(ok.value.layers.annotations?.[0].truth, "hypothetical"); }
+  assert.equal(parseChartDocument({ ...base, levels_at: "later", layers: {} }).ok, false);
+  assert.equal(parseChartDocument({ ...base, layers: { annotations: [{ at: "2026-11-23T14:10:00Z", price: 6000, text: "x", truth: "verified" }] } }).ok, false);
+});
