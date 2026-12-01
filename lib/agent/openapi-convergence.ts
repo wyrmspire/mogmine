@@ -44,7 +44,7 @@ export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
       },
       responses: {
         "200": { description: "Private bucket path and signed upload token.", content: json(ok) },
-        ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
+        ...errors([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]),
       },
     },
   },

@@ -25,9 +25,12 @@ export interface PlanAttachmentMetadata {
   timeframe: string | null;
 }
 
-/** Attachment ids become storage path segments: letters, digits, `-` and `_` only (no `/`, `.` or `..`). */
+/**
+ * Attachment ids are UUIDs, matching `mogmine_plan_attachments.id uuid`. They also become a storage path
+ * segment, so the format rules out `/`, `.` and `..` as well.
+ */
 export function isSafeAttachmentId(id: string): boolean {
-  return /^[A-Za-z0-9_-]{1,100}$/.test(id);
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 }
 
 export function attachmentPath(userId: string, attachmentId: string, mimeType: string): string {
