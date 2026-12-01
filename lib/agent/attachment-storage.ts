@@ -2,7 +2,7 @@
 // owner id column for every owner type. Pure and injectable so the order of operations is testable.
 import { isSafeAttachmentId, PLAN_ATTACHMENT_TABLE } from "./plan-attachment-storage.ts";
 
-export const ATTACHMENT_OWNER_TYPES = ["plans", "journal_entries", "week_reviews", "goals", "memories", "playbooks"] as const;
+export const ATTACHMENT_OWNER_TYPES = ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks"] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 export const MAX_MANIFEST_BYTES = 32 * 1024;
 export const MAX_SVG_BYTES = 1024 * 1024;
@@ -11,9 +11,9 @@ export function isOwnerType(value: unknown): value is AttachmentOwnerType {
   return typeof value === "string" && (ATTACHMENT_OWNER_TYPES as readonly string[]).includes(value);
 }
 
-/** Command-layer collection backing each owner type; week_reviews has no collection yet, so it cannot be verified. */
+/** Command-layer collection backing each owner type. */
 export const OWNER_COLLECTION: Record<AttachmentOwnerType, string | null> = {
-  plans: "plans", journal_entries: "journal_entries", goals: "goals", memories: "memories", playbooks: "playbooks", week_reviews: null,
+  plans: "plans", journal_entries: "journal_entries", daily_reviews: "daily_reviews", goals: "goals", memories: "memories", playbooks: "playbooks", week_reviews: "week_reviews",
 };
 
 /** True when `ownerId` exists for this user. Implemented over `createJournalCommands(...).read` by callers. */

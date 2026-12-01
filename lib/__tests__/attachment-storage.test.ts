@@ -71,12 +71,13 @@ test("saveAttachment verifies the owner and refuses svg screenshots", async () =
   assert.equal((await saveAttachment({ ...base, ownerExists: async () => true })).ok, true);
 });
 
-test("owner existence goes through the command layer; week_reviews cannot be verified yet", async () => {
+test("owner existence goes through the command layer for every owner type", async () => {
   const seen: string[] = [];
   const exists = commandsOwnerExists({ read: async (k, id) => { seen.push(`${String(k)}:${id}`); return { ok: true }; } });
   assert.equal(await exists("memories", "m1"), true);
-  assert.equal(await exists("week_reviews", "w1"), false);
-  assert.deepEqual(seen, ["memories:m1"]);
+  assert.equal(await exists("week_reviews", "week-review-2026-W49"), true);
+  assert.equal(await exists("daily_reviews", "d1"), true);
+  assert.deepEqual(seen, ["memories:m1", "week_reviews:week-review-2026-W49", "daily_reviews:d1"]);
 });
 
 test("client delete removes the object before the row", async () => {

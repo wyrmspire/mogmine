@@ -16,7 +16,9 @@ import type { ChartLookups } from "./resolve.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 
-export interface SaveChartInput { userId: string; owner_type: ChartSaveTarget["owner_type"]; owner_id: string; svg: string; manifest: ChartRenderManifest }
+type AgentCtx = Extract<Awaited<ReturnType<typeof authenticateAgent>>, { ok: true }>["ctx"];
+export interface SaveChartInput { userId: string; owner_type: ChartSaveTarget["owner_type"]; owner_id: string; svg: string; manifest: ChartRenderManifest; ctx: AgentCtx }
+export type SaveChartResult = { attachment_id: string } | { error: "invalid" | "not_found" | "unavailable"; message: string };
 
 export interface ChartRenderOptions extends ChartLookups {
   /** Tests inject fakes. `null` means the API is off. Omitted: the real clients from the environment. */
@@ -26,7 +28,7 @@ export interface ChartRenderOptions extends ChartLookups {
   /** Optional rasterizer (no dependency is bundled). With `preview: "png"` the JSON response includes a base64 PNG. */
   rasterize?: (svg: string) => Promise<Uint8Array>;
   /** Stores a rendered chart as an attachment on a record. Wired by the lead; absent means saving is unavailable. */
-  saveChart?: (input: SaveChartInput) => Promise<{ attachment_id: string }>;
+  saveChart?: (input: SaveChartInput) => Promise<SaveChartResult>;
 }
 
 function respond(response: AgentResponse): Response {
@@ -72,9 +74,12 @@ export async function handleChartRenderRequest(req: Request, options: ChartRende
 
     let attachmentId: string | undefined;
     if (request.save && options.saveChart) {
+      let saved: SaveChartResult;
       try {
-        attachmentId = (await options.saveChart({ userId: auth.ctx.userId, ...request.save, svg: built.svg, manifest: built.manifest })).attachment_id;
+        saved = await options.saveChart({ userId: auth.ctx.userId, ...request.save, svg: built.svg, manifest: built.manifest, ctx: auth.ctx });
       } catch { return refuse("unavailable", "The chart rendered but could not be saved. Try again."); }
+      if ("error" in saved) return refuse(saved.error, saved.message);
+      attachmentId = saved.attachment_id;
     }
     await audit(200, "ok");
     if (!(req.headers.get("accept") ?? "").includes("application/json")) {

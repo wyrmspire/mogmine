@@ -6,7 +6,7 @@ const json = (schema: Record<string, unknown>) => ({ "application/json": { schem
 const errors = (statuses: readonly number[]) => Object.fromEntries(statuses.map((status) => [String(status), {
   description: "The request could not be completed.", content: json(error),
 }]));
-const ownerType = { type: "string", enum: ["plans", "journal_entries", "week_reviews", "goals", "memories", "playbooks"] };
+const ownerType = { type: "string", enum: ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks"] };
 
 export const ATTACHMENTS_OPENAPI_PATHS: Record<string, unknown> = {
   "/attachments/read": {

@@ -1,10 +1,10 @@
 // Request extras that sit beside the chart document: a PNG preview request and an optional save target.
 import { isRecordId } from "../record-ref.ts";
-import type { RecordRefType } from "../record-ref.ts";
+import { ATTACHMENT_OWNER_TYPES, type AttachmentOwnerType } from "../agent/attachment-storage.ts";
 
-/** Records a saved chart may be attached to (docs/34 P1-3). */
-export const CHART_SAVE_OWNER_TYPES = ["journal_entries", "plans", "playbooks", "daily_reviews", "memories"] as const satisfies readonly RecordRefType[];
-export type ChartSaveOwnerType = (typeof CHART_SAVE_OWNER_TYPES)[number];
+/** Records a saved chart may be attached to (docs/34 P1-3): every attachment owner type. */
+export const CHART_SAVE_OWNER_TYPES = ATTACHMENT_OWNER_TYPES;
+export type ChartSaveOwnerType = AttachmentOwnerType;
 export interface ChartSaveTarget { owner_type: ChartSaveOwnerType; owner_id: string }
 
 export type ChartExtras = { ok: true; document: Record<string, unknown>; preview: "png" | null; save: ChartSaveTarget | null } | { ok: false; error: string };
