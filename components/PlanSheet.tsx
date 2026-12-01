@@ -24,6 +24,7 @@ import { getPrefs } from "@/lib/prefs";
 import { getAccountsState } from "@/lib/accounts-store";
 import { newPlanScope } from "@/lib/practice-recording";
 import { getPracticeSessionsState, updatePracticeSession } from "@/lib/practice-sessions-store";
+import { WeekFocusBanner } from "./development/WeekFocusBanner";
 import { PlanLevelsEditor } from "./PlanLevelsEditor";
 import { PlanAttachmentsSection } from "./PlanAttachmentsSection";
 import { PlanIntentionsEditor } from "./PlanIntentionsEditor";
@@ -245,6 +246,7 @@ export function PlanSheet({
                 ? "This session started already. Edits are tracked after the fact (LV-15)."
                 : "Plan your session, key levels, and watch setups in under 10 seconds."}
             </p>
+            <WeekFocusBanner />
           </div>
           <button
             type="button"

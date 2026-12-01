@@ -11,7 +11,7 @@ import { WeekNotes } from "./WeekNotes";
 
 /** A place you sit down in: the week's focus on top, every day side by side, then notes and next week. */
 export function WeekReviewScreen({ week }: { week: string }) {
-  const { hydrated, goals, data, playbooks, accounts } = useDevelopmentData();
+  const { hydrated, goals, weekReviews, data, playbooks, accounts } = useDevelopmentData();
   const range = weekRange(week);
   const days = useMemo(() => weekEvidence(week, data), [week, data]);
   const weekGoal = goalsFor(goals, "week", week)[0];
@@ -42,6 +42,6 @@ export function WeekReviewScreen({ week }: { week: string }) {
     </GoalSlot>
     <h2 className="dev-section">The week, day by day</h2>
     <div className="dev-days" role="list">{shown.map((day) => <div role="listitem" key={day.date}><WeekDayPanel day={day} today={today} /></div>)}</div>
-    <WeekNotes key={`${weekGoal?.id ?? "none"}-${weekGoal?.review?.saved_at ?? ""}`} goal={weekGoal} goals={goals} week={week} />
+    <WeekNotes key={`${week}-${weekGoal?.id ?? "none"}`} goal={weekGoal} goals={goals} reviews={weekReviews} week={week} />
   </div>;
 }

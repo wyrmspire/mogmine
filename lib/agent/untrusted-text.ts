@@ -11,6 +11,7 @@ export const UNTRUSTED_TEXT_FIELDS: Readonly<Record<string, readonly string[]>> 
   calls: ["reason", "notes"],
   journal_entries: ["title", "body", "tags"],
   goals: ["title", "description", "targets", "review"],
+  week_reviews: ["went_well", "to_improve", "next_focus", "notes"],
   memories: ["title", "body", "scope", "tags"],
   tag_registry: ["setup", "execution"],
   mood_registry: ["spokes"],

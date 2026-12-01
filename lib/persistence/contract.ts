@@ -17,6 +17,7 @@ import type { PracticeSession } from "../practice-sessions.ts";
 import type { JournalEntry } from "../journal-entries.ts";
 import type { Goal } from "../goals.ts";
 import type { MemoryEntry } from "../memory.ts";
+import type { WeekReview } from "../week-reviews.ts";
 import type { ResearchProject } from "../strategy-lab/projects.ts";
 import type { TagRegistry } from "../tag-registry.ts";
 
@@ -138,6 +139,8 @@ export interface CollectionRecordTypes {
   goals: Goal;
   /** W12: a candidate or confirmed lesson/procedure; agents may only propose candidates. */
   memories: MemoryEntry;
+  /** W13: one review per ISO week per owner; saves with or without a week goal. */
+  week_reviews: WeekReview;
 }
 
 export interface SingletonRecordTypes {
