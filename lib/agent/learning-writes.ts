@@ -1,11 +1,13 @@
 // W12: server-side rules for agent writes to the learning-loop collections (docs/33 §4). Pure over the command layer.
 // The server, never the caller, stamps owner, times, `created_by` (journal entries, goals) and memory `provenance`.
 // Memories: an agent may write `candidate` or `confirmed` entries (a confirmation is stamped confirmed_by "agent" with the
-// server clock). It may not edit or archive an entry the trader confirmed; rejecting and superseding stay trader actions.
+// server clock), but only in the authority tiers of docs/34 §3: a `procedure` (basis verified_procedure) or an `observation`
+// with at least one evidence ref (basis deterministic). A confirmed request for any other kind is stored as a `candidate`
+// (not refused), so the proposal is never lost. It may not edit or archive an entry the trader confirmed; rejecting and superseding stay trader actions.
 import type { CollectionKey } from "../persistence/contract.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import { agentWriteProvenance, tradeOrigin } from "./provenance.ts";
-import type { MemoryEntry } from "../memory.ts";
+import { agentConfirmationBasis, type MemoryEntry } from "../memory.ts";
 
 export const LEARNING_LOOP_TYPES = ["journal_entries", "goals", "memories"] as const;
 export type LearningLoopType = (typeof LEARNING_LOOP_TYPES)[number];
@@ -38,8 +40,13 @@ export async function prepareLearningCreate(
   }
   if (input.status !== "candidate" && input.status !== "confirmed") return refuse(STATUS_MESSAGE);
   stamped.provenance = { source: "agent", ...agentWriteProvenance(who.tokenId, now) };
-  stamped.confirmed_at = input.status === "confirmed" ? now : null;
-  stamped.confirmed_by = input.status === "confirmed" ? "agent" : null;
+  const evidence = Array.isArray(input.evidence) ? input.evidence.length : 0;
+  const basis = input.status === "confirmed" && typeof input.kind === "string"
+    ? agentConfirmationBasis(input.kind as MemoryEntry["kind"], evidence) : null;
+  stamped.status = basis ? "confirmed" : "candidate";
+  stamped.confirmed_at = basis ? now : null;
+  stamped.confirmed_by = basis ? "agent" : null;
+  stamped.confirmation_basis = basis;
   const supersedes = typeof input.supersedes_id === "string" ? input.supersedes_id : null;
   if (supersedes) {
     const previous = await commands.read("memories", supersedes);
@@ -63,9 +70,20 @@ export async function prepareLearningUpdate(
   if ("status" in patch && patch.status !== "candidate" && patch.status !== "confirmed") return refuse(STATUS_MESSAGE);
   delete body.confirmed_at;
   delete body.confirmed_by;
-  const status = (patch.status ?? current.value.record.status) as MemoryEntry["status"];
-  if (status === "confirmed" && current.value.record.status !== "confirmed") Object.assign(body, { confirmed_at: now, confirmed_by: "agent" });
-  if (status === "candidate") Object.assign(body, { confirmed_at: null, confirmed_by: null });
+  delete body.confirmation_basis;
+  const record = current.value.record;
+  const requested = (patch.status ?? record.status) as MemoryEntry["status"];
+  const kind = (typeof patch.kind === "string" ? patch.kind : record.kind) as MemoryEntry["kind"];
+  const evidence = Array.isArray(patch.evidence) ? patch.evidence.length : record.evidence.length;
+  const basis = requested === "confirmed" ? agentConfirmationBasis(kind, evidence) : null;
+  if (requested !== "candidate" && requested !== "confirmed") {
+    Object.assign(body, { confirmed_at: record.confirmed_at ?? null, confirmed_by: record.confirmed_by ?? null, confirmation_basis: record.confirmation_basis ?? null });
+  } else if (basis) {
+    Object.assign(body, { status: "confirmed", confirmed_by: "agent", confirmation_basis: basis,
+      confirmed_at: record.status === "confirmed" ? record.confirmed_at ?? now : now });
+  } else {
+    Object.assign(body, { status: "candidate", confirmed_at: null, confirmed_by: null, confirmation_basis: null });
+  }
   body.provenance = { source: "agent", ...agentWriteProvenance(who.tokenId, now) };
   return { ok: true, body };
 }

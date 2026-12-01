@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { JOURNAL_KIND_LABELS } from "@/lib/journal-compose";
+import { KeepAsLessonButton } from "./KeepAsLessonButton";
 import type { JournalTimelineItem } from "@/lib/journal-timeline";
 
 const WORKSPACE_LABEL = { trading: "Trading", practice: "Practice", lab: "Lab", unassigned: "Unassigned" } as const;
@@ -29,6 +30,7 @@ export function JournalTimelineItemCard({ item, onEdit, onArchive }: { item: Jou
     </div>
     {entry && <div className="journal-actions">
       <button className="btn-secondary" type="button" onClick={() => onEdit?.(item.record_id)}>Edit</button>
+      <KeepAsLessonButton entryId={item.record_id} />
       <button className="btn-ghost" type="button" onClick={() => onArchive?.(item.record_id)}>Archive</button>
     </div>}
   </li>;

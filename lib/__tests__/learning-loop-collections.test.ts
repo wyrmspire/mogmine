@@ -171,16 +171,17 @@ describe("agent API rules", () => {
     assert.equal(c1.ok && c1.value.record.provenance.token_prefix, "agentkey");
     assert.equal(c1.ok && c1.value.record.confirmed_at, null, "client confirmation ignored on a candidate");
     assert.equal(c1.ok && c1.value.record.confirmed_by, null);
-    const direct = await send(commands, "create", "memories", memory({ id: "c2", status: "confirmed", confirmed_by: "trader" }));
+    const direct = await send(commands, "create", "memories", memory({ id: "c2", kind: "procedure", status: "confirmed", confirmed_by: "trader" }));
     assert.equal(direct.status, 201, JSON.stringify(direct.body));
     const c2 = await commands.read("memories", "c2");
     assert.ok(c2.ok && c2.value.record.status === "confirmed" && c2.value.record.confirmed_by === "agent");
     assert.ok(c2.ok && !!c2.value.record.confirmed_at && c2.value.record.confirmed_at !== at);
+    assert.equal(c2.ok && c2.value.record.confirmation_basis, "verified_procedure");
   });
 
   it("an agent promotes a candidate, and may edit its own confirmation", async () => {
     const commands = setup();
-    await send(commands, "create", "memories", memory({ id: "c1" }));
+    await send(commands, "create", "memories", memory({ id: "c1", kind: "procedure" }));
     const promoted = await send(commands, "update", "memories", { status: "confirmed", confirmed_by: "trader", confirmed_at: at }, "c1");
     assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
     const stored = await commands.read("memories", "c1");
@@ -189,6 +190,40 @@ describe("agent API rules", () => {
     assert.equal(edited.status, 200, JSON.stringify(edited.body));
     const rejected = await send(commands, "update", "memories", { status: "rejected" }, "c1");
     assert.equal(rejected.status, 422);
+  });
+
+  it("authority tiers: only procedures and evidenced observations can be agent-confirmed; the rest are stored as candidates", async () => {
+    const commands = setup();
+    const ref = [{ type: "trades", id: "t1" }];
+    const cases: [string, Record<string, unknown>, string, string | null][] = [
+      ["a1", { kind: "procedure" }, "confirmed", "verified_procedure"],
+      ["a2", { kind: "observation", evidence: ref }, "confirmed", "deterministic"],
+      ["a3", { kind: "observation" }, "candidate", null],
+      ["a4", { kind: "lesson", evidence: ref }, "candidate", null],
+      ["a5", { kind: "preference" }, "candidate", null],
+      ["a6", { kind: "decision" }, "candidate", null],
+      ["a7", { kind: "strategy" }, "candidate", null],
+      ["a8", { kind: "hypothesis" }, "candidate", null],
+    ];
+    for (const [id, extra, status, basis] of cases) {
+      const created = await send(commands, "create", "memories", memory({ id, status: "confirmed", ...extra }));
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const stored = await commands.read("memories", id);
+      assert.ok(stored.ok);
+      assert.equal(stored.ok && stored.value.record.status, status, id);
+      assert.equal(stored.ok && (stored.value.record.confirmation_basis ?? null), basis, id);
+      assert.equal(stored.ok && (stored.value.record.confirmed_by ?? null), basis ? "agent" : null, id);
+    }
+    await send(commands, "create", "memories", memory({ id: "p1", kind: "preference" }));
+    const promote = await send(commands, "update", "memories", { status: "confirmed" }, "p1");
+    assert.equal(promote.status, 200, JSON.stringify(promote.body));
+    const p1 = await commands.read("memories", "p1");
+    assert.equal(p1.ok && p1.value.record.status, "candidate");
+    // A patch cannot forge a basis.
+    await send(commands, "create", "memories", memory({ id: "p2", kind: "lesson" }));
+    await send(commands, "update", "memories", { status: "confirmed", confirmation_basis: "trader" }, "p2");
+    const p2 = await commands.read("memories", "p2");
+    assert.ok(p2.ok && p2.value.record.status === "candidate" && !p2.value.record.confirmation_basis);
   });
 
   it("an agent cannot edit, un-confirm or archive a trader-confirmed memory", async () => {
