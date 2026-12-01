@@ -11,6 +11,7 @@ import {
   newPlanningSession,
 } from "@/lib/plans";
 import { type PlanAttachment, type PlanScopeKind } from "@/lib/plan-attachments";
+import { getBrowserAttachmentBackend, planAttachmentsToPersist } from "@/lib/plan-attachments-client";
 import {
   addPlan,
   getPlan,
@@ -84,6 +85,23 @@ export function PlanSheet({
   const [uploadBusy, setUploadBusy] = useState(false);
   // The id exists before save, so an uploaded screenshot's metadata row can name its plan.
   const [planIdRef] = useState(() => existing?.id ?? generatePlanId());
+
+  // Canonical attachments live in stored rows (docs/35 §4, D-017): when this plan has rows they ARE the
+  // list. The plan record's own list seeds the sheet only as the fallback for plans with no rows (and it
+  // keeps holding the device-only items, which have no row).
+  useEffect(() => {
+    let alive = true;
+    void getBrowserAttachmentBackend().then(async (backend) => {
+      const listed = await backend?.listRows?.("plans", planIdRef);
+      if (!alive || !listed || listed.error || !listed.rows.length) return;
+      setAttachments(listed.rows.map((r) => ({
+        id: r.id, kind: r.kind as PlanAttachment["kind"], label: r.label,
+        mime_type: r.mime_type as PlanAttachment["mime_type"], byte_size: r.byte_size,
+        storage_path: r.storage_path, captured_at: r.captured_at,
+      })));
+    });
+    return () => { alive = false; };
+  }, [planIdRef]);
   // Practice: screenshots may not be dated after the pass cursor (or the plan's anchor).
   const [cutoffIso] = useState<string | null>(() => {
     const prefs = getPrefs();
@@ -180,7 +198,8 @@ export function PlanSheet({
         observations,
         levels,
         scope_kind: scopeKind,
-        attachments,
+        // Only device-only items are written to the record; row-backed attachments live in their row (D-017).
+        attachments: planAttachmentsToPersist(attachments),
         intentions,
       });
       showToast(`Updated ${name}`);
@@ -204,11 +223,11 @@ export function PlanSheet({
         levels,
         now: new Date().toISOString(),
       });
-      // Attach scope_kind and attachments
+      // Attach scope_kind and the device-only attachments (row-backed ones live in their rows, D-017)
       const finalPlan = {
         ...newPlan,
         scope_kind: scopeKind,
-        attachments,
+        attachments: planAttachmentsToPersist(attachments),
         ...(Object.values(intentions).some((v) => v?.trim()) ? { intentions } : {}),
       };
       addPlan(finalPlan);

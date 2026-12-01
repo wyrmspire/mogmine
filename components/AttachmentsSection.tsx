@@ -97,11 +97,13 @@ export function AttachmentsSection({ ownerType, ownerId, attachments: controlled
   };
 
   const remove = async (att: Item) => {
-    // Self-managed rows are deleted for real (object, then row); controlled plan lists only drop the reference.
-    if (!controlled && att.storage_path) {
+    // Stored attachments are deleted for real in every mode (row first — it is authoritative — then the
+    // object, whose outcome is reported). Device-only items have no row or object; they just leave the list.
+    if (att.storage_path) {
       const backend = await getBrowserAttachmentBackend();
       const gone = backend ? await deleteStoredAttachment(backend, { id: att.id, storage_path: att.storage_path }) : { ok: false as const, message: "Not signed in." };
       if (!gone.ok) { showToast(gone.message); return; }
+      if (!gone.object_removed) showToast("Attachment removed; its file could not be deleted from storage.");
     }
     commit(latest.current.filter((x) => x.id !== att.id));
   };
