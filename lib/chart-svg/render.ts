@@ -51,7 +51,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const symbol = doc.symbol;
   const volumeMode = layers.volume && hasRealVolume(bars) ? layers.volume : false;
   const showCandles = layers.candles !== false;
-  const marks = [...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit]), ...(layers.annotations ?? []).map((a) => a.price)]
+  // Scale-setting marks: position prices (entry, stop, target, exit and the trade grammar). Levels and annotations are
+  // NOT marks: a far one must not compress the price action — it draws as an edge badge/marker instead (layers.ts).
+  const marks = [...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit,
+    ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
 
   const top = doc.title ? 40 : 26;
@@ -162,7 +165,11 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   body.push(levels.svg);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
-  if (layers.annotations?.length) body.push(annotationsLayer(ctx, layers.annotations));
+  if (layers.annotations?.length) {
+    const notes = annotationsLayer(ctx, layers.annotations);
+    report.offScaleNotes.push(...notes.offScale);
+    body.push(notes.svg);
+  }
 
   // Header: title, then symbol/timeframe/window in CT, then the legend.
   const first = bars[0];

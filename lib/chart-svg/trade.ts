@@ -1,5 +1,6 @@
 // Chart from a stored trade (docs/34 P0-3): the position comes from the trade record, never from the agent, and when the
 // window is omitted the chart frames itself around the trade ("automatic" control level, docs/32 §7b).
+import { sanitizeStopMoves } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
 import { CHART_LIMITS } from "./document.ts";
 import type { ChartPositionInput, ChartTimeframe } from "./document.ts";
@@ -8,12 +9,15 @@ import { FRAMING_TARGETS } from "./telemetry.ts";
 const TF_MS: Record<ChartTimeframe, number> = { "1m": 60_000, "5m": 300_000, "15m": 900_000 };
 export const DEFAULT_TRADE_CHART = { width: 1000, height: 560, plotGutter: 72 } as const;
 
-/** The stored trade as a chart position. The first stop is used when known (R basis), else the current stop. */
+/** The stored trade as a chart position. The first stop is used when known (R basis), else the current stop.
+ * The position is stamped `verified` here, server-side: it is drawn from the record, never from agent input.
+ * The trade grammar rides along (docs/15 §3): stated stop moves inside the trade's life, and partial exit fills. */
 export function tradeToPosition(trade: TradeRecord): ChartPositionInput {
   const position: ChartPositionInput = {
     side: trade.direction === "SHORT" ? "short" : "long",
     entry: trade.entry_price,
     entry_at: new Date(Date.parse(trade.entry_time)).toISOString(),
+    truth: "verified",
   };
   const stop = trade.initial_stop_price ?? trade.stop_loss_price;
   if (stop !== null && stop !== undefined && stop > 0) position.stop = stop;
@@ -21,6 +25,18 @@ export function tradeToPosition(trade: TradeRecord): ChartPositionInput {
   if (trade.exit_price !== null && trade.exit_time) {
     position.exit = trade.exit_price;
     position.exit_at = new Date(Date.parse(trade.exit_time)).toISOString();
+  }
+  const entryMs = Date.parse(trade.entry_time);
+  const exitMs = trade.exit_time ? Date.parse(trade.exit_time) : null;
+  const inLife = (ms: number) => Number.isFinite(ms) && ms > entryMs && (exitMs === null || ms <= exitMs);
+  const moves = sanitizeStopMoves(trade.stop_moves ?? []).filter((m) => inLife(Date.parse(m.time)));
+  if (moves.length) position.stop_moves = moves.map((m) => ({ price: m.price, at: new Date(Date.parse(m.time)).toISOString() }));
+  const partials = (trade.partial_exits ?? []).filter((x) => x.price > 0 && inLife(Date.parse(x.time)));
+  if (partials.length) {
+    position.partial_exits = partials.map((x) => ({
+      price: x.price, at: new Date(Date.parse(x.time)).toISOString(),
+      ...(typeof x.qty === "number" && x.qty >= 1 ? { qty: x.qty } : {}),
+    }));
   }
   return position;
 }

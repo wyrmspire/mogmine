@@ -92,7 +92,7 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
     if (!payload) return fail("unavailable", "Canonical levels could not be computed for this time. Try again, or pass explicit price levels.");
     const resolved = levelsFromPayload(doc.level_keys, payload, bars.at(-1)!.close);
     if (!resolved.ok) return fail("invalid", resolved.error);
-    levels = [...resolved.levels, ...levels];
+    levels = [...resolved.levels.map((l) => ({ ...l, truth: "verified" as const })), ...levels];
   }
   doc = { ...doc, layers: { ...doc.layers, ...(levels.length ? { levels } : {}) } };
   doc = shieldDocument(doc);

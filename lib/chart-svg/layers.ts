@@ -1,7 +1,7 @@
 // Overlay layers of the SVG chart: levels, shelves, positions, annotations. Pure string builders over a shared context.
 import { formatPrice } from "../format.ts";
 import { specFor } from "../trades.ts";
-import type { ChartAnnotationInput, ChartLevelInput, ChartPositionInput, ChartShelfInput } from "./document.ts";
+import type { ChartAnnotationInput, ChartLevelInput, ChartPositionInput, ChartShelfInput, TruthClass } from "./document.ts";
 import { esc, fx } from "./geometry.ts";
 import type { SvgTheme } from "./theme.ts";
 import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
@@ -24,7 +24,12 @@ const RANK: Record<LevelRole, number> = { adr: 3, resistance: 2, support: 2, neu
 /** Dash style repeats the role so levels never rely on colour alone. */
 const DASH: Record<LevelRole, string> = { resistance: "7 4", support: "", adr: "2 3 7 3", neutral: "1.5 3.5" };
 
-export interface MergedLevel { price: number; role: LevelRole; names: string }
+/** Truth classes (docs/35 §5): verified draws solid, plan dashed, hypothetical dotted; annotation keeps the item's own
+ * dash but draws muted with an agent marker. `null` keeps the layer's own dash. No truth: the layer's own style, unchanged. */
+const TRUTH_DASH: Record<TruthClass, string | null> = { verified: "", plan: "7 4", hypothetical: "2 3", annotation: null };
+const TRUTH_ORDER: TruthClass[] = ["verified", "plan", "hypothetical", "annotation"];
+
+export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass }
 
 /** One line per tick (equal prices share a label, like chart-levels), highest first. */
 export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string): MergedLevel[] {
@@ -34,11 +39,22 @@ export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string):
     const key = Math.round(level.price / tick);
     groups.set(key, [...(groups.get(key) ?? []), level]);
   }
-  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([, group]) => ({
-    price: group[0].price,
-    role: group.map((l) => l.role).reduce((best, r) => (RANK[r] > RANK[best] ? r : best)),
-    names: [...new Set(group.map((l) => l.label))].join(" / "),
-  }));
+  return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([, group]) => {
+    const truth = TRUTH_ORDER.find((tc) => group.some((l) => l.truth === tc));
+    return {
+      price: group[0].price,
+      role: group.map((l) => l.role).reduce((best, r) => (RANK[r] > RANK[best] ? r : best)),
+      names: [...new Set(group.map((l) => l.label))].join(" / "),
+      ...(truth ? { truth } : {}),
+    };
+  });
+}
+
+/** Display name for a merged level: a hypothetical is tagged, an agent annotation carries the marker (docs/35 §5). */
+function levelName(l: MergedLevel): string {
+  if (l.truth === "hypothetical") return `${l.names} · HYP`;
+  if (l.truth === "annotation") return `✎ ${l.names}`;
+  return l.names;
 }
 
 /** Level rays, a name above each ray at the right, and price pills in the gutter. Returns the pills' y for the axis. */
@@ -55,17 +71,19 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
       if (i >= 3) { dropped.push({ label: o.label, reason: "badge_cap" }); return; }
       const up = dir === "above";
       const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
-      const color = t.levels[merged.find((m) => m.names === o.label)?.role ?? "neutral"];
+      const found = merged.find((m) => m.names === o.label);
+      const color = found?.truth === "annotation" ? t.muted : t.levels[found?.role ?? "neutral"];
       const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
-      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(`${o.label} ${formatPrice(o.price, c.symbol)}`)}</text></g>`);
+      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(`${found ? levelName(found) : o.label} ${formatPrice(o.price, c.symbol)}`)}</text></g>`);
     });
   });
   const lines = visible.map((l) => {
     const y = c.y(l.price);
-    const color = t.levels[l.role];
-    const dash = DASH[l.role] ? ` stroke-dasharray="${DASH[l.role]}"` : "";
+    const color = l.truth === "annotation" ? t.muted : t.levels[l.role];
+    const dashValue = l.truth ? (TRUTH_DASH[l.truth] ?? DASH[l.role]) : DASH[l.role];
+    const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
     return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="1.25"${dash}/>`
-      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(l.names)}</text>`;
+      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(levelName(l))}</text>`;
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -73,7 +91,7 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   if (ys.length > 0) ys[ys.length - 1] = Math.min(ys[ys.length - 1], c.bottom + 6);
   for (let i = ys.length - 2; i >= 0; i -= 1) ys[i] = Math.min(ys[i], ys[i + 1] - 15);
   const pills = visible.map((l, i) => {
-    const color = t.levels[l.role];
+    const color = l.truth === "annotation" ? t.muted : t.levels[l.role];
     return `<rect x="${fx(c.right + 2)}" y="${fx(ys[i] - 7)}" width="${fx(c.gutter - 4)}" height="14" rx="3" fill="${color}"/>`
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
@@ -116,7 +134,9 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
   return out.length ? `<g class="shelves" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
-/** The faint stop and target zones with edge lines, the entry line, the exit marker and short labels. */
+/** The faint stop and target zones with edge lines, the entry line, the exit marker and short labels.
+ * With grammar (docs/15 §3): the stepped stop path (initial stop, then each stated move) and partial exit fills.
+ * Truth (docs/35 §5) restyles the lines: verified solid, plan dashed, hypothetical dotted and tagged, annotation muted. */
 export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInput[]): string {
   const { t } = c;
   const label = (x: number, y: number, s: string, color: string, anchor = "end") =>
@@ -127,6 +147,14 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
     const w = Math.max(2, x1 - x0);
     const yE = c.y(p.entry);
     const parts: string[] = [];
+    // Without a truth class the kind dashes stand (risk 5 3, reward 9 3, entry solid); a truth class overrides them.
+    const lineDash = (kind: "risk" | "reward" | "entry"): string => {
+      const own = kind === "risk" ? "5 3" : kind === "reward" ? "9 3" : "";
+      if (!p.truth) return own;
+      return TRUTH_DASH[p.truth] ?? own;
+    };
+    const dashAttr = (kind: "risk" | "reward" | "entry") => (lineDash(kind) ? ` stroke-dasharray="${lineDash(kind)}"` : "");
+    const entryColor = p.truth === "annotation" ? t.muted : t.entry;
     const zone = (target: number, color: string, kind: "risk" | "reward") => {
       const y = c.y(target);
       const top = Math.min(y, yE);
@@ -137,22 +165,50 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
         `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="0.14"/>`
         // Hatching marks the risk zone as well, so it reads without colour.
         + (kind === "risk" ? `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="url(#mm-hatch)" opacity="0.5"/>` : "")
-        + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="1.25" stroke-dasharray="${kind === "risk" ? "5 3" : "9 3"}"/>`
+        + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="1.25"${dashAttr(kind)}/>`
         + label(x0 + w - 4, below ? y + 11 : y - 4, `${name} ${formatPrice(target, c.symbol)}`, color),
       );
     };
     if (p.stop !== undefined) zone(p.stop, t.risk, "risk");
     if (p.target !== undefined) zone(p.target, t.reward, "reward");
+    // The stepped stop path: the initial stop runs to the first move, a riser joins each move, a dot marks it (buildMarks grammar).
+    if (p.stop_moves?.length) {
+      const segs: string[] = [];
+      const endX = p.exit_at ? x1 : c.right;
+      let prevPrice = p.stop;
+      let prevX = x0;
+      for (const m of p.stop_moves) {
+        const mx = c.xAt(Date.parse(m.at));
+        if (prevPrice !== undefined && mx > prevX) segs.push(`<line x1="${fx(prevX)}" y1="${fx(c.y(prevPrice))}" x2="${fx(mx)}" y2="${fx(c.y(prevPrice))}" stroke="${t.risk}" stroke-width="1.5"${dashAttr("risk")}/>`);
+        if (prevPrice !== undefined && prevPrice !== m.price) segs.push(`<line x1="${fx(mx)}" y1="${fx(c.y(prevPrice))}" x2="${fx(mx)}" y2="${fx(c.y(m.price))}" stroke="${t.risk}" stroke-width="1.5"${dashAttr("risk")}/>`);
+        segs.push(`<circle class="stop-move" cx="${fx(mx)}" cy="${fx(c.y(m.price))}" r="3" fill="${t.risk}" stroke="${t.bg}" stroke-width="1.25"/>`);
+        prevPrice = m.price;
+        prevX = mx;
+      }
+      if (prevPrice !== undefined && endX > prevX) {
+        segs.push(`<line x1="${fx(prevX)}" y1="${fx(c.y(prevPrice))}" x2="${fx(endX)}" y2="${fx(c.y(prevPrice))}" stroke="${t.risk}" stroke-width="1.5"${dashAttr("risk")}/>`);
+        segs.push(label(endX - 4, c.y(prevPrice) - 4, formatPrice(prevPrice, c.symbol), t.risk));
+      }
+      parts.push(`<g class="stop-path">${segs.join("")}</g>`);
+    }
     const up = p.side === "long";
+    const sideText = `${p.truth === "annotation" ? "✎ " : ""}${up ? "LONG" : "SHORT"} ${formatPrice(p.entry, c.symbol)}${p.truth === "hypothetical" ? " · HYP" : ""}`;
     parts.push(
-      `<line x1="${fx(x0)}" y1="${fx(yE)}" x2="${fx(x0 + w)}" y2="${fx(yE)}" stroke="${t.entry}" stroke-width="1.5"/>`
-      + `<path d="${up ? `M${fx(x0)} ${fx(yE - 6)}L${fx(x0 + 5)} ${fx(yE + 3)}L${fx(x0 - 5)} ${fx(yE + 3)}Z` : `M${fx(x0)} ${fx(yE + 6)}L${fx(x0 + 5)} ${fx(yE - 3)}L${fx(x0 - 5)} ${fx(yE - 3)}Z`}" fill="${t.entry}" stroke="${t.bg}" stroke-width="1"/>`
-      + label(x0 + 8, yE - 5, `${up ? "LONG" : "SHORT"} ${formatPrice(p.entry, c.symbol)}`, t.text, "start"),
+      `<line x1="${fx(x0)}" y1="${fx(yE)}" x2="${fx(x0 + w)}" y2="${fx(yE)}" stroke="${entryColor}" stroke-width="1.5"${dashAttr("entry")}/>`
+      + `<path d="${up ? `M${fx(x0)} ${fx(yE - 6)}L${fx(x0 + 5)} ${fx(yE + 3)}L${fx(x0 - 5)} ${fx(yE + 3)}Z` : `M${fx(x0)} ${fx(yE + 6)}L${fx(x0 + 5)} ${fx(yE - 3)}L${fx(x0 - 5)} ${fx(yE - 3)}Z`}" fill="${entryColor}" stroke="${t.bg}" stroke-width="1"/>`
+      + label(x0 + 8, yE - 5, sideText, t.text, "start"),
     );
+    // Partial exits: a small filled diamond at each fill, labelled with its price (and size, unless Shield stripped it).
+    for (const part of p.partial_exits ?? []) {
+      const px = c.xAt(Date.parse(part.at));
+      const py = c.y(part.price);
+      const text = `PART ${formatPrice(part.price, c.symbol)}${part.qty ? ` ×${part.qty}` : ""}`;
+      parts.push(`<g class="partial-exit"><path d="M${fx(px)} ${fx(py - 4.5)}L${fx(px + 4.5)} ${fx(py)}L${fx(px)} ${fx(py + 4.5)}L${fx(px - 4.5)} ${fx(py)}Z" fill="${entryColor}" fill-opacity="0.85" stroke="${t.bg}" stroke-width="1"/>${label(px - 8, py + 3, text, t.text)}</g>`);
+    }
     if (p.exit !== undefined) {
       const yX = c.y(p.exit);
       parts.push(
-        `<path d="M${fx(x1)} ${fx(yX - 6)}L${fx(x1 + 6)} ${fx(yX)}L${fx(x1)} ${fx(yX + 6)}L${fx(x1 - 6)} ${fx(yX)}Z" fill="${t.bg}" stroke="${t.entry}" stroke-width="1.75"/>`
+        `<path d="M${fx(x1)} ${fx(yX - 6)}L${fx(x1 + 6)} ${fx(yX)}L${fx(x1)} ${fx(yX + 6)}L${fx(x1 - 6)} ${fx(yX)}Z" fill="${t.bg}" stroke="${entryColor}" stroke-width="1.75"/>`
         + label(x1 - 10, yX + 3, `EXIT ${formatPrice(p.exit, c.symbol)}`, t.text),
       );
     }
@@ -161,16 +217,35 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
   return out.length ? `<g class="positions" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
-/** A dot at (time, price) with a short note beside it. */
-export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInput[]): string {
+/** A dot at (time, price) with a short note beside it. A note priced outside the scale does not vanish: it becomes an
+ * edge marker at its own x (the framing hint, parity with off-scale level badges) and is reported in the telemetry.
+ * Truth (docs/35 §5): an annotation-class note is muted with the agent marker; a hypothetical is tagged and hollow. */
+export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInput[]): { svg: string; offScale: OffScaleLevel[] } {
   const { t } = c;
-  const out = notes.flatMap((n) => {
+  const out: string[] = [];
+  const offScale: OffScaleLevel[] = [];
+  for (const n of notes) {
     const x = c.xAt(Date.parse(n.at));
     const y = c.y(n.price);
-    if (y < c.top || y > c.bottom) return [];
-    const flip = x > c.right - 150;
-    return [`<g class="note"><circle cx="${fx(x)}" cy="${fx(y)}" r="3.5" fill="${t.text}" stroke="${t.bg}" stroke-width="1.5"/>`
-      + `<text x="${fx(flip ? x - 7 : x + 7)}" y="${fx(y - 6)}" text-anchor="${flip ? "end" : "start"}" font-size="10.5" fill="${t.text}" ${HALO(t)}>${esc(n.text)}</text></g>`];
-  });
-  return out.length ? `<g class="annotations" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
+    const color = n.truth === "annotation" ? t.muted : t.text;
+    const text = n.truth === "annotation" ? `✎ ${n.text}` : n.truth === "hypothetical" ? `HYP · ${n.text}` : n.text;
+    if (y >= c.top && y <= c.bottom) {
+      const flip = x > c.right - 150;
+      const dot = n.truth === "hypothetical"
+        ? `<circle cx="${fx(x)}" cy="${fx(y)}" r="3.5" fill="${t.bg}" stroke="${color}" stroke-width="1.5"/>`
+        : `<circle cx="${fx(x)}" cy="${fx(y)}" r="3.5" fill="${color}" stroke="${t.bg}" stroke-width="1.5"/>`;
+      out.push(`<g class="note">${dot}`
+        + `<text x="${fx(flip ? x - 7 : x + 7)}" y="${fx(y - 6)}" text-anchor="${flip ? "end" : "start"}" font-size="10.5" fill="${color}" ${HALO(t)}>${esc(text)}</text></g>`);
+      continue;
+    }
+    const above = y < c.top;
+    offScale.push({ label: n.text, price: n.price, direction: above ? "above" : "below" });
+    const by = above ? c.top + 2 : c.bottom - 13;
+    const tri = above
+      ? `M${fx(x - 5)} ${fx(by + 10)}L${fx(x)} ${fx(by + 3)}L${fx(x + 5)} ${fx(by + 10)}Z`
+      : `M${fx(x - 5)} ${fx(by + 3)}L${fx(x)} ${fx(by + 10)}L${fx(x + 5)} ${fx(by + 3)}Z`;
+    const shown = fit(`${text} ${formatPrice(n.price, c.symbol)}`, c.right - x - 12, 6);
+    out.push(`<g class="off-scale-note ${above ? "above" : "below"}"><path d="${tri}" fill="${color}"/><text x="${fx(x + 8)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(shown)}</text></g>`);
+  }
+  return { svg: out.length ? `<g class="annotations" clip-path="url(#mm-plot)">${out.join("")}</g>` : "", offScale };
 }

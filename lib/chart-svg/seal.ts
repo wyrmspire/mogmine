@@ -15,12 +15,19 @@ export function sealDocument(doc: ChartDocument, bars: readonly Candle[], cursor
   const layers: ChartDocument["layers"] = { ...doc.layers };
   if (layers.positions) {
     layers.positions = layers.positions.filter((p) => known(Date.parse(p.entry_at))).map((p) => {
-      if (p.exit_at !== undefined && !known(Date.parse(p.exit_at))) {
-        const { exit: _e, exit_at: _a, ...open } = p;
+      let out = p;
+      if (out.exit_at !== undefined && !known(Date.parse(out.exit_at))) {
+        const { exit: _e, exit_at: _a, ...open } = out;
         void _e; void _a;
-        return open;
+        out = open;
       }
-      return p;
+      // Trade grammar is cut at the cursor too: a stop move or partial fill after it is hindsight.
+      const { stop_moves, partial_exits, ...base } = out;
+      return {
+        ...base,
+        ...(stop_moves?.some((m) => known(Date.parse(m.at))) ? { stop_moves: stop_moves.filter((m) => known(Date.parse(m.at))) } : {}),
+        ...(partial_exits?.some((m) => known(Date.parse(m.at))) ? { partial_exits: partial_exits.filter((m) => known(Date.parse(m.at))) } : {}),
+      };
     });
   }
   if (layers.annotations) layers.annotations = layers.annotations.filter((a) => known(Date.parse(a.at)));
@@ -47,5 +54,11 @@ export function shieldDocument(doc: ChartDocument): ChartDocument {
   if (layers.levels) layers.levels = layers.levels.map((l) => ({ ...l, label: shieldText(l.label) }));
   if (layers.shelves) layers.shelves = layers.shelves.map((s) => ({ ...s, label: shieldText(s.label), constituents: s.constituents.map(shieldText) }));
   if (layers.annotations) layers.annotations = layers.annotations.map((a) => ({ ...a, text: shieldText(a.text) }));
+  // Partial-exit quantities are size: strip them so no label can show how much was taken off.
+  if (layers.positions) {
+    layers.positions = layers.positions.map((p) => (p.partial_exits
+      ? { ...p, partial_exits: p.partial_exits.map((part) => { const { qty: _q, ...rest } = part; void _q; return rest; }) }
+      : p));
+  }
   return { ...doc, ...(doc.title ? { title: shieldText(doc.title) } : {}), layers };
 }

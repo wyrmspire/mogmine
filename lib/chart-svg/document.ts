@@ -20,6 +20,8 @@ export const CHART_LIMITS = {
   maxWindowMs: 5 * 86_400_000,
   maxText: 120,
   maxConstituents: 20,
+  /** Stop moves or partial exits on one position. */
+  maxGrammar: 24,
 } as const;
 
 /** How much a drawn item can be trusted (W14, docs/35): recorded fact, a plan, a hypothetical, or an unverified agent note. */
@@ -32,9 +34,15 @@ export interface ChartLevelInput { price: number; label: string; role: LevelRole
 /** A canonical level named by key (pdh, pdl, onh, ...). The server resolves its price at the chart's time. */
 export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 export interface ChartShelfInput { low: number; high: number; label: string; constituents: string[] }
+export interface ChartStopMoveInput { price: number; at: string }
+export interface ChartPartialExitInput { price: number; at: string; qty?: number }
 export interface ChartPositionInput {
   entry: number; stop?: number; target?: number; exit?: number;
   side: "long" | "short"; entry_at: string; exit_at?: string; truth?: TruthClass;
+  /** Stated stop movements after entry (the stepped stop path, docs/15 §3). The server fills these from a stored trade. */
+  stop_moves?: ChartStopMoveInput[];
+  /** Partial exit fills between entry and the final exit. `qty` is size: Shield strips it (see seal.ts). */
+  partial_exits?: ChartPartialExitInput[];
 }
 export interface ChartAnnotationInput { at: string; price: number; text: string; truth?: TruthClass }
 
@@ -221,6 +229,25 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       const truth = truthOf(row, "positions[]");
       if (truth && typeof truth !== "string") return fail(truth.error);
       if (truth) position.truth = truth;
+      for (const key of ["stop_moves", "partial_exits"] as const) {
+        if (row[key] === undefined) continue;
+        const rowsIn = list(row[key], `positions[].${key}`, CHART_LIMITS.maxGrammar);
+        if (typeof rowsIn === "string") return fail(rowsIn);
+        const items: Array<{ price: number; at: string; qty?: number }> = [];
+        for (const item of rowsIn) {
+          if (!price(item.price)) return fail(`positions[].${key}[].price must be a positive number.`);
+          const at = iso(item.at, `positions[].${key}[].at`);
+          if (typeof at === "string") return fail(at);
+          const parsedItem: { price: number; at: string; qty?: number } = { price: item.price, at: new Date(at).toISOString() };
+          if (key === "partial_exits" && item.qty !== undefined) {
+            if (!Number.isInteger(item.qty) || (item.qty as number) < 1) return fail("positions[].partial_exits[].qty must be a whole number of 1 or more.");
+            parsedItem.qty = item.qty as number;
+          }
+          items.push(parsedItem);
+        }
+        items.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+        if (items.length) position[key] = items;
+      }
       layers.positions.push(position);
     }
   }
