@@ -74,6 +74,18 @@ export function emaSeries(bars: readonly Candle[], period: number): Array<number
   return out;
 }
 
+/**
+ * Candle body width (px) for a bar pitch (px per bar). Bodies take a fixed share of the pitch, so a sparse
+ * window gets wide candles and a dense one narrow ones, the way a live chart reads; the 0.72 share leaves a
+ * gap at every pitch above ~1.4 px, so neighbouring bodies never touch. Clamped at both extremes: never
+ * under 1 px (sub-pixel pitches floor there and may touch — nothing narrower exists), never over 48 px, so
+ * a near-empty window cannot turn one candle into a billboard.
+ */
+export function candleBodyWidth(step: number): number {
+  if (!Number.isFinite(step) || step <= 0) return 1;
+  return Math.max(1, Math.min(48, step * 0.72));
+}
+
 /** A polyline path that breaks (new `M`) at every null. */
 export function linePath(xs: readonly number[], values: ReadonlyArray<number | null>, y: (p: number) => number): string {
   let d = "";

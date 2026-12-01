@@ -9,6 +9,21 @@ import { FRAMING_TARGETS } from "./telemetry.ts";
 const TF_MS: Record<ChartTimeframe, number> = { "1m": 60_000, "5m": 300_000, "15m": 900_000 };
 export const DEFAULT_TRADE_CHART = { width: 1000, height: 560, plotGutter: 72 } as const;
 
+/**
+ * The chart target for a stored trade. The planned target wins when stated. Otherwise the target the record
+ * carries as `target_price`: the journal read returns the raw stored record (resolve.ts casts it), and trades
+ * written through the agent API before `planned_target_price` was canonical carry their target under that name
+ * (the reference trade-20261124-a: `target_price` 7163, planned target null — its chart showed no TARGET zone
+ * until this fallback). Last, the first partial target. Primary target only: one TARGET zone per position.
+ */
+export function tradeTarget(trade: TradeRecord): number | null {
+  if (trade.planned_target_price !== null && trade.planned_target_price !== undefined && trade.planned_target_price > 0) return trade.planned_target_price;
+  const raw = (trade as { target_price?: unknown }).target_price;
+  if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) return raw;
+  const first = (trade.partial_targets ?? []).find((t) => typeof t.price === "number" && Number.isFinite(t.price) && t.price > 0);
+  return first ? first.price : null;
+}
+
 /** The stored trade as a chart position. The first stop is used when known (R basis), else the current stop.
  * The position is stamped `verified` here, server-side: it is drawn from the record, never from agent input.
  * The trade grammar rides along (docs/15 §3): stated stop moves inside the trade's life, and partial exit fills. */
@@ -21,7 +36,8 @@ export function tradeToPosition(trade: TradeRecord): ChartPositionInput {
   };
   const stop = trade.initial_stop_price ?? trade.stop_loss_price;
   if (stop !== null && stop !== undefined && stop > 0) position.stop = stop;
-  if (trade.planned_target_price !== null && trade.planned_target_price !== undefined && trade.planned_target_price > 0) position.target = trade.planned_target_price;
+  const target = tradeTarget(trade);
+  if (target !== null) position.target = target;
   if (trade.exit_price !== null && trade.exit_time) {
     position.exit = trade.exit_price;
     position.exit_at = new Date(Date.parse(trade.exit_time)).toISOString();

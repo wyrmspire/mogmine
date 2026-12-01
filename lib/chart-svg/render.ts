@@ -4,9 +4,9 @@ import { hasRealVolume } from "../volume.ts";
 import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
-import { annotationsLayer, levelsLayer, positionsLayer, shelvesLayer } from "./layers.ts";
+import { annotationsLayer, levelsLayer, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx } from "./layers.ts";
-import { barIndexAt, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
+import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
 import { emptyReport } from "./telemetry.ts";
 import type { RenderReport } from "./telemetry.ts";
@@ -17,7 +17,7 @@ const PAD_LEFT = 8;
 
 /** Candles drawn as filled bodies; wicks take the body colour; the border differs up vs down (not colour alone). */
 function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>): string {
-  const bodyW = Math.max(1, Math.min(14, step * 0.72));
+  const bodyW = candleBodyWidth(step);
   const border = bodyW >= 4;
   const up: string[] = [];
   const down: string[] = [];
@@ -89,7 +89,18 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const i = barIndexAt(bars, ms);
     return i < 0 ? left : xs[Math.min(i, n - 1)];
   };
-  const ctx: LayerCtx = { t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt };
+  const ctx: LayerCtx = {
+    t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt,
+    // Annotation collision inputs: the rectangles the position zones will occupy, and each bar's wick span.
+    zones: positionZoneRects(xAt, y, right, layers.positions ?? []),
+    barSpanAt: showCandles
+      ? (ms) => {
+        const i = barIndexAt(bars, ms);
+        if (i < 0 || i >= n) return null;
+        return { x0: xs[i] - step / 2, x1: xs[i] + step / 2, yTop: y(bars[i].high), yBot: y(bars[i].low) };
+      }
+      : undefined,
+  };
 
   const body: string[] = [];
   // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
@@ -134,7 +145,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const maxV = Math.max(...bars.map((b) => b.volume));
     const baseY = priceBottom;
     const hMax = volumeMode === "pane" ? paneH : overlayH;
-    const bw = Math.max(1, step * 0.72);
+    const bw = candleBodyWidth(step);
     const rects = bars.map((b, i) => {
       const h = Math.max(1, (b.volume / maxV) * hMax);
       return `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
