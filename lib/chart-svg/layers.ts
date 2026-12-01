@@ -17,6 +17,33 @@ export interface LayerCtx {
   y(price: number): number;
   /** X of a UTC instant on the bar axis, clamped to the plot. */
   xAt(ms: number): number;
+  /** Plot rectangles the position zones occupy. Annotations step aside from these (see annotationsLayer). */
+  zones?: readonly ZoneRect[];
+  /** Wick span of the bar at an instant, or null when there is no such bar (or candles are off). */
+  barSpanAt?: (ms: number) => ZoneRect | null;
+}
+
+/** An axis-aligned plot rectangle: x range and y range (yTop < yBot, screen coordinates). */
+export interface ZoneRect { x0: number; x1: number; yTop: number; yBot: number }
+
+/**
+ * The plot rectangles a position's stop and target zones occupy: entry→exit (or the right edge) in x,
+ * entry→stop and entry→target in y. Mirrors positionsLayer's own geometry (same x span rule), computed
+ * from the scales so annotations can collide against the zones without re-deriving them.
+ */
+export function positionZoneRects(xAt: (ms: number) => number, y: (p: number) => number, right: number, positions: readonly ChartPositionInput[]): ZoneRect[] {
+  const rects: ZoneRect[] = [];
+  for (const p of positions) {
+    const x0 = xAt(Date.parse(p.entry_at));
+    const x1 = Math.max(x0 + 2, p.exit_at ? xAt(Date.parse(p.exit_at)) : right);
+    const yE = y(p.entry);
+    for (const edge of [p.stop, p.target]) {
+      if (edge === undefined) continue;
+      const yEdge = y(edge);
+      rects.push({ x0, x1, yTop: Math.min(yE, yEdge), yBot: Math.max(yE, yEdge) });
+    }
+  }
+  return rects;
 }
 
 const HALO = (t: SvgTheme) => `stroke="${t.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`;
@@ -217,25 +244,76 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
   return out.length ? `<g class="positions" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
+const NOTE_CHAR_PX = 6.3; // per-character advance at the 10.5 px note font, matching the fit() estimates
+const PLATE_PAD_X = 4;
+const PLATE_H = 18;
+const PLATE_BASELINE = 12; // text baseline below the plate's top edge
+const NOTE_GAP = 8; // clear space between the anchor dot and the plate
+
 /** A dot at (time, price) with a short note beside it. A note priced outside the scale does not vanish: it becomes an
  * edge marker at its own x (the framing hint, parity with off-scale level badges) and is reported in the telemetry.
- * Truth (docs/35 §5): an annotation-class note is muted with the agent marker; a hypothetical is tagged and hollow. */
+ * Truth (docs/35 §5): an annotation-class note is muted with the agent marker; a hypothetical is tagged and hollow.
+ * The note text always rides on an opaque plate (chart background), so it stays legible over candles and zone
+ * hatching. The default plate sits just above the anchor; when that spot collides — the anchor inside a position
+ * zone, or the plate over a zone or the anchor bar's own wick span — the plate steps to the first clear spot in a
+ * fixed candidate order (below, further each way, then the anchor's other side) and a leader line ties it back.
+ * Purely positional: the same document always lays out the same way. */
 export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInput[]): { svg: string; offScale: OffScaleLevel[] } {
   const { t } = c;
   const out: string[] = [];
   const offScale: OffScaleLevel[] = [];
   for (const n of notes) {
-    const x = c.xAt(Date.parse(n.at));
+    const atMs = Date.parse(n.at);
+    const x = c.xAt(atMs);
     const y = c.y(n.price);
     const color = n.truth === "annotation" ? t.muted : t.text;
     const text = n.truth === "annotation" ? `✎ ${n.text}` : n.truth === "hypothetical" ? `HYP · ${n.text}` : n.text;
     if (y >= c.top && y <= c.bottom) {
-      const flip = x > c.right - 150;
       const dot = n.truth === "hypothetical"
         ? `<circle cx="${fx(x)}" cy="${fx(y)}" r="3.5" fill="${t.bg}" stroke="${color}" stroke-width="1.5"/>`
         : `<circle cx="${fx(x)}" cy="${fx(y)}" r="3.5" fill="${color}" stroke="${t.bg}" stroke-width="1.5"/>`;
-      out.push(`<g class="note">${dot}`
-        + `<text x="${fx(flip ? x - 7 : x + 7)}" y="${fx(y - 6)}" text-anchor="${flip ? "end" : "start"}" font-size="10.5" fill="${color}" ${HALO(t)}>${esc(text)}</text></g>`);
+      const plateW = text.length * NOTE_CHAR_PX + PLATE_PAD_X * 2;
+      const flip = x > c.right - 150;
+      const clampPx = (v: number) => Math.min(Math.max(v, c.left), Math.max(c.left, c.right - plateW));
+      const pxNear = clampPx(flip ? x - 7 - plateW : x + 7);
+      const pxFar = clampPx(flip ? x + 7 : x - 7 - plateW);
+      const zones = c.zones ?? [];
+      const span = c.barSpanAt?.(atMs) ?? null;
+      const overlaps = (px: number, top: number, o: ZoneRect) => px < o.x1 && px + plateW > o.x0 && top < o.yBot && top + PLATE_H > o.yTop;
+      const hitsZone = (px: number, top: number) => zones.some((o) => overlaps(px, top, o));
+      // Fixed candidate order: above, below, a plate-height further each way, then the same above/below on the
+      // anchor's other side. Near spots (beside the anchor) must also clear the anchor bar's own wick span;
+      // far spots only the zones — the opaque plate may cover other candles, that is what it is for. The
+      // flip-side spots are what save a note anchored on a zone boundary (a short's entry, zones both ways).
+      const above = y - NOTE_GAP - PLATE_H;
+      const below = y + NOTE_GAP;
+      const tries: Array<{ px: number; top: number; near: boolean }> = [
+        { px: pxNear, top: above, near: true },
+        { px: pxNear, top: below, near: true },
+        { px: pxNear, top: above - PLATE_H - 4, near: false },
+        { px: pxNear, top: below + PLATE_H + 4, near: false },
+        { px: pxFar, top: above, near: false },
+        { px: pxFar, top: below, near: false },
+      ];
+      let pick: { px: number; top: number } | null = null;
+      let offset = false;
+      for (const [i, cand] of tries.entries()) {
+        if (cand.top < c.top || cand.top + PLATE_H > c.bottom) continue;
+        const blocked = hitsZone(cand.px, cand.top) || (cand.near && span !== null && overlaps(cand.px, cand.top, span));
+        if (!blocked) { pick = cand; offset = i > 0; break; }
+      }
+      if (!pick) {
+        const top = Math.min(Math.max(above, c.top), Math.max(c.top, c.bottom - PLATE_H));
+        pick = { px: pxNear, top };
+        offset = top !== above;
+      }
+      const { px, top } = pick;
+      const leader = offset
+        ? `<line class="note-leader" x1="${fx(x)}" y1="${fx(y)}" x2="${fx(Math.min(Math.max(x, px), px + plateW))}" y2="${fx(top < y ? top + PLATE_H : top)}" stroke="${color}" stroke-width="1" stroke-opacity="0.55"/>`
+        : "";
+      out.push(`<g class="note">${leader}`
+        + `<rect class="note-plate" x="${fx(px)}" y="${fx(top)}" width="${fx(plateW)}" height="${PLATE_H}" rx="3" fill="${t.bg}" fill-opacity="0.92" stroke="${color}" stroke-opacity="0.45"/>`
+        + `<text x="${fx(px + PLATE_PAD_X)}" y="${fx(top + PLATE_BASELINE)}" font-size="10.5" fill="${color}">${esc(text)}</text>${dot}</g>`);
       continue;
     }
     const above = y < c.top;
