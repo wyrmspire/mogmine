@@ -411,6 +411,13 @@ The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` a
 | **RM-P14** | Persistent memory and briefing: typed knowledge entries with scope, evidence, provenance, status and versions; agent candidates; trader confirmation; `GET /api/v1/briefing`. | Agents can submit but not confirm; confirmed memories, active goals and open work appear in the briefing. | review — `MM-W12`; HR-15 added |
 | **RM-P15** | Review space: weekly review as a mode you enter — the week's daily reviews side by side with their trades, plans and Practice, notes, and next week's plan/focus; then bring daily review up to the same working-session feel. | Opening the week shows every daily review of the week with links; notes and next-week focus save; daily review offers the same flow for one day. | partial — weekly space built (`MM-W12`); daily review next |
 
+#### Learning-loop integration (`MM-W13`, planned — [docs/34](docs/34-w13-learning-loop-integration.md))
+*Integration and experience pass after `MM-W12`: one activity-time policy, honest progress, chart/skill truth (canonical indicators, cutoffs, Shield), memory authority tiers, connected development, attachments and charts as evidence, agent chart "eyes", navigation; ends with one signed-in end-to-end workflow (`RM-P11`).*
+
+| ID | Package | Acceptance | Status |
+|---|---|---|---|
+| **RM-P16** | Primary navigation for Journal and Development; Memory and State as supporting destinations; Tune stops collecting new capabilities. | Each primary page is one tap away on phone and desktop. | ready (owner decision on placement) |
+
 ### Wave 11 — Commissions & 11-Step Real-Phone Sign-Off
 *Blueprint §6 · Final convergence milestone.*
 - Land `RM-E4` + `RM-J1` (`commission_cents`, Gross R vs Net R) once owner locks default per-contract fee rates, and complete real-phone verification of Blueprint §6 (`RM-E1`, `E3`, `L1`, `M1`–`M3`; automated suite `blueprint-acceptance-e2e.test.ts` already green from `MM-W9`).
