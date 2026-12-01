@@ -431,7 +431,7 @@ export function createLocalAdapter(options: LocalAdapterOptions): PersistenceAda
     daily_reviews: collection("daily_reviews"),
     practice_sessions: collection("practice_sessions"),
     lab_projects: collection("lab_projects"),
-    journal_entries: collection("journal_entries"), goals: collection("goals"), memories: collection("memories"),
+    journal_entries: collection("journal_entries"), goals: collection("goals"), memories: collection("memories"), week_reviews: collection("week_reviews"),
     drills: collection("drills"),
     calls: collection("calls"),
     prompt_dismissals: collection("prompt_dismissals"),

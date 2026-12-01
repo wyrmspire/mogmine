@@ -81,6 +81,8 @@ export const RECORD_CONTRACTS: readonly RecordContract[] = [
     derivedNeverStored: ["progress"], notes: "W12 (docs/33 §4). Progress is computed from existing records, never stored. Migration 20261201072013_mogmine_learning_loop." },
   { key: "memories", domainType: "MemoryEntry", module: "lib/memory.ts, lib/memories-store.ts", deviceKey: "mogmine-memories-v1", table: "mogmine_memories", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "archive",
     derivedNeverStored: [], notes: "W12 (docs/33 §4). Agents may propose and confirm (confirmed_by records who); trader-confirmed entries are read-only to agents. Migration 20261201072013_mogmine_learning_loop." },
+  { key: "week_reviews", domainType: "WeekReview", module: "lib/week-reviews.ts, lib/week-reviews-store.ts", deviceKey: "mogmine-week-reviews-v1", table: "mogmine_week_reviews", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "archive",
+    derivedNeverStored: [], notes: "W13 (docs/34 P0-5). One review per (user, week); id is week-review-<week>. Saves with no week goal. Migration 20261202000000_d_week_reviews." },
   { key: "drills", domainType: "DrillRecord", module: "lib/drills.ts, lib/drills-store.ts", deviceKey: "mogmine-drills-v1", table: "mogmine_drills", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "cascade_parent", parent: "trades",
     derivedNeverStored: [], notes: "" },
   { key: "calls", domainType: "DiscretionCall", module: "lib/calls.ts, lib/calls-store.ts", deviceKey: "mogmine-calls-v1#calls", table: "mogmine_calls", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "hard",

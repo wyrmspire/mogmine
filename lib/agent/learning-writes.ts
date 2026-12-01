@@ -7,7 +7,7 @@ import type { JournalCommands } from "../commands/journal-commands.ts";
 import { agentWriteProvenance, tradeOrigin } from "./provenance.ts";
 import type { MemoryEntry } from "../memory.ts";
 
-export const LEARNING_LOOP_TYPES = ["journal_entries", "goals", "memories"] as const;
+export const LEARNING_LOOP_TYPES = ["journal_entries", "goals", "memories", "week_reviews"] as const;
 export type LearningLoopType = (typeof LEARNING_LOOP_TYPES)[number];
 
 export const isLearningLoopType = (type: CollectionKey): type is LearningLoopType =>
@@ -32,7 +32,7 @@ export async function prepareLearningCreate(
   if (!body || typeof body !== "object" || Array.isArray(body)) return refuse("Body must be a JSON object.");
   const input = body as Record<string, unknown>;
   const stamped: Record<string, unknown> = { ...input, user_id: who.userId, created_at: now, updated_at: now };
-  if (type === "journal_entries" || type === "goals") {
+  if (type === "journal_entries" || type === "goals" || type === "week_reviews") {
     stamped.created_by = tradeOrigin(who.tokenId, now);
     return { ok: true, body: stamped };
   }
