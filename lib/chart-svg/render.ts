@@ -90,14 +90,18 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
   const every = Math.max(1, Math.ceil(76 / step));
   const axis: string[] = [];
   let prevDay = "";
-  let lastLabelX = -1e9;
+  let lastLabelRight = -1e9; // right edge of the previous label, so wide date labels never overlap the next time
   bars.forEach((b, i) => {
     const p = ctParts(b.time);
     const newDay = p.day !== prevDay;
     if (newDay && prevDay) axis.push(`<line x1="${fx(xs[i] - step / 2)}" y1="${fx(top)}" x2="${fx(xs[i] - step / 2)}" y2="${fx(top + plotH)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.6}" stroke-dasharray="2 4"/>`);
-    if ((i % every === 0 || newDay) && xs[i] - lastLabelX >= 60 && xs[i] < right - 24) {
-      axis.push(`<text x="${fx(xs[i] < 44 ? left : xs[i])}" y="${fx(top + plotH + 15)}" text-anchor="${xs[i] < 44 ? "start" : "middle"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(newDay ? `${p.md} ${p.hm}` : p.hm)}</text>`);
-      lastLabelX = xs[i];
+    const text = newDay ? `${p.md} ${p.hm}` : p.hm;
+    const width = text.length * 6.2; // 10px monospace
+    const anchorStart = xs[i] - width / 2 < left;
+    const x0 = anchorStart ? left : xs[i] - width / 2;
+    if ((i % every === 0 || newDay) && x0 >= lastLabelRight + 10 && x0 + width < right) {
+      axis.push(`<text x="${fx(anchorStart ? left : xs[i])}" y="${fx(top + plotH + 15)}" text-anchor="${anchorStart ? "start" : "middle"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(text)}</text>`);
+      lastLabelRight = x0 + width;
     }
     prevDay = p.day;
   });
@@ -112,7 +116,11 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
       const h = Math.max(1, (b.volume / maxV) * hMax);
       return `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
     });
-    if (volumeMode === "pane") body.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
+    if (volumeMode === "pane") {
+      body.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
+      // Scale: the tallest bar's volume, top right of the pane.
+      body.push(`<text x="${fx(right + 8)}" y="${fx(priceBottom + 16)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}</text>`);
+    }
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }
   const clipped: string[] = [];
@@ -162,4 +170,12 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[]): 
     ...body,
     `</svg>`,
   ].join("\n");
+}
+
+/** Compact volume for the pane scale: 950, 12.4K, 1.2M. */
+function formatVolume(v: number): string {
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e4) return `${Math.round(v / 1e3)}K`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(1)}K`;
+  return String(Math.round(v));
 }
