@@ -201,7 +201,8 @@ test("route: canonical level keys resolve at the chart's time; agent prices are 
   const resolveLevels = async (q: { asOfIso: string }) => { asks.push(q.asOfIso); return PAYLOAD; };
   const { res, json } = await run({ ...BASE, layers: { levels: [{ key: "pdh" }, { price: 5997, label: "mine", role: "support" }] } }, { resolveLevels });
   assert.equal(res.status, 200);
-  assert.match(json.data!.svg, />PDH</);
+  // W14 (docs/35 §5): with no trade, canonical levels resolve at chart end, which is hindsight and labelled.
+  assert.match(json.data!.svg, />PDH \(hindsight\)</);
   assert.match(json.data!.svg, /mine \(agent\)/);
   assert.equal(asks[0], "2026-11-23T16:10:00.000Z");
   assert.equal(json.data!.manifest.calculation_versions.levels, "lv-1");
