@@ -69,6 +69,7 @@ function memoryRepos() {
     trades: memoryCollection(), mood_records: memoryCollection(), mood_candidates: memoryCollection(), accounts: memoryCollection(),
     balance_checks: memoryCollection(), challenges: memoryCollection(), playbooks: memoryCollection(), plans: memoryCollection(),
     drills: memoryCollection(), calls: memoryCollection(), prompt_dismissals: memoryCollection(), daily_reviews: memoryCollection(),
+    practice_sessions: memoryCollection(),
     prefs: memorySingleton(), mood_registry: memorySingleton(), tag_registry: memorySingleton(), prompt_library: memorySingleton(),
     candles: { async get() { return { ok: true as const, value: null }; }, async put() { return { ok: true as const, value: undefined }; } },
   };
@@ -311,4 +312,27 @@ test("a set time without an initial stop price is still refused", async () => {
   const result = await commands.create("trades", trade({ initial_stop_set_at: "2026-11-20T15:05:00Z" }));
   assert.equal(result.ok, false);
   assert.equal(result.ok ? "" : result.error.message, "Initial stop price and set time go together.");
+});
+
+const practiceSession = (over: Record<string, unknown> = {}) => ({
+  id: "ps-1", account_id: "acct-1", market_date: "2026-12-01", title: "Verification pass",
+  status: "active", cursor_time: "2026-12-01T15:00:00.000Z",
+  started_at: "2026-12-01T14:00:00.000Z", updated_at: "2026-12-01T14:00:00.000Z",
+  ...over,
+});
+
+test("a practice session can be created without user_id; the caller's owner is stamped", async () => {
+  const commands = createJournalCommands(memoryRepos(), "auth-user-1");
+  const created = await commands.create("practice_sessions", practiceSession());
+  assert.equal(created.ok, true);
+  if (!created.ok) return;
+  assert.equal(created.value.record.user_id, "auth-user-1");
+  const read = await commands.read("practice_sessions", "ps-1");
+  assert.equal(read.ok && read.value.record.user_id, "auth-user-1");
+});
+
+test("a practice session carrying another owner's user_id is forbidden", async () => {
+  const commands = createJournalCommands(memoryRepos(), "auth-user-1");
+  const result = await commands.create("practice_sessions", practiceSession({ user_id: "someone-else" }));
+  assert.equal(!result.ok && result.error.code, "forbidden");
 });
