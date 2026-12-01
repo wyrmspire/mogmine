@@ -2,6 +2,7 @@
 import { BRIEFING_PATHS } from "./openapi-briefing.ts";
 import { CHARTS_OPENAPI_PATHS } from "./openapi-charts.ts";
 import { SKILLS_RUN_OPENAPI_PATHS } from "./openapi-skills-run.ts";
+import { ATTACHMENTS_OPENAPI_PATHS } from "./openapi-attachments.ts";
 const ok = { $ref: "#/components/schemas/Ok" };
 const error = { $ref: "#/components/schemas/Error" };
 const json = (schema: Record<string, unknown>) => ({ "application/json": { schema } });
@@ -20,7 +21,7 @@ function readOperation(operationId: string, summary: string, extraErrors: readon
 }
 
 export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
-  ...CHARTS_OPENAPI_PATHS, ...SKILLS_RUN_OPENAPI_PATHS, ...BRIEFING_PATHS,
+  ...CHARTS_OPENAPI_PATHS, ...SKILLS_RUN_OPENAPI_PATHS, ...BRIEFING_PATHS, ...ATTACHMENTS_OPENAPI_PATHS,
   "/state": {
     get: readOperation("getState", "Read the owner journal's aggregate State snapshot"),
   },
