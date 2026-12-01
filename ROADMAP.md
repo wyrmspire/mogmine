@@ -399,7 +399,7 @@ The focused cross-surface and Replay regressions passed on 2026-11-28. `RM-E5` a
 | **RM-P8** | RM-P3 State | Fingerprint covers journal counts, account inventory and a separate identity fingerprint; Practice "today" counts work done today (actual clock), not replay market dates; real plans, accounts, passes and review status shown, not just counts; archive and levels health on the human page; browser sync status shown; unknown accounts stay unassigned, never Trading; Lab runs marked device-local. | ready |
 | **RM-P9** | RM-P4 journal | Timeline orders Practice by when the work was done (actual clock), showing market time separately; Practice membership comes from account classification, not pass presence; entries link to their canonical records. Then plan standalone reflections, check-ins, observations, screenshots and agent-written entries. | ready |
 | **RM-P10** | RM-P5 visual | Keep the restrained workspace accents (Trading `#E7B86A`, Practice `#B79AFF`, Lab `#63D7E8`); continue gallery-led chart, navigation, card and Playbooks design. | ready |
-| **RM-P11** | Operational acceptance | Attachment migration applied; signed-in desktop and phone check of State, Journal, Tune links, attachments, archive; live API check. Then the operational trial (trade and practise normally) — not deferred for Track X. | ready |
+| **RM-P11** | Operational acceptance | Attachment migration applied (done, `20261201064130`); signed-in desktop and phone check of State, Journal, Tune links, attachments, archive; live API check. Then the operational trial (trade and practise normally) — not deferred for Track X. | ready |
 
 ### Wave 11 — Commissions & 11-Step Real-Phone Sign-Off
 *Blueprint §6 · Final convergence milestone.*

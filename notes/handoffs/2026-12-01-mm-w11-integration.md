@@ -4,7 +4,7 @@ Branch `wave/mm-w11-convergence`. Integrator finish after the first integrator r
 
 ## What landed per lane
 - PC-01 (#318) Playbook evidence: Lab runs wired, Practice reps require valid passes, account view applies, denominators exposed (`lib/playbook-evidence.ts`, `PlaybookEvidenceStrip`).
-- PC-02 (#319) Private plan attachments: metadata-only records, owner-prefixed immutable private paths, authorized upload/read routes (`/api/v1/plan-attachments/{upload,read}`), one migration `20261201055708_plan_attachments.sql`.
+- PC-02 (#319) Private plan attachments: metadata-only records, owner-prefixed immutable private paths, authorized upload/read routes (`/api/v1/plan-attachments/{upload,read}`), one migration `20261201064130_mogmine_plan_attachments.sql` (applied 2026-12-01).
 - PC-03 (#320) State: pure snapshot contract (`lib/state-snapshot.ts`), `/state` page built from hydrated browser stores (no agent key; `useAuth` supplies user id/email), and `GET /api/v1/state` doing one owner-scoped aggregate read through the command layer (`lib/agent/state.ts`).
 - PC-04 (#321) Journal timeline: read-only `/journal` chronology sorted by actual activity, market time and environment kept separate.
 - PC-05 (#322) Visual convergence: gallery-backed workspace semantics, mobile hints, one palette control, copy cleanup; Tune links now live in `WORKSPACE_LINKS` (incl. State and Journal timeline).
@@ -26,5 +26,5 @@ Branch `wave/mm-w11-convergence`. Integrator finish after the first integrator r
 
 ## Not done
 - No browser or phone verification of `/state`, `/journal`, Tune links, or attachment upload UI.
-- Migration `supabase/migrations/20261201055708_plan_attachments.sql` is NOT applied (creates `mogmine_plan_attachments`, private bucket `mogmine-plan-attachments`, RLS and storage policies). Apply before attachment routes can work live.
+- Migration applied 2026-12-01 as `20261201064130_mogmine_plan_attachments` (verified: RLS on, four `mogmine_` policies, private 5 MB image bucket; advisors clean).
 - Agent endpoints were exercised only via tests, not against a live deployment.
