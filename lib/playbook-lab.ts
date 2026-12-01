@@ -1,6 +1,5 @@
-// Playbook Lab model (docs/design-2026-11-24/01 §6). Pure: no React, no DOM, no candles (B-42).
-// Every count is taken over the same eligible trades a Feed link returns, so each `n` equals
-// `applyFilters(eligible, parseFilters(feedHref))`. Open trades count in `n` only (OD-38).
+// Playbook Lab model (docs/design-2026-11-24/01 §6). Pure.
+// Updated to route trade filtering through lib/account-view.ts.
 import type { TradingAccount } from "./accounts.ts";
 import { NO_SETUP_ID } from "./playbooks.ts";
 import type { Playbook } from "./playbooks.ts";
@@ -10,6 +9,7 @@ import { HAS_PLAYBOOK_FILTER, NO_PLAYBOOK_FILTER, NO_SETUP_TAG_FILTER, filterByA
 import type { FeedFilters } from "./selectors.ts";
 import { adherence, isExitReason, isOpen, isScratch, tradePnl } from "./trades.ts";
 import type { TradeExitReason, TradeRecord } from "./trades.ts";
+import { splitTradesByEnvironment } from "./account-view.ts";
 
 export type TagKind = "setup" | "execution";
 export type HoldBand = "under_5m" | "5m_to_30m" | "30m_to_2h" | "over_2h";
@@ -27,13 +27,9 @@ export interface LabExampleRef {
 export interface ShapeFacts {
   longCount: number;
   shortCount: number;
-  /** Closed trades only. Trades with no recorded exit reason count as `unknown`. */
   exitReasons: Record<TradeExitReason | "unknown", number>;
-  /** Closed trades only. */
   holdBands: Record<HoldBand, number>;
-  /** Closed trades with at least one recorded stop move. */
   stopMovedCount: number;
-  /** `stopMovedCount ÷ closedCount`, or null with no closed trades. Not gated: it is a shape fact, not a rate. */
   stopMovedShare: number | null;
   wins: number;
   losses: number;
@@ -45,23 +41,16 @@ export interface PlaybookFacet {
   name: string;
   archived: boolean;
   rules: readonly { id: string; label: string }[];
-  /** Includes open trades. */
   n: number;
   closedCount: number;
   openCount: number;
-  /** Latest `entry_time` ISO among this playbook's trades. */
   lastUsedAt: string | null;
-  /** Non-zero setup tags only, most used first. `feedHref` filters by this playbook and tag. */
   setupTags: { tag: string; n: number; feedHref: string }[];
-  /** Non-zero execution tags only, most used first. */
   executionTags: { tag: string; n: number; feedHref: string }[];
   shape: ShapeFacts;
-  /** Share of graded closed trades with every rule followed. Null below `PLAYBOOK_CARD_MIN_TRADES` graded trades. */
   rulesFollowedRatio: number | null;
   gradedCount: number;
-  /** Null below `PLAYBOOK_CARD_MIN_TRADES` closed trades with an R value. */
   avgResultR: number | null;
-  /** Up to 3 distinct trade ids: latest, best_rules, latest_loss. Ids only; no candles. */
   examples: LabExampleRef[];
   feedHref: string;
 }
@@ -69,10 +58,8 @@ export interface PlaybookFacet {
 export interface TagFacet {
   tag: string;
   kind: TagKind;
-  /** Includes open trades. */
   n: number;
   closedCount: number;
-  /** Where the tag is used. `playbookId: null` is trades with no playbook. */
   playbooks: { playbookId: string | null; name: string; n: number; feedHref: string }[];
   avgResultR: number | null;
   rulesFollowedRatio: number | null;
@@ -90,31 +77,24 @@ export interface LabView {
     withPlaybook: number;
     withSetupTag: number;
   };
-  /** Active first, then archived. Input order is kept within each group. */
   playbooks: PlaybookFacet[];
-  /** Setup group first, then execution group, in vocabulary order. */
   tags: TagFacet[];
   unknownTags: { label: string; n: number; feedHref: string }[];
-  /** Sparse: only cells with `n > 0`. A cell is playbook × setup tag. */
   matrix: { playbookId: string; tag: string; n: number; feedHref: string }[];
   gaps: {
-    /** Trade ids with no playbook. */
     noPlaybook: string[];
     noPlaybookHref: string;
-    /** Trade ids with a playbook but no setup tag (01 §4.5). Linked via playbook=assigned&tag=no-setup-tag. */
     noSetupTag: string[];
     noSetupTagHref: string;
     unusedPlaybooks: string[];
     unusedTags: string[];
     impulseCount: number;
-    /** Impulse trades ÷ all eligible trades, or null with none. */
     impulseShare: number | null;
     impulseHref: string;
   };
 }
 
 type ResultR = (trade: TradeRecord) => number | null;
-/** A trade that has an exit. Only these count toward results, shape and examples (OD-38). */
 type Done = TradeRecord & { exit_time: string };
 
 const defaultResultR: ResultR = (trade) => resultR(trade, resolveRSize(trade));
@@ -151,7 +131,6 @@ function examplesOf(byRecency: readonly TradeRecord[], closed: readonly Done[]):
   return picks;
 }
 
-/** Results, rates and examples for a group of trades. Open trades stay out of every rate. */
 function summarize(trades: readonly TradeRecord[], rOf: ResultR) {
   const byRecency = [...trades].sort((a, b) => entryMs(b) - entryMs(a));
   const closed = byRecency.filter(isDone);
@@ -283,7 +262,7 @@ export function labView(
   },
 ): LabView {
   const rOf = opts.rOf ?? defaultResultR;
-  const scoped = opts.accounts && !opts.includeReplay ? filterByAccountScope(trades, opts.accounts, "real") : trades;
+  const scoped = opts.accounts && !opts.includeReplay ? splitTradesByEnvironment(trades, opts.accounts).trading : trades;
   const eligible = opts.includeSamples ? scoped : scoped.filter((trade) => !trade.is_sample);
   const setupSet = new Set(tags.setup);
   const knownSet = new Set([...tags.setup, ...tags.execution]);

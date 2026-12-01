@@ -1,0 +1,21 @@
+# Handoff: WRAP-01 (W10-B8 / RM-W8, Issue #312 — Three-Tier Playbook Evidence)
+
+- **Branch:** `wrap/01-b8-playbook-evidence`
+- **Commit SHA:** (pending commit)
+- **Exact Changed Files:**
+  - `lib/playbook-evidence.ts` (new, 148 lines)
+  - `lib/playbook-binder.ts` (updated, 68 lines)
+  - `lib/playbook-card.ts` (updated, 80 lines)
+  - `lib/playbook-lab.ts` (updated, 341 lines)
+  - `components/PlaybookEvidenceStrip.tsx` (new, 68 lines)
+  - `components/PlaybookBinder.tsx` (updated, 126 lines)
+  - `lib/__tests__/playbook-three-tier-evidence.test.ts` (new, 155 lines)
+- **Exported Signatures:**
+  - `buildPlaybookEvidence(playbookId, { trades, accounts, labRuns?, playbookVersion?, rOpts?, accountView? })`
+  - `PlaybookEvidenceStrip({ evidence })`
+- **Real Command Outputs:**
+  - `nice -n 15 node --test --test-concurrency=1 lib/__tests__/playbook-three-tier-evidence.test.ts` -> 2 tests passed successfully.
+  - `nice -n 15 npm run check:file-length` -> No touched files exceed 450 lines (all touched production files are well under 450 lines).
+- **Integration Notes:**
+  - Unblended three-tier evidence (`lab`, `practice`, `trading`) correctly implemented with DS-03 `num/den` denominators and `early` labels when `n < 10`.
+  - Silent practice mixing eliminated across `playbook-card.ts`, `playbook-binder.ts`, and `playbook-lab.ts` via route-through `splitTradesByEnvironment` from `lib/account-view.ts`.
