@@ -1,0 +1,45 @@
+/* W12 Development: goals, history and the weekly review space. Component CSS lives here, not in globals.css. */
+.dev-screen { display: grid; gap: 14px; align-content: start; }
+.dev-muted { color: var(--text-muted); font-size: 0.8125rem; margin: 0; }
+.dev-faint { color: var(--text-faint); font-size: 0.75rem; margin: 0; }
+.dev-warning { color: var(--loss-text); font-size: 0.8125rem; }
+.dev-section { font-size: 0.9375rem; font-weight: 800; margin: 6px 0 0; }
+.dev-title { font-size: 1.125rem; font-weight: 800; margin: 0 0 4px; }
+.dev-title-sm { font-weight: 700; margin: 0 0 4px; }
+.dev-goal { display: grid; gap: 10px; }
+.dev-status { font-size: 0.6875rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); }
+.dev-status.is-done { color: var(--profit-text, var(--text-primary)); }
+.dev-progress { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.dev-progress-head { display: flex; justify-content: space-between; gap: 8px; font-size: 0.8125rem; margin-bottom: 4px; }
+.dev-bar { height: 8px; border-radius: 4px; background: var(--surface-control); overflow: hidden; }
+.dev-bar i { display: block; height: 100%; background: var(--text-primary); border-radius: 4px; }
+.dev-links { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; font-size: 0.8125rem; }
+.dev-actions, .dev-add-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.dev-actions button, .dev-actions a { min-height: 44px; }
+.dev-small { min-height: 36px; padding: 0 10px; font-size: 0.75rem; }
+.dev-small.is-on { background: var(--text-primary); color: var(--on-bright); }
+.dev-editor, .dev-targets { display: grid; gap: 10px; }
+.dev-label { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 750; color: var(--text-muted); }
+.dev-target-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dev-target-row input[type="number"] { width: 84px; }
+.dev-target-kind { font-size: 0.8125rem; font-weight: 700; min-width: 120px; }
+.dev-enter { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dev-enter h3 { margin: 0 0 4px; }
+.dev-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+
+/* Weekly review space: day panels side by side, scrolling inside their own box so 390 px never overflows. */
+.dev-week-nav { display: flex; align-items: center; gap: 10px; }
+.dev-step { min-height: 44px; min-width: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.dev-step.is-disabled { opacity: 0.4; }
+.dev-days { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(230px, 1fr); gap: 10px; overflow-x: auto; max-width: 100%; padding-bottom: 6px; scroll-snap-type: x proximity; }
+.dev-days > div { scroll-snap-align: start; min-width: 0; }
+.dev-day { padding: 12px; display: grid; gap: 10px; align-content: start; height: 100%; }
+.dev-day.is-today { border-color: var(--text-primary); }
+.dev-day header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.dev-day h3 { font-size: 0.8125rem; font-weight: 800; margin: 0; }
+.dev-day h4 { font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); margin: 0 0 4px; }
+.dev-day ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 0.8125rem; }
+.dev-small-link { font-size: 0.75rem; min-height: 44px; display: inline-flex; align-items: center; }
+.dev-lesson { font-size: 0.8125rem; margin: 4px 0 0; border-left: 2px solid var(--border-card); padding-left: 8px; }
+.dev-notes { display: grid; gap: 10px; }
+@media (min-width: 900px) { .dev-screen { max-width: 1100px; } }
