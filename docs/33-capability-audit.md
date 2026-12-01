@@ -124,8 +124,12 @@ interface MemoryEntry {
 
 **Chart document** (lane S) — `lib/chart-svg/document.ts`: `{ symbol, timeframe, from, to, width, height, theme?: "dark"|"light", layers: { candles: true, volume?: "overlay"|"pane"|false, vwap?, ema?: number[], levels?: {price,label,role}[], shelves?: {low,high,label,constituents:string[]}[], positions?: {entry,stop?,target?,exit?,side,entry_at,exit_at?}[], annotations?: {at,price,text}[] } }`. Geometry is computed from archived candles only.
 
-## 5. Owner decisions (open)
+## 5. Owner decisions
 
-- May agents confirm their own memories in some scopes (e.g. API procedures verified by a successful call), or is confirmation always the trader's? Default in this wave: always the trader.
-- Should weekly review live on the week goal (this wave) or become its own record later?
-- Apply the `MM-W12` migration after integration (needs owner approval, as before).
+Settled 2026-12-01:
+- **Agents may confirm memories.** Every confirmation records `confirmed_by: "agent" | "trader"`; agents cannot change or un-confirm a trader-confirmed entry. The trader can review, reject or supersede anything.
+- **Weekly review is a place, not a form.** A review space you enter for the week: every daily review of the week side by side with its trades, plans and Practice, room for notes, and next week's plan/focus. Daily review gets the same treatment over time (it should feel like a working session, not a page that is "just there"). Tracked as `RM-P15`; lane D builds the first weekly version.
+- **Migrations:** the lead hands the owner a ready Grok paste after integration.
+
+Open:
+- Should the weekly review stay stored on the week goal (this wave) or become its own record once the review space grows?
