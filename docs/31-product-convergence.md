@@ -8,7 +8,7 @@ MogMine is a persistent trading journal and trader-development environment share
 
 This wave extends the integrated `wrap/mm-w10-wrap-integrated` baseline. It does not replace existing records, duplicate trades into a timeline table, merge journal identities, apply migrations, or introduce persistent memory and Intelligence persistence.
 
-The reported second identity may be an intentional agent sandbox. Identity work is read-only until exact user IDs, emails and intended ownership are confirmed. Sandbox records and conclusions never enter the personal journal automatically.
+The read-only inventory on 2026-12-01 confirmed two distinct identities with different emails. Gmail user `a5d18567-0302-42ff-8454-159546c49849` holds 51 trades, six accounts, four plans, two daily reviews and eight Practice sessions. Proton user `7900dd36-3527-4405-b92e-a52ab103b950` holds six trades, two accounts, two plans, two daily reviews and two Practice sessions. Both have separate active agent keys. The migration ledger records Practice/Lab containers at `20261130051555` and daily-review Practice scope at `20261130135238`. Intended ownership still needs owner confirmation. No records or keys are transferred by this wave. Sandbox records and conclusions never enter the personal journal automatically.
 
 ## 2. Frozen contracts
 
