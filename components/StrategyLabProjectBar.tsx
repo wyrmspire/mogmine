@@ -94,14 +94,14 @@ export function StrategyLabProjectBar({ lab, defaults, dates, recipes, busy, bas
     <section className="sl-card sl-form" aria-label="Strategy Lab projects" style={{ marginBottom: 12 }}>
       <div className="sl-card-head">
         <h2 className="sl-card-title">Research projects</h2>
-        <strong>Hypothetical</strong>
+        <strong className="sl-archive__pill" data-tone="loaded">1R sizing basis (Hypothetical)</strong>
       </div>
-      <p className="sl-hint">Lab results are hypothetical and excluded from journal trades and account totals.</p>
+      <p className="sl-hint">Lab results are hypothetical and excluded from journal trades and account totals. The account selected below acts solely as the 1R sizing basis.</p>
       {lab.loading ? <p role="status">Loading research projects…</p> : null}
       {lab.error ? <p className="sl-notice" role="alert">{lab.error}</p> : null}
       {lab.canWrite && active.length === 0 ? <p className="sl-hint">No active projects. Create one to save your research context.</p> : null}
       <label className="sl-field">
-        <span className="sl-label">Active project</span>
+        <span className="sl-label">Active project (Hypothetical 1R sizing basis)</span>
         <select className="sl-input" value={id ?? ""} disabled={disabled}
           onChange={(event) => { void lab.dispatch({ type: "select", id: event.target.value || null }); }}>
           <option value="">Work without a project</option>
