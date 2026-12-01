@@ -155,7 +155,7 @@ test("visiblePlansForContext handles Trading vs Practice workspaces and replay c
   assert.strictEqual(tradingVisible.some(p => p.id === "plan-acc"), true);
   assert.strictEqual(tradingVisible.some(p => p.id === "plan-pass"), false);
 
-  // 2. Practice Workspace without cursor: shows pass plan + shared prep
+  // 2. Practice Workspace without cursor: pass plan remains visible, shared prep fails closed
   const practiceVisible = visiblePlansForContext({
     plans: allPlans,
     workspace: "practice",
@@ -163,8 +163,8 @@ test("visiblePlansForContext handles Trading vs Practice workspaces and replay c
     practiceSessionId: "prac-sess-1",
   });
   assert.strictEqual(practiceVisible.some(p => p.id === "plan-pass"), true);
-  assert.strictEqual(practiceVisible.some(p => p.id === "plan-shared"), true);
-  assert.strictEqual(practiceVisible.some(p => p.id === "plan-future"), true);
+  assert.strictEqual(practiceVisible.some(p => p.id === "plan-shared"), false);
+  assert.strictEqual(practiceVisible.some(p => p.id === "plan-future"), false);
 
   // 3. Practice Workspace WITH replay cursor at 17:30 (before future prep at 18:00): future prep must be hidden!
   const practiceWithCursor = visiblePlansForContext({

@@ -186,13 +186,16 @@ export function visiblePlansForContext(query: VisiblePlansQuery): PlanningSessio
         return plan.practice_session_id === practiceSessionId;
       }
       if (scopeKind === "shared_prep") {
-        // Must check replay cursor cutoff
-        if (cursorMs != null && Number.isFinite(cursorMs)) {
-          const createdAtMs = Date.parse(plan.created_at);
-          if (Number.isFinite(createdAtMs) && createdAtMs > cursorMs) {
-            return false; // Future post-cursor shared prep leaked!
-          }
-        }
+        // Replay is fail-closed: an absent/invalid cursor or availability timestamp cannot
+        // accidentally make post-cursor preparation visible.
+        if (cursorMs == null || !Number.isFinite(cursorMs)) return false;
+        const createdAtMs = Date.parse(plan.created_at);
+        if (!Number.isFinite(createdAtMs) || createdAtMs > cursorMs) return false;
+        const attachments = plan.attachments ?? [];
+        if (attachments.some((attachment) => {
+          const capturedAtMs = Date.parse(attachment.captured_at);
+          return !Number.isFinite(capturedAtMs) || capturedAtMs > cursorMs;
+        })) return false;
         return true;
       }
       return false;
