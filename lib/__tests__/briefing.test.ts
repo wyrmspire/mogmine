@@ -168,7 +168,7 @@ test("ranking: exact scope, then workspace, then global, then recency; evidence 
 });
 
 test("stale procedures are flagged by api_version; agent confirmations outside the tiers read as candidates", () => {
-  const proc = (id: string, api_version: string) => mem(id, { kind: "procedure", scope: { api_version }, confirmed_by: "agent", confirmation_basis: "verified_procedure" });
+  const proc = (id: string, api_version: string) => mem(id, { kind: "procedure", scope: { api_version }, confirmed_by: "agent", confirmation_basis: "verified_procedure", evidence: [{ type: "trades", id: "t1" }] });
   const memories = [proc("old", "0.9.0"), proc("cur", AGENT_API_VERSION), proc("oldrules", "2026-11-01.1"), proc("currules", HOUSE_RULES_VERSION),
     mem("pref", { kind: "preference", confirmed_by: "agent", confirmation_basis: null })];
   const b = buildBriefing({ ...base, memories });

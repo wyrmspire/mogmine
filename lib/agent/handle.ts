@@ -16,6 +16,18 @@ import type { IdempotencyTable } from "./idempotency.ts";
 /** Request bodies above this are refused before they are parsed. */
 export const AGENT_BODY_LIMIT_BYTES = 256 * 1024;
 
+/** The audit table as the RM-P8 lookup uses it (the narrowed AdminLike has no range filters; cf. IdempotencyTable). */
+interface AuditQuery extends PromiseLike<{ data: unknown[] | null; error: { message?: string } | null }> {
+  eq(column: string, value: string): AuditQuery;
+  gte(column: string, value: number): AuditQuery;
+  lt(column: string, value: number): AuditQuery;
+  limit(count: number): AuditQuery;
+}
+
+interface AuditTable {
+  select(columns: string): AuditQuery;
+}
+
 export interface AgentRequestOptions {
   /** Tests inject fakes. `null` means the API is off. Omitted: the real clients from the environment. */
   deps?: AgentServerDeps | null;
@@ -146,9 +158,28 @@ export async function handleAgentRequest(
       }
     }
     const expectedUpdatedAt = req.headers.get("if-match")?.trim().replace(/^W\//, "").replace(/^\"|\"$/g, "") || undefined;
+    const auditTable = deps.admin.from("mogmine_agent_audit") as unknown as AuditTable;
+    // W14 (RM-P8): a verified_procedure memory confirmation must be backed by this same audit log: a successful
+    // (2xx, outcome "ok") operation by this owner on one of the memory's evidence records. Read with the admin
+    // client, like recordAgentUse writes it; any failure reads as "no such operation" and the write fails closed.
+    const successfulOperation = async (ref: { type: string; id: string }): Promise<boolean> => {
+      try {
+        const result = await auditTable.select("id")
+          .eq("user_id", ctx.userId)
+          .eq("record_type", ref.type)
+          .eq("record_id", ref.id)
+          .eq("outcome", "ok")
+          .gte("status", 200)
+          .lt("status", 300)
+          .limit(1);
+        return !result.error && Array.isArray(result.data) && result.data.length > 0;
+      } catch {
+        return false;
+      }
+    };
     let result;
     try {
-      result = await dispatchAgentRoute(route, commands, ctx, { expectedUpdatedAt });
+      result = await dispatchAgentRoute(route, commands, ctx, { expectedUpdatedAt, successfulOperation });
     } catch (error) {
       if (idempotency && key && hash) await releaseIdempotent(idempotency, ctx.userId, endpoint, key, hash);
       throw error;

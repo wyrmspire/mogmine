@@ -133,8 +133,8 @@ describe("persistence and backup", () => {
 describe("agent API rules", () => {
   const who = { userId: owner, tokenId: "agentkey123", scopes: ["write"] };
   const setup = () => createJournalCommands(createLocalAdapter({ kind: "mock", store: createMemoryKeyValueStore(), candles: createMemoryCandleStore() }).repositories, owner);
-  const send = (commands: ReturnType<typeof setup>, kind: "create" | "update" | "archive", type: "journal_entries" | "goals" | "memories", body: unknown, id = "") =>
-    dispatchAgentRoute(kind === "create" ? { kind, type, body } : kind === "update" ? { kind, type, id, body } : { kind, type, id }, commands, who);
+  const send = (commands: ReturnType<typeof setup>, kind: "create" | "update" | "archive", type: "journal_entries" | "goals" | "memories", body: unknown, id = "", options?: { successfulOperation?: (ref: { type: string; id: string }) => Promise<boolean> }) =>
+    dispatchAgentRoute(kind === "create" ? { kind, type, body } : kind === "update" ? { kind, type, id, body } : { kind, type, id }, commands, who, options);
 
   it("exposes the collections on the generic routes", () => {
     for (const key of ["journal_entries", "goals", "memories"]) assert.ok(COLLECTION_KEYS.includes(key as never), key);
@@ -171,32 +171,53 @@ describe("agent API rules", () => {
     assert.equal(c1.ok && c1.value.record.provenance.token_prefix, "agentkey");
     assert.equal(c1.ok && c1.value.record.confirmed_at, null, "client confirmation ignored on a candidate");
     assert.equal(c1.ok && c1.value.record.confirmed_by, null);
+    // W14 (RM-P8): a procedure with nothing behind it does not stand as verified; it is stored as a candidate.
     const direct = await send(commands, "create", "memories", memory({ id: "c2", kind: "procedure", status: "confirmed", confirmed_by: "trader" }));
     assert.equal(direct.status, 201, JSON.stringify(direct.body));
     const c2 = await commands.read("memories", "c2");
-    assert.ok(c2.ok && c2.value.record.status === "confirmed" && c2.value.record.confirmed_by === "agent");
-    assert.ok(c2.ok && !!c2.value.record.confirmed_at && c2.value.record.confirmed_at !== at);
-    assert.equal(c2.ok && c2.value.record.confirmation_basis, "verified_procedure");
+    assert.ok(c2.ok && c2.value.record.status === "candidate" && c2.value.record.confirmed_by === null);
+    assert.equal(c2.ok && c2.value.record.confirmation_basis, null);
+    // Backed by resolvable evidence and a recorded successful operation, the same request confirms as verified.
+    await send(commands, "create", "journal_entries", entry({ id: "j1" }));
+    const backed = await send(commands, "create", "memories",
+      memory({ id: "c3", kind: "procedure", status: "confirmed", evidence: [{ type: "journal_entries", id: "j1" }] }),
+      "", { successfulOperation: async (ref) => ref.type === "journal_entries" && ref.id === "j1" });
+    assert.equal(backed.status, 201, JSON.stringify(backed.body));
+    const c3 = await commands.read("memories", "c3");
+    assert.ok(c3.ok && c3.value.record.status === "confirmed" && c3.value.record.confirmed_by === "agent");
+    assert.ok(c3.ok && !!c3.value.record.confirmed_at && c3.value.record.confirmed_at !== at);
+    assert.equal(c3.ok && c3.value.record.confirmation_basis, "verified_procedure");
   });
 
   it("an agent promotes a candidate, and may edit its own confirmation", async () => {
     const commands = setup();
-    await send(commands, "create", "memories", memory({ id: "c1", kind: "procedure" }));
-    const promoted = await send(commands, "update", "memories", { status: "confirmed", confirmed_by: "trader", confirmed_at: at }, "c1");
+    await send(commands, "create", "journal_entries", entry({ id: "j1" }));
+    const ops = { successfulOperation: async (ref: { type: string; id: string }) => ref.type === "journal_entries" && ref.id === "j1" };
+    await send(commands, "create", "memories", memory({ id: "c1", kind: "procedure", evidence: [{ type: "journal_entries", id: "j1" }] }));
+    // Without the operation log wired, the promotion cannot be verified and does not stand.
+    const unverified = await send(commands, "update", "memories", { status: "confirmed" }, "c1");
+    assert.equal(unverified.status, 200, JSON.stringify(unverified.body));
+    const still = await commands.read("memories", "c1");
+    assert.equal(still.ok && still.value.record.status, "candidate");
+    const promoted = await send(commands, "update", "memories", { status: "confirmed", confirmed_by: "trader", confirmed_at: at }, "c1", ops);
     assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
     const stored = await commands.read("memories", "c1");
     assert.ok(stored.ok && stored.value.record.confirmed_by === "agent" && stored.value.record.confirmed_at !== at);
-    const edited = await send(commands, "update", "memories", { body: "Refined." }, "c1");
+    const edited = await send(commands, "update", "memories", { body: "Refined." }, "c1", ops);
     assert.equal(edited.status, 200, JSON.stringify(edited.body));
+    const afterEdit = await commands.read("memories", "c1");
+    assert.equal(afterEdit.ok && afterEdit.value.record.status, "confirmed", "an edit re-verifies against the same backing");
     const rejected = await send(commands, "update", "memories", { status: "rejected" }, "c1");
     assert.equal(rejected.status, 422);
   });
 
   it("authority tiers: only procedures and evidenced observations can be agent-confirmed; the rest are stored as candidates", async () => {
     const commands = setup();
-    const ref = [{ type: "trades", id: "t1" }];
+    await send(commands, "create", "journal_entries", entry({ id: "j1" }));
+    const ref = [{ type: "journal_entries", id: "j1" }];
     const cases: [string, Record<string, unknown>, string, string | null][] = [
-      ["a1", { kind: "procedure" }, "confirmed", "verified_procedure"],
+      // No operation log is wired here, so even an evidenced procedure cannot verify (W14 RM-P8); see the verification test.
+      ["a1", { kind: "procedure", evidence: ref }, "candidate", null],
       ["a2", { kind: "observation", evidence: ref }, "confirmed", "deterministic"],
       ["a3", { kind: "observation" }, "candidate", null],
       ["a4", { kind: "lesson", evidence: ref }, "candidate", null],
@@ -224,6 +245,33 @@ describe("agent API rules", () => {
     await send(commands, "update", "memories", { status: "confirmed", confirmation_basis: "trader" }, "p2");
     const p2 = await commands.read("memories", "p2");
     assert.ok(p2.ok && p2.value.record.status === "candidate" && !p2.value.record.confirmation_basis);
+  });
+
+  it("memory verification: a procedure needs a recorded successful operation; an observation needs resolvable evidence", async () => {
+    const commands = setup();
+    await send(commands, "create", "journal_entries", entry({ id: "j1" }));
+    const ref = [{ type: "journal_entries", id: "j1" }];
+    const yes = { successfulOperation: async () => true };
+    const no = { successfulOperation: async () => false };
+    const create = async (id: string, extra: Record<string, unknown>, options?: { successfulOperation?: (ref: { type: string; id: string }) => Promise<boolean> }) => {
+      const created = await send(commands, "create", "memories", memory({ id, status: "confirmed", ...extra }), "", options);
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const stored = await commands.read("memories", id);
+      return stored.ok ? stored.value.record : null;
+    };
+    // Procedure + resolvable evidence + a recorded successful operation: verified.
+    assert.equal((await create("v1", { kind: "procedure", evidence: ref }, yes))?.confirmation_basis, "verified_procedure");
+    // Procedure + evidence, but the log holds no successful operation for it: candidate.
+    assert.equal((await create("v2", { kind: "procedure", evidence: ref }, no))?.status, "candidate");
+    // Procedure + a successful operation, but the evidence does not resolve: candidate.
+    assert.equal((await create("v3", { kind: "procedure", evidence: [{ type: "journal_entries", id: "missing" }] }, yes))?.status, "candidate");
+    // Observation stands on resolvable evidence alone; a dangling ref demotes it.
+    assert.equal((await create("v5", { kind: "observation", evidence: ref }))?.confirmation_basis, "deterministic");
+    assert.equal((await create("v6", { kind: "observation", evidence: [{ type: "journal_entries", id: "missing" }] }))?.status, "candidate");
+    // Trader-only kinds stay trader-only even with evidence and a successful operation behind them.
+    for (const [id, kind] of [["v7", "preference"], ["v8", "strategy"], ["v9", "hypothesis"], ["v10", "decision"], ["v11", "lesson"]] as const) {
+      assert.equal((await create(id, { kind, evidence: ref }, yes))?.status, "candidate", kind);
+    }
   });
 
   it("an agent cannot edit, un-confirm or archive a trader-confirmed memory", async () => {
