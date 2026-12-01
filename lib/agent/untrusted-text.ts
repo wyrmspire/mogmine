@@ -9,6 +9,9 @@ export const UNTRUSTED_TEXT_FIELDS: Readonly<Record<string, readonly string[]>> 
   playbooks: ["name", "checklist_rules"],
   accounts: ["name"],
   calls: ["reason", "notes"],
+  journal_entries: ["title", "body", "tags"],
+  goals: ["title", "description", "targets", "review"],
+  memories: ["title", "body", "scope", "tags"],
   tag_registry: ["setup", "execution"],
   mood_registry: ["spokes"],
 } as const;

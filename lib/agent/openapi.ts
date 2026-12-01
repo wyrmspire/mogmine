@@ -59,7 +59,7 @@ const ERROR_ENUM = Object.keys(ERROR_CODES);
 const idempotencyParam = { name: "Idempotency-Key", in: "header", required: false, description: "Send on every create: 1–128 visible ASCII characters, new for each record. Reuse it when retrying, and the first response is returned instead of a second record.", schema: { type: "string", maxLength: 128 } };
 const ifMatchParam = { name: "If-Match", in: "header", required: false, description: "Send on every update: the meta.updated_at from your last read. If the stored version differs, the write is refused with 409.", schema: { type: "string" } };
 const reasonHeaderParam = { name: "X-MogMine-Reason", in: "header", required: false, description: "Optional short audit reason explaining why the agent is performing this write.", schema: { type: "string", maxLength: 280 } };
-const typeParam = { name: "type", in: "path", required: true, description: "The collection (journal record type).", schema: { type: "string", enum: [...COLLECTION_KEYS] } };
+const typeParam = { name: "type", in: "path", required: true, description: "The collection (journal record type). journal_entries, goals and memories are stamped server-side (created_by, provenance); memories accept only status \"candidate\" from agents and a confirmed memory is read-only (submit a new candidate with supersedes_id).", schema: { type: "string", enum: [...COLLECTION_KEYS] } };
 const keyParam = { name: "key", in: "path", required: true, description: "The singleton document.", schema: { type: "string", enum: [...SINGLETON_KEYS] } };
 const idParam = { name: "id", in: "path", required: true, description: "The record id, URL-encoded (ids may contain `:`).", schema: { type: "string" } };
 

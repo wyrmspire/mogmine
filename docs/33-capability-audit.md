@@ -114,18 +114,19 @@ interface MemoryEntry {
   version: number;                // 1, 2, …; a revision is a new entry with supersedes_id
   supersedes_id?: string | null;
   confirmed_at?: string | null;
+  confirmed_by?: "agent" | "trader" | null; // who confirmed; absent on a confirmed entry reads as trader
   review_after?: string | null;   // ISO date: re-check when stale
   tags: string[];
   created_at: string; updated_at: string; archived?: boolean;
 }
 ```
 
-**Memory rules:** agents may only create `candidate` entries and may not set `confirmed`/`confirmed_at` or edit a confirmed entry (they submit a new candidate with `supersedes_id`). Confirming, rejecting and superseding are trader actions in the UI. Provenance is stamped server-side.
+**Memory rules (owner decision 2026-12-01):** agents may create or update entries with status `candidate` or `confirmed`; when an agent sets `confirmed` the server stamps `confirmed_at = now` and `confirmed_by = "agent"`, and any client-supplied `confirmed_at`/`confirmed_by` is ignored. Agents may not edit, un-confirm or archive an entry confirmed by the trader (they submit a new entry with `supersedes_id`); agent-confirmed entries stay editable by agents. Rejecting and superseding, and trader confirmation (`confirmed_by = "trader"`), happen in the UI. Provenance is stamped server-side.
 
 **Chart document** (lane S) — `lib/chart-svg/document.ts`: `{ symbol, timeframe, from, to, width, height, theme?: "dark"|"light", layers: { candles: true, volume?: "overlay"|"pane"|false, vwap?, ema?: number[], levels?: {price,label,role}[], shelves?: {low,high,label,constituents:string[]}[], positions?: {entry,stop?,target?,exit?,side,entry_at,exit_at?}[], annotations?: {at,price,text}[] } }`. Geometry is computed from archived candles only.
 
 ## 5. Owner decisions (open)
 
-- May agents confirm their own memories in some scopes (e.g. API procedures verified by a successful call), or is confirmation always the trader's? Default in this wave: always the trader.
+- ~~May agents confirm their own memories?~~ Decided 2026-12-01: yes, stamped `confirmed_by: "agent"`; trader-confirmed entries are read-only to agents.
 - Should weekly review live on the week goal (this wave) or become its own record later?
 - Apply the `MM-W12` migration after integration (needs owner approval, as before).

@@ -22,6 +22,9 @@ import { sessionDate } from "../session.ts";
 import type { DailyReview } from "../daily-review.ts";
 import { reviewScopeKey } from "../daily-review-sanitize.ts";
 import { sanitizePracticeSession } from "../practice-sessions.ts";
+import { parseJournalEntry } from "../journal-entries.ts";
+import { parseGoal } from "../goals.ts";
+import { parseMemoryEntry } from "../memory.ts";
 import { sanitizeResearchProject } from "../strategy-lab/projects.ts";
 import { PROMPT_LIBRARY_SCHEMA } from "../discretionary-prompts.ts";
 import type { PromptLibraryV1 } from "../discretionary-prompts.ts";
@@ -49,6 +52,9 @@ const COLLECTION_PARSERS: { [K in CollectionKey]: Parser<CollectionRecordTypes[K
   prompt_dismissals: one(sanitizeDismissal, "A dismissal needs a trade, a prompt, a reason and a time."),
   daily_reviews: dailyReviewParser,
   lab_projects: one(sanitizeResearchProject, "A research project needs an id, a name, an R size and a status."),
+  journal_entries: parseJournalEntry,
+  goals: parseGoal,
+  memories: parseMemoryEntry,
   practice_sessions: one(sanitizePracticeSession, "A Practice session needs an id, a Practice account, a market date and a cursor time in that session."),
 };
 
