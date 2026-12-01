@@ -52,6 +52,11 @@ ADR conventions, level shelves, stop-location, target relationship, impulse volu
 
 ## 3. Owner decisions
 
+**Status (2026-12-01):** owner said "next wave" with these open; the lead dispatched with the recommended defaults below (overridable):
+- Memory authority: the tier table as written.
+- Navigation: the Feed tab becomes **Journal** (active on `/journal` and `/feed`; Journal links to the trade list); **Development** and **Memory** sit under **Review** (Review tab active on `/review`, `/development`, `/memory`, with a sub-nav). Tune keeps settings and tools only.
+- Week review: its own record (`week_reviews` collection, one migration together with the screenshot delete policy).
+
 1. **Memory authority tiers** (recommended default):
 
    | Kind | Agent may confirm? |
