@@ -25,7 +25,7 @@ export interface ChartRenderOptions extends ChartLookups {
   deps?: AgentServerDeps | null;
   limiter?: RateLimiter;
   loader?: CandleLoader;
-  /** Optional rasterizer (no dependency is bundled). With `preview: "png"` the JSON response includes a base64 PNG. */
+  /** Optional rasterizer. The route wires the bundled @resvg/resvg-js one (lib/chart-svg/rasterize.ts); tests inject fakes. With `preview: "png"` the JSON response includes a base64 PNG. */
   rasterize?: (svg: string) => Promise<Uint8Array>;
   /** Stores a rendered chart as an attachment on a record. Wired by the lead; absent means saving is unavailable. */
   saveChart?: (input: SaveChartInput) => Promise<SaveChartResult>;
