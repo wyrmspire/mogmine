@@ -189,6 +189,40 @@ Use this operating pattern for substantial repo work. It is optimized for useful
 
 For a large design/product wave, a good default split is: visual system, chart integrity, daily-loop/read models, agent/API safety, and learning/research integrity. The lead integrates all five and owns shared shells, schemas, and final reconciliation.
 
+## 6d. Codex Usage Postmortem & Budget Rules (MM-W10, 2026-11-30)
+
+MM-W10 proved that **computer load and model usage are different budgets**. Three isolated workers at a time, `nice`, single-threaded tests, and redirected logs kept the workstation responsive. Codex still exhausted the shared model allowance after B1–B7 because the wave also used planning scouts, GitHub/setup coordinators, repeated agent resumptions, repeated document reads, and mostly `gpt-6.2-sol` medium workers. B8 had not started and B9 stopped on the usage limit. A nine-package architecture migration is genuinely large; it should be planned as several usage-window batches, not one continuous chat.
+
+### What worked and stays mandatory
+
+1. **Fresh remote/GitHub preflight first.** Fetch/prune, reconcile the baseline, inspect issues/PRs/assignees/comments/claim refs, and create visible ownership before coding. This prevented overlap with Eiren's waves.
+2. **Isolated worktrees and exact write sets.** Bounded branches avoided collisions and made incomplete work recoverable. A usage failure must leave the worktree, pushed branch, issue, and claim intact so the next session resumes instead of restarting.
+3. **Dependency gates.** Run foundation contracts alone when many lanes consume them. In MM-W10, B1 (workspace/account contracts) and B5 (PracticeSession/SQL contracts) correctly preceded dependent batches.
+4. **At most three active implementation workers.** This is a workstation-safety ceiling, not a reason to consume every planned lane in one session. More concurrency shortens wall-clock time but does not reduce total model usage.
+5. **Targeted tests and compact handoffs.** Worker output belongs in `/tmp` logs; issue comments and chat handoffs contain only SHA, behavior, files, pass/fail counts, and blockers.
+
+### Waste found in MM-W10
+
+1. **LLMs performed mechanical coordination.** Issue creation, claim pushes, clean no-conflict merges, worktree creation, symlinks, and routine issue comments do not require model reasoning. Use a deterministic shell/script or the lead's short local command for these steps.
+2. **“Context-free” workers still reread too much.** Every lane was told to read full architecture docs, Board sections, decisions, and multiple handoffs. Create one compact frozen contract packet per batch (about 800–1,200 words) and link it from the issue. Workers still read `AGENTS.md` as required, then read only their issue, the packet, and relevant source files.
+3. **Model strength was overused.** `gpt-6.2-sol` medium was used for several bounded UI/model lanes. Use the cheapest model that can safely complete the task:
+   - Luna-low: mechanical tests/docs, isolated display components, simple adapters, issue summaries.
+   - Sol-low: bounded TypeScript packages with clear contracts.
+   - Sol-medium/high: foundation types, security/auth/API semantics, migrations, difficult conflicts, and final integration defects.
+4. **Verification was repeated too broadly.** Leaf workers need focused tests and `git diff --check`. Run full-repo typecheck once after each merged batch, not in every leaf lane. A worker runs typecheck only when it changes exported/shared types, schemas, or compilation-critical interfaces. Run `check:file-length` only when a touched production file is near/over 400 lines. The authoritative full test/lint/build/browser gate remains once at final integration.
+5. **Too many agent turns surrounded the coding.** Do not spend agent runs on setup between every batch. Prepare all known worktrees/branches/issue templates with one local script, and merge clean disjoint branches mechanically. Invoke an integration model only for real conflicts or semantic reconciliation.
+6. **Repeated waiting and progress narration add overhead.** Start bounded workers, rely on completion notifications, and report only meaningful completions or blockers. Do not repeatedly poll, reopen logs, or narrate unchanged state.
+
+### Budgeted wave protocol
+
+1. **Split large plans into explicit sub-waves.** A 9-lane plan becomes W10-A, W10-B, W10-C, and Integration. Each sub-wave ends with pushed branches, issue evidence, and a clean recoverable integration checkpoint.
+2. **Per usage window:** one optional scout, at most three implementation workers, and one integration action. Do not start another batch merely because concurrency is free. If the batch contains Sol-medium foundation/migration/API work, stop after that batch and checkpoint.
+3. **Create the batch packet once.** Include frozen signatures, exact files, invariants, dependency SHA, test command, and handoff format. Never fork the parent conversation into workers and never make each worker rediscover the architecture.
+4. **Mechanical setup is non-agent work.** Prefer a reusable script for issue templates, claim refs, worktree creation, `node_modules` links, clean merges, and cleanup. It must fail closed on dirty trees, remote drift, existing claims, or conflicts.
+5. **Checkpoint before exhaustion.** After every batch, push worker branches, comment issues, preserve claims, record the integration SHA, and stop if the remaining allowance is uncertain. A partially completed but pushed batch is success; an uncheckpointed extra batch is not.
+6. **Resume, never repeat.** After a usage-limit error, first inspect the existing worker's worktree, branch, issue comment, and logs. Continue that exact lane after reset; do not spawn a replacement until confirming what was already written or pushed.
+7. **Review once.** After all sub-waves, one integrator reads compact handoffs, resolves shared wiring, runs the full gate once, reconciles GitHub/Board/Roadmap, closes completed issues, and releases claim refs.
+
 ## 7. Repo Dumps for Chat (printcode / gitrdif)
 
 When the owner asks for a dump or a diff dump, run from the repo root (Windows: `.\printcode.cmd` / `.\gitrdif.cmd`; bash: `./printcode.sh` / `./gitrdif.sh`):
