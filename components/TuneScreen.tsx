@@ -181,8 +181,6 @@ export function TuneScreen() {
 
           <div className="section-title" id="playbooks">
             <h2>Playbooks &amp; tags</h2>
-            <Link href="/playbooks/lab">Playbooks &amp; Lab</Link>
-            <Link href="/strategy-lab">Strategy Lab</Link>
           </div>
           <section className="specular-card card-pad" aria-label="Playbook and tag editors">
             <details className="advanced tools-disclosure">
