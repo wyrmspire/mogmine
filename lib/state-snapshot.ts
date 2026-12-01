@@ -16,7 +16,12 @@ export interface MogMineStateSnapshot {
   as_of: string;
   identity: { owner_user_id: string; email: string | null; fingerprint: string; key: { token_id: string; scopes: string[] } | null };
   today: {
+    /** Actual activity date: the America/Chicago calendar day (docs/35 §3). Groups workload: Practice, Lab. */
+    activity_date: string;
+    /** Market session date: rolls at 17:00 America/Chicago (docs/35 §3). Groups performance: Trading, plans, reviews. */
     ct_session_date: string; rollover: string;
+    /** Which clock groups each section, so the two dates above are never conflated. */
+    clocks: { trading: "session"; plans: "session"; reviews: "session"; practice: "activity"; lab: "activity" };
     plans: StateSection<{ trading: number; practice: number }>;
     trading: StateSection<{ trades: number; open_trades: number; pnl_cents: number | null }>;
     practice: StateSection<{ passes_touched: number; linked_trades: number }>;
@@ -59,18 +64,21 @@ function fingerprint(owner: string): string {
 
 export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStateSnapshot {
   const now = input.nowMs ?? Date.now();
+  // Two clocks, kept explicit (docs/35 §3): the market session date groups trading performance, plans and reviews;
+  // the actual activity date (Chicago calendar day, lib/activity-time.ts) groups workload — Practice and Lab.
+  // Neither replaces the other; during evening Globex they differ, and the snapshot says which count uses which.
   const date = sessionDate(now);
+  const activityDate = chicagoDate(now);
   const accountById = new Map(input.accounts?.map((account) => [account.id, account]));
   const onPracticeAccount = (id: string | null) => id ? accountEnvironment(accountById.get(id)) === "practice" : false;
-  // Day grouping follows the one activity-time policy (lib/activity-time.ts), compared on the same Chicago calendar as `now`.
-  const today = chicagoDate(now);
-  const todayTrades = input.trades?.filter((trade) => tradeActivityDay(trade, input.practice_sessions ?? []) === today) ?? [];
-  const tradingTrades = todayTrades.filter((trade) => !onPracticeAccount(trade.account_id));
+  const sessionTrades = input.trades?.filter((trade) => sessionDate(trade.entry_time) === date) ?? [];
+  const activityTrades = input.trades?.filter((trade) => tradeActivityDay(trade, input.practice_sessions ?? []) === activityDate) ?? [];
+  const tradingTrades = sessionTrades.filter((trade) => !onPracticeAccount(trade.account_id));
   const pricedTrading = tradingTrades.filter((trade) => trade.pnl_cents != null);
   const todayPlans = input.plans?.filter((plan) => plan.session_date === date) ?? [];
   const todayReviews = input.reviews?.filter((review) => review.session_date === date) ?? [];
-  const touchedPasses = input.practice_sessions?.filter((pass) => sessionDate(pass.updated_at) === date) ?? [];
-  const touchedProjects = input.lab_projects?.filter((project) => sessionDate(project.updated_at) === date) ?? [];
+  const touchedPasses = input.practice_sessions?.filter((pass) => chicagoDate(pass.updated_at) === activityDate) ?? [];
+  const touchedProjects = input.lab_projects?.filter((project) => chicagoDate(project.updated_at) === activityDate) ?? [];
   const selectedAccount = input.accounts?.find((account) => account.id === input.prefs?.writeAccountByWorkspace?.trading);
   const fixedR = selectedAccount?.r_size_cents ?? (input.prefs ? Math.round(input.prefs.riskBudgetUsd * 100) : null);
   const linkedPlanIds = new Set(input.practice_sessions?.flatMap((pass) => pass.plan_id ? [pass.plan_id] : []) ?? []);
@@ -84,10 +92,11 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
     version: "mogmine.state.v1", as_of: new Date(now).toISOString(),
     identity: { owner_user_id: input.owner_user_id, email: input.email ?? null, fingerprint: fingerprint(input.owner_user_id), key: input.key ? { token_id: input.key.token_id, scopes: [...input.key.scopes] } : null },
     today: {
-      ct_session_date: date, rollover: "17:00 America/Chicago",
+      activity_date: activityDate ?? date, ct_session_date: date, rollover: "17:00 America/Chicago",
+      clocks: { trading: "session", plans: "session", reviews: "session", practice: "activity", lab: "activity" },
       plans: input.plans && input.accounts ? available("server+device", { trading: todayPlans.filter((plan) => !plan.practice_session_id && !onPracticeAccount(plan.account_id ?? null)).length, practice: todayPlans.filter((plan) => !!plan.practice_session_id || onPracticeAccount(plan.account_id ?? null)).length }) : unavailable("server+device", "Plans could not be read from the journal server."),
       trading: input.trades && input.accounts ? available("server+device", { trades: tradingTrades.length, open_trades: tradingTrades.filter((trade) => trade.status === "open").length, pnl_cents: pricedTrading.length ? pricedTrading.reduce((sum, trade) => sum + (trade.pnl_cents ?? 0), 0) : null }) : unavailable("server+device", "Trading accounts or trades could not be read from the journal server."),
-      practice: input.practice_sessions && input.trades ? available("server+device", { passes_touched: touchedPasses.length, linked_trades: todayTrades.filter((trade) => !!trade.practice_session_id).length }) : unavailable("server+device", "Practice passes or trades could not be read from the journal server."),
+      practice: input.practice_sessions && input.trades ? available("server+device", { passes_touched: touchedPasses.length, linked_trades: activityTrades.filter((trade) => !!trade.practice_session_id).length }) : unavailable("server+device", "Practice passes or trades could not be read from the journal server."),
       lab: input.lab_projects ? available("server+device", { projects_touched: touchedProjects.length, runs: null }, { runs: "Strategy Lab runs are stored on this device and are not visible to this server read." }) : unavailable("server+device", "Strategy Lab projects could not be read from the journal server."),
       reviews: input.reviews ? available("server+device", { trading: todayReviews.filter((review) => !review.practice_session_id).length, practice: todayReviews.filter((review) => !!review.practice_session_id).length, completed: todayReviews.filter((review) => review.status === "done").length }) : unavailable("server+device", "Reviews could not be read from the journal server."),
     },
