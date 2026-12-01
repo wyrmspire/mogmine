@@ -35,12 +35,87 @@ export const byNewest = (a: TradeRecord, b: TradeRecord) => Date.parse(b.entry_t
 
 export type LegacyTrade = Partial<TradeRecord> & { candles?: Candle[] };
 
+/**
+ * Attachment metadata as covered by a backup (docs/35 §4, D-017): one entry per stored row in
+ * `mogmine_plan_attachments`. The backup holds the METADATA only — original image objects are never
+ * exported — so every entry here is also reported in `missing_objects` when a backup is read back.
+ */
+export interface AttachmentBackupMeta {
+  id: string;
+  owner_type: string;
+  owner_id: string;
+  kind: string;
+  storage_path: string;
+  mime_type: string;
+  byte_size: number;
+  label: string;
+  timeframe?: string | null;
+  captured_at: string;
+  /** Chart-render manifest (chart_render rows only), kept as part of the metadata. */
+  manifest?: unknown;
+}
+
+const ATTACHMENT_BACKUP_OWNER_TYPES = ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks"] as const;
+const ATTACHMENT_BACKUP_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Validates backup attachment metadata. Unusable entries are dropped, never repaired into existence. */
+export function sanitizeAttachmentBackup(value: unknown): AttachmentBackupMeta[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: AttachmentBackupMeta[] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") continue;
+    const r = raw as Record<string, unknown>;
+    if (typeof r.id !== "string" || !ATTACHMENT_BACKUP_UUID.test(r.id)) continue;
+    if (typeof r.owner_type !== "string" || !(ATTACHMENT_BACKUP_OWNER_TYPES as readonly string[]).includes(r.owner_type)) continue;
+    if (typeof r.owner_id !== "string" || !r.owner_id) continue;
+    if (typeof r.storage_path !== "string" || !r.storage_path) continue;
+    if (typeof r.mime_type !== "string" || !r.mime_type) continue;
+    if (typeof r.byte_size !== "number" || !Number.isSafeInteger(r.byte_size) || r.byte_size <= 0) continue;
+    if (typeof r.captured_at !== "string" || !Number.isFinite(Date.parse(r.captured_at))) continue;
+    out.push({
+      id: r.id, owner_type: r.owner_type, owner_id: r.owner_id,
+      kind: typeof r.kind === "string" ? r.kind : "chart_screenshot",
+      storage_path: r.storage_path, mime_type: r.mime_type, byte_size: r.byte_size,
+      label: typeof r.label === "string" ? r.label.slice(0, 80) : "Chart Screenshot",
+      timeframe: typeof r.timeframe === "string" ? r.timeframe.slice(0, 20) : null,
+      captured_at: r.captured_at,
+      ...(r.manifest && typeof r.manifest === "object" && !Array.isArray(r.manifest) ? { manifest: r.manifest } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * The attachment objects a backup does NOT contain (docs/35 §4): every stored row's object (metadata is
+ * exported, originals are not), every cloud-backed plan attachment in the file, and every attachment id a
+ * journal entry points at. Restore reports these as `missing_objects` instead of claiming the images came back.
+ */
+export function missingAttachmentObjects(input: {
+  attachments?: readonly AttachmentBackupMeta[];
+  plans?: readonly PlanningSession[];
+  journal_entries?: readonly JournalEntry[];
+}): string[] {
+  const missing = new Set<string>();
+  for (const meta of input.attachments ?? []) missing.add(meta.id);
+  for (const plan of input.plans ?? []) {
+    for (const att of plan.attachments ?? []) {
+      if (att.storage_path && !att.local_data_url) missing.add(att.id);
+    }
+  }
+  for (const entry of input.journal_entries ?? []) {
+    for (const id of entry.attachment_ids) missing.add(id);
+  }
+  return [...missing];
+}
+
 export interface JournalBackup {
   app: "mogmine";
   version: 1;
   exportedAt: string;
   /** Backups store the trade journal only. Candles sit in IndexedDB and are re-fetched from Yahoo when a chart opens (samples use offline fixture bars). */
   includesCandles: false;
+  /** Attachment METADATA is covered (`attachments` below); the original image objects are never exported (docs/35 §4). */
+  includesAttachmentObjects: false;
   trades: TradeRecord[];
   /** Original invalid records, kept separate from the working journal and never normalized. */
   quarantined?: unknown[];
@@ -72,10 +147,12 @@ export interface JournalBackup {
   goals?: Goal[];
   week_reviews?: WeekReview[];
   memories?: MemoryEntry[];
+  /** Stored attachment rows (metadata only — see `includesAttachmentObjects`). Absent in older backups. */
+  attachments?: AttachmentBackupMeta[];
 }
 
 export type ParseBackupResult =
-  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; practice_sessions?: PracticeSession[]; lab_projects?: ResearchProject[]; journal_entries?: JournalEntry[]; goals?: Goal[]; memories?: MemoryEntry[]; week_reviews?: WeekReview[]; realCount: number; sampleCount: number; exportedAt: string | null }
+  | { ok: true; trades: TradeRecord[]; quarantined?: unknown[]; prefs?: Partial<Prefs>; mood?: MoodBackup; accounts?: AccountsBackup; challenges?: ChallengeDefinition[]; playbooks?: Playbook[]; plans?: PlanningSession[]; drills?: DrillRecord[]; calls?: CallsBackup; daily_reviews?: DailyReview[]; tag_registry?: TagRegistry; practice_sessions?: PracticeSession[]; lab_projects?: ResearchProject[]; journal_entries?: JournalEntry[]; goals?: Goal[]; memories?: MemoryEntry[]; week_reviews?: WeekReview[]; attachments?: AttachmentBackupMeta[]; /** Attachment ids whose image objects are NOT in this file (docs/35 §4). */ missing_objects?: string[]; realCount: number; sampleCount: number; exportedAt: string | null }
   | { ok: false; error: string };
 
 function isFiniteNumber(value: unknown): value is number {
@@ -166,7 +243,7 @@ function parseTradeItem(raw: unknown): TradeRecord | null {
 }
 
 /** Build a local backup payload of the trade journal and device preferences (no candles, no secrets). */
-export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[], practiceSessions?: readonly PracticeSession[] | null, labProjects?: readonly ResearchProject[] | null, journalEntries?: readonly JournalEntry[] | null, goals?: readonly Goal[] | null, memories?: readonly MemoryEntry[] | null, weekReviews?: readonly WeekReview[] | null): JournalBackup {
+export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBackup, accounts?: AccountsBackup, challenges?: ChallengeDefinition[], playbooks?: Playbook[], plans?: PlanningSession[], drills?: DrillRecord[], calls?: CallsBackup, dailyReviews?: DailyReview[], tagRegistry?: TagRegistry, quarantined?: unknown[], practiceSessions?: readonly PracticeSession[] | null, labProjects?: readonly ResearchProject[] | null, journalEntries?: readonly JournalEntry[] | null, goals?: readonly Goal[] | null, memories?: readonly MemoryEntry[] | null, weekReviews?: readonly WeekReview[] | null, attachments?: readonly AttachmentBackupMeta[] | null): JournalBackup {
   const cleanTrades = trades.map((trade) => {
     const rest: TradeRecord & { candles?: Candle[] } = { ...trade };
     delete rest.candles;
@@ -177,6 +254,7 @@ export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBac
     version: 1,
     exportedAt: new Date().toISOString(),
     includesCandles: false,
+    includesAttachmentObjects: false,
     trades: cleanTrades,
     ...(quarantined?.length ? { quarantined } : {}),
     ...(prefs ? { prefs } : {}),
@@ -195,6 +273,7 @@ export function buildBackup(trades: TradeRecord[], prefs?: Prefs, mood?: MoodBac
     ...(goals && goals.length ? { goals: [...goals] } : {}),
     ...(weekReviews && weekReviews.length ? { week_reviews: [...weekReviews] } : {}),
     ...(memories && memories.length ? { memories: [...memories] } : {}),
+    ...(attachments && attachments.length ? { attachments: [...attachments] } : {}),
   };
 }
 
@@ -227,6 +306,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   let goals: Goal[] | undefined;
   let weekReviews: WeekReview[] | undefined;
   let memories: MemoryEntry[] | undefined;
+  let attachments: AttachmentBackupMeta[] | undefined;
   let tagRegistry: TagRegistry | undefined;
   let exportedAt: string | null = null;
 
@@ -264,6 +344,7 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
     goals = Array.isArray(obj.goals) ? sanitizeGoals(obj.goals) : undefined;
     weekReviews = Array.isArray(obj.week_reviews) ? sanitizeWeekReviews(obj.week_reviews) : undefined;
     memories = Array.isArray(obj.memories) ? sanitizeMemoryEntries(obj.memories) : undefined;
+    attachments = sanitizeAttachmentBackup(obj.attachments);
     if (obj.tag_registry && typeof obj.tag_registry === "object" && !Array.isArray(obj.tag_registry)) {
       tagRegistry = sanitizeTagRegistry(obj.tag_registry);
     }
@@ -295,6 +376,9 @@ export function parseBackupFile(rawText: string): ParseBackupResult {
   trades.sort(byNewest);
   const sampleCount = trades.filter((t) => t.is_sample).length;
   const realCount = trades.length - sampleCount;
+  // Backup truth (docs/35 §4): the file carries attachment metadata, never the image objects. Say which
+  // objects are missing rather than letting a restore imply the images came back.
+  const missingObjects = missingAttachmentObjects({ attachments, plans, journal_entries: journalEntries });
 
-  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), ...(practiceSessions ? { practice_sessions: practiceSessions } : {}), ...(labProjects ? { lab_projects: labProjects } : {}), ...(journalEntries ? { journal_entries: journalEntries } : {}), ...(goals ? { goals } : {}), ...(weekReviews ? { week_reviews: weekReviews } : {}), ...(memories ? { memories } : {}), realCount, sampleCount, exportedAt };
+  return { ok: true, trades, quarantined, prefs: rawPrefs, ...(mood ? { mood } : {}), ...(accounts ? { accounts } : {}), ...(challenges ? { challenges } : {}), ...(playbooks ? { playbooks } : {}), ...(plans ? { plans } : {}), ...(drills ? { drills } : {}), ...(calls ? { calls } : {}), ...(dailyReviews ? { daily_reviews: dailyReviews } : {}), ...(tagRegistry ? { tag_registry: tagRegistry } : {}), ...(practiceSessions ? { practice_sessions: practiceSessions } : {}), ...(labProjects ? { lab_projects: labProjects } : {}), ...(journalEntries ? { journal_entries: journalEntries } : {}), ...(goals ? { goals } : {}), ...(weekReviews ? { week_reviews: weekReviews } : {}), ...(memories ? { memories } : {}), ...(attachments ? { attachments } : {}), ...(missingObjects.length ? { missing_objects: missingObjects } : {}), realCount, sampleCount, exportedAt };
 }

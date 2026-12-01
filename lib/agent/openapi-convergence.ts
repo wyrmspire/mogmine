@@ -33,10 +33,10 @@ export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
   },
   "/plan-attachments/upload": {
     post: {
-      operationId: "createPlanAttachmentUpload", summary: "Authorize one private plan attachment upload", "x-mogmine-scope": "write",
+      operationId: "createPlanAttachmentUpload", summary: "Authorize one private plan attachment upload (phase 1: pending)", "x-mogmine-scope": "write",
       requestBody: {
         required: true,
-        description: "Metadata for a PNG, JPEG or WebP image no larger than 5 MB. The binary is uploaded directly with the returned token.",
+        description: "Metadata for a PNG, JPEG or WebP image no larger than 5 MB. The binary is uploaded directly with the returned token. No metadata row is written until POST /plan-attachments/confirm verifies the object in storage, so the attachment stays invisible (`pending`) until then.",
         content: json({
           type: "object", additionalProperties: false,
           required: ["id", "plan_id", "captured_at", "mime_type", "byte_size"],
@@ -48,7 +48,29 @@ export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
         }),
       },
       responses: {
-        "200": { description: "Private bucket path and signed upload token.", content: json(ok) },
+        "200": { description: "{ bucket, path, token, expires_in, status: \"pending\" }.", content: json(ok) },
+        ...errors([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]),
+      },
+    },
+  },
+  "/plan-attachments/confirm": {
+    post: {
+      operationId: "confirmPlanAttachmentUpload", summary: "Confirm an uploaded plan attachment (phase 2: ready)", "x-mogmine-scope": "write",
+      requestBody: {
+        required: true,
+        description: "Same metadata as the upload authorization. The server verifies the object is in storage and only then writes the metadata row; 409 means the object is not in storage yet.",
+        content: json({
+          type: "object", additionalProperties: false,
+          required: ["id", "plan_id", "captured_at", "mime_type", "byte_size"],
+          properties: {
+            id: { type: "string", format: "uuid" }, plan_id: { type: "string" }, captured_at: { type: "string", format: "date-time" },
+            mime_type: { type: "string", enum: ["image/png", "image/jpeg", "image/webp"] },
+            byte_size: { type: "integer", minimum: 1, maximum: 5 * 1024 * 1024 }, label: { type: "string", maxLength: 80 }, timeframe: { type: "string", maxLength: 20 },
+          },
+        }),
+      },
+      responses: {
+        "200": { description: "{ attachment_id, status: \"ready\" }.", content: json(ok) },
         ...errors([400, 401, 403, 404, 409, 413, 422, 429, 500, 503]),
       },
     },
