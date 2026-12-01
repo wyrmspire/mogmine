@@ -5,6 +5,7 @@
 // a plan that existed before the trade (docs/24 §2, LV-15).
 
 import { DEFAULT_OWNER_USER_ID, specFor, toTicks } from "./trades.ts";
+import type { PlanAttachment, PlanScopeKind } from "./plan-attachments.ts";
 
 export type PlanPreset =
   | "pre_globex"
@@ -151,6 +152,10 @@ export interface PlanningSession extends SessionScope {
   archived?: boolean;
   /** PS-4: the one lesson the after-session review carries to the next session. Not part of the plan, so no revision. */
   lesson?: string;
+  /** Optional scope kind for shared prep vs account intentions vs practice passes. */
+  scope_kind?: PlanScopeKind;
+  /** Optional chart screenshots / attachments. */
+  attachments?: readonly PlanAttachment[];
 }
 
 export const PLAN_LIMITS = {

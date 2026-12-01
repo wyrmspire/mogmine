@@ -1,6 +1,7 @@
 // Pure planning-session sanitizers (no React, no window). Split out of lib/plans-store.ts so server routes can import the command layer (#185a).
 import { PLAN_LIMITS, PLAN_PRESETS } from "./plans.ts";
 import type { PlannedLevel, PlannedLevelKind, PlanningSession, PlanPreset, PlanRevision } from "./plans.ts";
+import { sanitizePlanAttachment, type PlanScopeKind, type PlanAttachment } from "./plan-attachments.ts";
 import { DEFAULT_OWNER_USER_ID, specFor } from "./trades.ts";
 
 export const trimText = (value: unknown, max: number) =>
@@ -114,6 +115,18 @@ export function sanitizePlanningSession(raw: unknown): PlanningSession | null {
   const passId = accountId && typeof obj.practice_session_id === "string" && obj.practice_session_id.trim()
     ? obj.practice_session_id.trim().slice(0, 200) : null;
 
+  const scopeKind: PlanScopeKind = obj.scope_kind === "shared_prep" || obj.scope_kind === "account_intention" || obj.scope_kind === "practice_pass"
+    ? obj.scope_kind
+    : (passId ? "practice_pass" : accountId ? "account_intention" : "shared_prep");
+
+  const rawAttachments = Array.isArray(obj.attachments) ? obj.attachments : [];
+  const attachments: PlanAttachment[] = [];
+  for (const item of rawAttachments) {
+    const att = sanitizePlanAttachment(item);
+    if (att) attachments.push(att);
+    if (attachments.length >= 10) break;
+  }
+
   return {
     id,
     user_id: userId,
@@ -121,6 +134,8 @@ export function sanitizePlanningSession(raw: unknown): PlanningSession | null {
     ...(accountId ? { account_id: accountId } : {}),
     ...(passId ? { practice_session_id: passId } : {}),
     ...(symbol ? { symbol } : {}),
+    scope_kind: scopeKind,
+    ...(attachments.length > 0 ? { attachments } : {}),
     name,
     preset,
     anchor_time_utc: anchorTimeUtc,

@@ -103,7 +103,21 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
                           {plan.bias}
                         </span>
                       )}
+                      {plan.scope_kind && plan.scope_kind !== "shared_prep" && (
+                        <span className="tag-chip" style={{ fontSize: "0.6875rem", background: "var(--bg-card)", color: "var(--text-muted)" }}>
+                          {plan.scope_kind.replace("_", " ")}
+                        </span>
+                      )}
                     </div>
+                    {plan.attachments && plan.attachments.length > 0 && (
+                      <div style={{ display: "flex", gap: 6, margin: "6px 0" }}>
+                        {plan.attachments.map((att) => (
+                          att.local_data_url ? (
+                            <img key={att.id} src={att.local_data_url} alt={att.label} style={{ width: 36, height: 24, objectFit: "cover", borderRadius: 4, border: "1px solid var(--border-subtle)" }} />
+                          ) : null
+                        ))}
+                      </div>
+                    )}
                     <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: 2, display: "flex", gap: 10, flexWrap: "wrap" }}>
                       <span className="num">{plan.levels.length} {plan.levels.length === 1 ? "level" : "levels"}</span>
                       {plan.watch_playbook_ids.length > 0 && (

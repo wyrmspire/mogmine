@@ -10,6 +10,13 @@ import {
   newPlanningSession,
 } from "@/lib/plans";
 import {
+  type PlanAttachment,
+  type PlanScopeKind,
+  MAX_ATTACHMENT_BYTE_SIZE,
+  ALLOWED_ATTACHMENT_MIME_TYPES,
+  type AllowedAttachmentMimeType,
+} from "@/lib/plan-attachments";
+import {
   addPlan,
   getPlan,
   updatePlan,
@@ -67,6 +74,12 @@ export function PlanSheet({
   );
   const [levels, setLevels] = useState<PlannedLevel[]>(
     existing ? [...existing.levels] : [],
+  );
+  const [scopeKind, setScopeKind] = useState<PlanScopeKind>(
+    existing?.scope_kind ?? "shared_prep",
+  );
+  const [attachments, setAttachments] = useState<PlanAttachment[]>(
+    existing?.attachments ? [...existing.attachments] : [],
   );
 
   const symbol = "MES";
@@ -152,6 +165,8 @@ export function PlanSheet({
         watch_playbook_ids: selectedPlaybookIds,
         observations,
         levels,
+        scope_kind: scopeKind,
+        attachments,
       });
       showToast(`Updated ${name}`);
     } else {
@@ -174,7 +189,13 @@ export function PlanSheet({
         levels,
         now: new Date().toISOString(),
       });
-      addPlan(newPlan);
+      // Attach scope_kind and attachments
+      const finalPlan = {
+        ...newPlan,
+        scope_kind: scopeKind,
+        attachments,
+      };
+      addPlan(finalPlan);
       if (pass && !pass.plan_id) void updatePracticeSession({ workspace, writeTargets: prefs.writeAccountByWorkspace, accounts }, pass.id, { plan_id: newPlan.id });
       showToast(`Saved ${name}`);
     }
@@ -326,6 +347,89 @@ export function PlanSheet({
               onChange={(e) => setObservations(e.target.value)}
               placeholder="Key levels to watch, news events, structure, or execution reminders…"
             />
+          </div>
+
+          {/* Scope Kind & Chart Screenshot Attachments */}
+          <div className="chip-group" style={{ marginTop: 14 }}>
+            <h4>Plan Scope & Chart Screenshot</h4>
+            <div className="chip-row" style={{ marginBottom: 10 }}>
+              {(["shared_prep", "account_intention", "practice_pass"] as PlanScopeKind[]).map((sk) => (
+                <button
+                  key={sk}
+                  type="button"
+                  className="chip"
+                  style={{ minHeight: 44, textTransform: "capitalize" }}
+                  aria-pressed={scopeKind === sk}
+                  onClick={() => setScopeKind(sk)}
+                >
+                  {sk.replace("_", " ")}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+              <label className="btn-secondary" style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", minHeight: 44, cursor: "pointer", textAlign: "center" }}>
+                <span>📷 Attach Chart Screenshot</span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  style={{ display: "none" }}
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    if (file.size > MAX_ATTACHMENT_BYTE_SIZE) {
+                      showToast("Image exceeds 5MB limit");
+                      return;
+                    }
+                    if (!ALLOWED_ATTACHMENT_MIME_TYPES.includes(file.type as AllowedAttachmentMimeType)) {
+                      showToast("Unsupported image format (use PNG, JPEG, WEBP)");
+                      return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const dataUrl = reader.result as string;
+                      if (!dataUrl) return;
+                      const newAtt: PlanAttachment = {
+                        id: `att-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                        kind: "chart_screenshot",
+                        label: file.name.slice(0, 80),
+                        mime_type: file.type as AllowedAttachmentMimeType,
+                        byte_size: file.size,
+                        local_data_url: dataUrl,
+                        captured_at: new Date().toISOString(),
+                      };
+                      setAttachments((prev) => [...prev, newAtt]);
+                      showToast("Screenshot attached");
+                    };
+                    reader.readAsDataURL(file);
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+
+              {attachments.length > 0 && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(90px, 1fr))", gap: 8, marginTop: 6 }}>
+                  {attachments.map((att, idx) => (
+                    <div key={att.id} style={{ position: "relative", background: "var(--bg-inset)", border: "1px solid var(--border-subtle)", borderRadius: 6, padding: 4, textAlign: "center" }}>
+                      {att.local_data_url && (
+                        <img src={att.local_data_url} alt={att.label} style={{ width: "100%", height: 60, objectFit: "cover", borderRadius: 4 }} />
+                      )}
+                      <div style={{ fontSize: "0.6875rem", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", marginTop: 2 }}>
+                        {att.label}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
+                        style={{ position: "absolute", top: 2, right: 2, background: "rgba(0,0,0,0.7)", color: "#fff", border: "none", borderRadius: "50%", width: 22, height: 22, fontSize: "0.75rem", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 }}
+                        aria-label="Remove attachment"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
 
           <p className="note-state" role="status">{saveText}</p>
