@@ -249,3 +249,61 @@ test("HTTP: open, foreign-symbol and missing trades are refused", async () => {
   assert.equal((await post(["read"], { trade_id: "zz", skills: ["sessionClock@1"] }, commandsWith(null))).response.status, 404);
   assert.equal((await post(["read"], { trade_id: "t1", skills: ["nope@1"] }, commandsWith(trade()))).response.status, 422);
 });
+
+// ---- W13: practice cursor and frozen R basis ----------------------------------------------------------------------------
+
+function commandsPass(tradeRecord: unknown, cursor: string, extra: { pass?: Record<string, unknown>; seen?: string[] } = {}): JournalCommands {
+  const pass = { id: "p1", account_id: null, cursor_time: cursor, ...extra.pass };
+  return {
+    read: async (key: string) => {
+      extra.seen?.push(key);
+      if (key === "practice_sessions") return { ok: true, value: { record: pass } };
+      return tradeRecord ? { ok: true, value: { record: tradeRecord } } : { ok: false, error: { code: "not_found", message: "No such trade." } };
+    },
+    list: async () => ({ ok: true, value: [] }),
+    readSingleton: async () => ({ ok: true, value: null }),
+  } as unknown as JournalCommands;
+}
+
+test("HTTP: practice_session_id rejects `at` after the replay cursor", async () => {
+  const cursor = "2026-11-25T14:30:00.000Z";
+  const r = await post(["read"], { symbol: "MES", at: AT, skills: ["sessionClock@1"], practice_session_id: "p1" }, commandsPass(null, cursor));
+  assert.equal(r.response.status, 422);
+  assert.match(r.json.error?.message ?? "", /replay cursor/);
+});
+
+test("HTTP: cursor clamps loaded bars; data_cutoff never passes it", async () => {
+  const cursor = "2026-11-25T14:50:00.000Z";
+  const r = await post(["read"], { symbol: "MES", at: cursor, skills: ["sessionClock@1"], practice_session_id: "p1" }, commandsPass(null, cursor));
+  assert.equal(r.response.status, 200);
+  assert.equal(r.json.data?.results[0].inputs.data_cutoff, cursor);
+  assert.equal((r.json.data as Record<string, unknown>).replay_cursor, cursor);
+});
+
+test("HTTP: a trade linked to a pass uses its cursor; measures past the cursor are refused", async () => {
+  const linked = trade({ practice_session_id: "p1" });
+  const seen: string[] = [];
+  const featureOnly = await post(["read"], { trade_id: "t1", skills: ["sessionClock@1"] }, commandsPass(linked, "2026-11-25T14:41:00.000Z", { seen }));
+  assert.equal(featureOnly.response.status, 200);
+  assert.ok(seen.includes("practice_sessions"));
+  const measure = await post(["read"], { trade_id: "t1", skills: ["forwardReturn@1"], params: { "forwardReturn@1": { forwardMinutes: 10 } } }, commandsPass(linked, "2026-11-25T14:41:00.000Z"));
+  assert.equal(measure.response.status, 422);
+  assert.match(measure.json.error?.message ?? "", /cursor/);
+  const early = await post(["read"], { trade_id: "t1", skills: ["sessionClock@1"] }, commandsPass(linked, "2026-11-25T14:30:00.000Z"));
+  assert.equal(early.response.status, 422);
+  const mismatch = await post(["read"], { trade_id: "t1", practice_session_id: "other", skills: ["sessionClock@1"] }, commandsPass(linked, "2026-11-25T15:00:00.000Z"));
+  assert.equal(mismatch.response.status, 422);
+});
+
+test("HTTP: frozen r_size_cents and r_basis flag", async () => {
+  type Data = { r_basis: string; r_size_usd: number; trade_frozen: { r_size_cents: number | null; risk_cents: number | null } };
+  const frozen = await post(["read"], { trade_id: "t1", skills: ["sessionClock@1"] }, commandsWith(trade({ r_size_cents: 12_500, risk_cents: 6_250 })));
+  const fd = frozen.json.data as unknown as Data;
+  assert.equal(fd.r_basis, "trade");
+  assert.equal(fd.r_size_usd, 125);
+  assert.equal(fd.trade_frozen.risk_cents, 6_250);
+  const fallback = await post(["read"], { trade_id: "t1", skills: ["sessionClock@1"] }, commandsWith(trade()));
+  const bd = fallback.json.data as unknown as Data;
+  assert.equal(bd.r_basis, "preferences");
+  assert.equal(bd.r_size_usd, 300);
+});
