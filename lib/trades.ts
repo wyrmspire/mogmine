@@ -178,6 +178,8 @@ export interface TradeRecord {
   annotations_modified?: boolean;
   /** W10: the Practice pass (PracticeSession) this trade belongs to. Kept only alongside an account. */
   practice_session_id?: string | null;
+  /** When the work was done: server-stamped (ISO UTC) once on creation. Absent on older trades (see lib/activity-time.ts). */
+  recorded_at?: string | null;
   /** Who created the trade, stamped once by the server on an agent create. Absent on user-made and older trades. */
   created_by?: import("./agent/provenance.ts").TradeOrigin;
   /** Non-secret provenance for agent-authored note fields; absent on legacy records. */
@@ -1063,6 +1065,8 @@ export function normalizeTrade(raw: Partial<TradeRecord> & Pick<TradeRecord, "id
   const passId = typeof raw.practice_session_id === "string" ? raw.practice_session_id.trim().slice(0, 200) : "";
   if (passId && typeof raw.account_id === "string" && raw.account_id) trade.practice_session_id = passId;
   else delete trade.practice_session_id;
+  if (typeof raw.recorded_at === "string" && Number.isFinite(Date.parse(raw.recorded_at))) trade.recorded_at = new Date(raw.recorded_at).toISOString();
+  else delete trade.recorded_at;
   if (isTradeOrigin(raw.created_by)) trade.created_by = { actor: "agent", token_prefix: raw.created_by.token_prefix, at: raw.created_by.at };
   else delete trade.created_by;
   if (canonicalTicker) trade.yahoo_ticker = canonicalTicker;

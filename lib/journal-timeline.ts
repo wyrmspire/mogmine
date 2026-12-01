@@ -1,6 +1,7 @@
 // The journal chronology: one derived list over plans, trades, Practice passes, Lab work, reviews and written entries.
 // Order is by ACTUAL activity time (when the work was done). `market_at` is the replay/market moment, shown separately.
 // Practice vs Trading comes from the account's classification; accounts that are unknown or unassigned stay "unassigned".
+import { passActivityAt, planActivityAt, tradeActivityAt } from "./activity-time.ts";
 import { accountEnvironment, type TradingAccount } from "./accounts.ts";
 import type { DailyReview } from "./daily-review.ts";
 import type { CheckIn, JournalEntry, JournalEntryKind } from "./journal-entries.ts";
@@ -56,12 +57,11 @@ const excerpt = (body: string) => { const one = body.replace(/\s+/g, " ").trim()
 
 export function buildJournalTimeline(input: JournalTimelineInput): JournalTimelineItem[] {
   const environments = new Map((input.accounts ?? []).map((account) => [account.id, accountEnvironment(account)] as const));
-  const passes = new Map((input.practiceSessions ?? []).map((session) => [session.id, session] as const));
   const workspaceOf = (accountId: string | null | undefined): JournalWorkspace => (accountId ? environments.get(accountId) ?? "unassigned" : "unassigned");
   const items: JournalTimelineItem[] = [];
 
   for (const plan of input.plans ?? []) {
-    const activity = iso(plan.created_at) ?? iso(plan.updated_at);
+    const activity = planActivityAt(plan);
     if (activity) items.push({ kind: "plan", record_id: plan.id, activity_at: activity, market_at: plan.session_date,
       workspace: workspaceOf(plan.account_id), account_id: plan.account_id ?? null,
       practice_session_id: plan.practice_session_id ?? null, pass_id: plan.practice_session_id ?? null,
@@ -69,15 +69,14 @@ export function buildJournalTimeline(input: JournalTimelineInput): JournalTimeli
   }
   for (const trade of input.trades ?? []) {
     const workspace = workspaceOf(trade.account_id);
-    const pass = trade.practice_session_id ? passes.get(trade.practice_session_id) : undefined;
-    // A Practice trade's own times are replay market times; the work was done while its pass was being worked.
-    const activity = (workspace === "practice" && pass ? iso(pass.updated_at) ?? iso(pass.started_at) : null) ?? iso(trade.exit_time) ?? iso(trade.entry_time);
+    // One activity-time policy (lib/activity-time.ts): a Practice trade's own times are replay market times.
+    const activity = tradeActivityAt(trade, input.practiceSessions ?? []);
     if (activity) items.push({ kind: "trade", record_id: trade.id, activity_at: activity, market_at: trade.exit_time ?? trade.entry_time,
       workspace, account_id: trade.account_id, practice_session_id: trade.practice_session_id ?? null, pass_id: trade.practice_session_id ?? null,
       title: `${trade.symbol} ${trade.direction}`, summary: trade.status === "closed" ? "Trade closed" : "Trade opened", href: tradeHref(trade.id) });
   }
   for (const session of input.practiceSessions ?? []) {
-    const activity = iso(session.updated_at) ?? iso(session.started_at);
+    const activity = passActivityAt(session);
     if (activity) items.push({ kind: "practice-session", record_id: session.id, activity_at: activity,
       market_at: session.cursor_time || session.market_date, workspace: workspaceOf(session.account_id), account_id: session.account_id,
       practice_session_id: session.id, pass_id: session.id, title: session.title, summary: `Practice session · ${session.status}`, href: PRACTICE_HREF });
