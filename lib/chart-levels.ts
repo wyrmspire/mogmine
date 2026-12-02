@@ -59,6 +59,35 @@ export function levelRole(level: Pick<LineSource, "type" | "price">, referencePr
   return level.price > referencePrice ? "resistance" : "support";
 }
 
+/** The paint slot a level's colour comes from, before a surface resolves it to a hex. */
+export type LevelColorSlot = "resistance" | "support" | "neutral" | "settlement";
+
+const ADR_HIGH = /\bhigh\b/i;
+const ADR_LOW = /\blow\b/i;
+
+/**
+ * Which colour slot paints a level — the owner's grammar (2026-12-02): colour carries role.
+ * Resistance and support stand as drawn. An ADR band is read from its name ("ADR High" paints as
+ * resistance, "ADR Low" as support; a name that reads neither way, or both, is never guessed and
+ * stays neutral). The settlement family (settlement, PDC, settle, 3 PM close) leaves neutral grey
+ * for the settlement slot: PDC is the settlement fallback, so the prior day close reads the same.
+ * One decision shared by the SVG renderer (lib/chart-svg/theme.ts) and the interactive chart
+ * (lib/theme.ts), so the surfaces cannot drift; each resolves the slot through its own tokens.
+ */
+export function levelColorSlot(role: LevelRole, names: string): LevelColorSlot {
+  if (role === "resistance") return "resistance";
+  if (role === "support") return "support";
+  if (role === "adr") {
+    const high = ADR_HIGH.test(names);
+    const low = ADR_LOW.test(names);
+    if (high && !low) return "resistance";
+    if (low && !high) return "support";
+  }
+  // Only the neutral role and an unread ADR band reach here: the rest returned above.
+  if (SETTLEMENT_LABEL.test(names)) return "settlement";
+  return "neutral";
+}
+
 /** One line per exact price, highest first. Levels at the same tick share one label. */
 export function levelLines(levels: readonly LineSource[], referencePrice: number, symbol: string): LevelLine[] {
   const byTick = new Map<number, LineSource[]>();

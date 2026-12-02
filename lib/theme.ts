@@ -1,6 +1,8 @@
 // Theme values for Canvas code. Read from the CSS variables once into this small store and re-read
 // only when a slider, preset or palette changes — never per frame (Invariant 5, AGENTS §3b-7, docs/08 §2).
 import { withAlpha } from "./chart-paint.ts";
+import { levelColorSlot } from "./chart-levels.ts";
+import type { LevelRole } from "./chart-levels.ts";
 
 export interface ChartTheme {
   chartBg: string;
@@ -31,6 +33,8 @@ export interface ChartTheme {
   levelSupport: string;
   levelAdr: string;
   levelNeutral: string;
+  /** Settlement-family level colour (`--level-settlement`, LV-08). Optional: literal themes omit it and `chartLevelColor` falls back to the grammar turquoise. */
+  levelSettlement?: string;
   levelLabelText: string;
   /** Opacity of the level pill's background over the chart (`--level-label-bg-alpha`, LB-2). Optional: literal themes (shareCard) omit it and paint at 0.95. */
   levelLabelBgAlpha?: number;
@@ -93,6 +97,7 @@ function read(): ChartTheme {
     levelSupport: value("--level-support"),
     levelAdr: value("--level-adr"),
     levelNeutral: value("--level-neutral"),
+    levelSettlement: value("--level-settlement"),
     levelLabelText: value("--level-label-text"),
     levelLabelBgAlpha: Number.isFinite(labelAlpha) ? labelAlpha : 0.95,
     vwap,
@@ -112,6 +117,23 @@ function read(): ChartTheme {
     fontMono: value("--font-mono"),
     fontSans: value("--font-sans"),
   };
+}
+
+/** The grammar turquoise for the settlement family (docs/12 LV-08), when a literal theme omits `levelSettlement`. */
+const LEVEL_SETTLEMENT_DEFAULT = "#4FB3A9";
+
+/**
+ * The paint colour for a level on the interactive chart — the same role grammar as the SVG renderer:
+ * the slot decision is shared (levelColorSlot, lib/chart-levels.ts) and resolved through this theme's
+ * tokens (Invariant 5). An ADR band whose name reads neither way takes the ADR token, the neutral
+ * fallback; it is never guessed red or green.
+ */
+export function chartLevelColor(theme: ChartTheme, role: LevelRole, names: string): string {
+  const slot = levelColorSlot(role, names);
+  if (slot === "settlement") return theme.levelSettlement ?? LEVEL_SETTLEMENT_DEFAULT;
+  if (slot === "resistance") return theme.levelResistance;
+  if (slot === "support") return theme.levelSupport;
+  return role === "adr" ? theme.levelAdr : theme.levelNeutral;
 }
 
 export function vwapBandColors(t: Pick<ChartTheme, "vwap" | "vwapBand1" | "vwapBand2">) {

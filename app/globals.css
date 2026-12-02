@@ -57,11 +57,14 @@
   --call-paid: var(--profit-text);
   --call-cost: var(--loss-text);
 
-  /* Level styles (docs/12 §5, docs/24 §3, Invariant 5) */
-  --level-resistance: #ef4444;
-  --level-support: #10b981;
-  --level-adr: #f5b544;
+  /* Level styles (docs/12 §5, docs/24 §3, Invariant 5). Colours follow the owner's role grammar
+     (2026-12-02, LV-08): muted red resistance, muted green support, turquoise settlement family.
+     --level-adr is only the fallback for a band whose name reads neither way. */
+  --level-resistance: #d96c64;
+  --level-support: #5fa271;
+  --level-adr: #9ca3af;
   --level-neutral: #9ca3af;
+  --level-settlement: #4fb3a9;
   --level-label-text: #ffffff;
   --level-label-bg-alpha: 0.95;
   /* Session VWAP line (IND-1). Not gold, not profit or loss. */
@@ -114,8 +117,7 @@
   --chip-warn-bg: #5b4a8a;
   --box-actual: #60a5fa;
   --call-ink: #e5e7eb; /* blue means profit here, so calls go silver */
-  --level-resistance: #f97316;
-  --level-support: #3b82f6;
+  /* Levels keep the role grammar in this palette too (docs/12 LV-08): no --level-* overrides. */
 }
 
 /* ───────────────────────── Base ───────────────────────── */
