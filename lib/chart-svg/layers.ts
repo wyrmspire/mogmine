@@ -49,12 +49,21 @@ export function positionZoneRects(xAt: (ms: number) => number, y: (p: number) =>
 
 const HALO = (t: SvgTheme) => `stroke="${t.bg}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"`;
 const RANK: Record<LevelRole, number> = { adr: 3, resistance: 2, support: 2, neutral: 1 };
-/** Dash style repeats the role so levels never rely on colour alone. */
-const DASH: Record<LevelRole, string> = { resistance: "7 4", support: "", adr: "2 3 7 3", neutral: "1.5 3.5" };
 
-/** Truth classes (docs/35 §5): verified draws solid, plan dashed, hypothetical dotted; annotation keeps the item's own
- * dash but draws muted with an agent marker. `null` keeps the layer's own dash. No truth: the layer's own style, unchanged. */
+/** Truth classes (docs/35 §5) for position lines: verified draws solid, plan dashed, hypothetical dotted; annotation
+ * keeps the item's own dash but draws muted with an agent marker. `null` keeps the layer's own dash. No truth: the
+ * layer's own style, unchanged. Level rays no longer take their dash from here — see LEVEL_DASH. */
 const TRUTH_DASH: Record<TruthClass, string | null> = { verified: "", plan: "7 4", hypothetical: "2 3", annotation: null };
+
+/** Level rays are dashed, full stop (the owner's grammar, 2026-12-02 refinement): verified and plan alike —
+ * the grammar wins over the docs/35 truth dash for levels, and the old role-based dash variation is retired
+ * (colour carries role now). Only the hypothetical keeps the dotted truth dash (TRUTH_DASH) plus its HYP tag,
+ * so invented levels still stand apart. */
+const LEVEL_DASH = "7 4";
+
+/** One light wash for every zone fill (the owner's grammar, 2026-12-02 refinement): shelves and position
+ * zones share the same subtle opacity; the hairline edges carry the boundary. */
+const ZONE_FILL_OPACITY = "0.1";
 const TRUTH_ORDER: TruthClass[] = ["verified", "plan", "hypothetical", "annotation"];
 
 export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass }
@@ -108,10 +117,10 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   const lines = visible.map((l) => {
     const y = c.y(l.price);
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
-    const dashValue = l.truth ? (TRUTH_DASH[l.truth] ?? DASH[l.role]) : DASH[l.role];
+    const dashValue = l.truth === "hypothetical" ? TRUTH_DASH.hypothetical : LEVEL_DASH;
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
     return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`
-      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="9" font-weight="500" fill="${color}" fill-opacity="0.85" ${HALO(t)}>${esc(levelName(l))}</text>`;
+      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`;
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -151,7 +160,7 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
     const labelY = roomy ? y1 + 13 : y1 - 4;
     return [
       `<g class="shelf"><title>${esc(`${s.label}: ${s.constituents.join(", ")}`)}</title>`
-      + `<rect x="${fx(c.left)}" y="${fx(y1)}" width="${fx(c.right - c.left)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="0.16"/>`
+      + `<rect x="${fx(c.left)}" y="${fx(y1)}" width="${fx(c.right - c.left)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
       + `<line x1="${fx(c.left)}" y1="${fx(y1)}" x2="${fx(c.right)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
       + `<line x1="${fx(c.left)}" y1="${fx(y2)}" x2="${fx(c.right)}" y2="${fx(y2)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
       + `<text x="${fx(c.left + 6)}" y="${fx(labelY)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
@@ -168,7 +177,7 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
 export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInput[]): string {
   const { t } = c;
   const label = (x: number, y: number, s: string, color: string, anchor = "end") =>
-    `<text x="${fx(x)}" y="${fx(y)}" text-anchor="${anchor}" font-size="9" font-weight="500" fill="${color}" fill-opacity="0.85" ${HALO(t)}>${esc(s)}</text>`;
+    `<text x="${fx(x)}" y="${fx(y)}" text-anchor="${anchor}" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(s)}</text>`;
   const out = positions.map((p) => {
     const x0 = c.xAt(Date.parse(p.entry_at));
     const x1 = p.exit_at ? c.xAt(Date.parse(p.exit_at)) : c.right;
@@ -190,7 +199,7 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
       const below = y > yE;
       const name = kind === "risk" ? "STOP" : "TARGET";
       parts.push(
-        `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="0.18"/>`
+        `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
         + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dashAttr(kind)}/>`
         + label(x0 + w - 4, below ? y + 11 : y - 4, `${name} ${formatPrice(target, c.symbol)}`, color),
       );
@@ -243,7 +252,7 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
   return out.length ? `<g class="positions" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
-const NOTE_CHAR_PX = 5.7; // per-character advance at the 9.5 px note font, matching the fit() estimates
+const NOTE_CHAR_PX = 5.4; // per-character advance at the 9 px note font, matching the fit() estimates
 const PLATE_PAD_X = 3;
 const PLATE_H = 15;
 const PLATE_BASELINE = 10.5; // text baseline below the plate's top edge
@@ -312,7 +321,7 @@ export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInp
         : "";
       out.push(`<g class="note">${leader}`
         + `<rect class="note-plate" x="${fx(px)}" y="${fx(top)}" width="${fx(plateW)}" height="${PLATE_H}" rx="3" fill="${t.bg}" fill-opacity="0.92" stroke="${color}" stroke-opacity="0.3"/>`
-        + `<text x="${fx(px + PLATE_PAD_X)}" y="${fx(top + PLATE_BASELINE)}" font-size="9.5" fill="${color}">${esc(text)}</text>${dot}</g>`);
+        + `<text x="${fx(px + PLATE_PAD_X)}" y="${fx(top + PLATE_BASELINE)}" font-size="9" fill="${color}">${esc(text)}</text>${dot}</g>`);
       continue;
     }
     const above = y < c.top;

@@ -89,14 +89,16 @@ test("render: the stepped stop path and partial exits are drawn", () => {
 
 // ---- truth styling ------------------------------------------------------------------------------------------------------
 
-test("truth: levels draw solid, dashed, dotted-and-tagged, or muted by class", () => {
+test("truth: levels draw dashed, dotted-and-tagged, or muted by class (owner's grammar: level rays are dashed)", () => {
   const levelDoc = (truth?: TruthClass): ChartDocument => {
     const parsed = parseChartDocument({ ...BASE, layers: {} });
     if (!parsed.ok) throw new Error(parsed.error);
     return { ...parsed.value, layers: { levels: [{ price: 5999, label: "PDH", role: "resistance", ...(truth ? { truth } : {}) }] } };
   };
   const verified = renderChartSvg(levelDoc("verified"), BARS);
-  assert.doesNotMatch(verified, /stroke-dasharray/, "a verified level is solid (nothing else in this chart dashes)");
+  // Owner's grammar refinement (2026-12-02) overrides the docs/35 solid ray FOR LEVELS ONLY: verified
+  // and plan level rays both dash. Position lines below keep the truth styling untouched.
+  assert.match(verified, /stroke-dasharray="7 4"/, "a verified level is dashed (owner's grammar, 2026-12-02)");
   const plan = renderChartSvg(doc({ levels: [{ price: 5999, label: "PDH", role: "resistance", truth: "plan" }] }), BARS);
   assert.match(plan, /stroke-dasharray="7 4"/);
   const hyp = renderChartSvg(doc({ levels: [{ price: 5999, label: "PDH", role: "resistance", truth: "hypothetical" }] }), BARS);
