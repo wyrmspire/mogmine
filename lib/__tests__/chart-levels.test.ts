@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelLines, levelRole, missingCandleLevels, stackLabels, tradeLevelWindows, tradeLevels } from "../chart-levels.ts";
+import { levelColorSlot, levelLines, levelRole, missingCandleLevels, stackLabels, tradeLevelWindows, tradeLevels } from "../chart-levels.ts";
 import { computeLevelsFromInputs } from "../levels.ts";
 import type { Candle } from "../trades.ts";
 import fixture from "../../fixtures/levelsets/MES-2026-11-12.json" with { type: "json" };
@@ -160,4 +160,24 @@ test("PS-3 regression for #158: a plan saved from the sheet carries its instrume
   assert.equal(saved.symbol, "MES");
   assert.equal(saved.user_id, "demo-owner");
   assert.equal(plannedLineSources([saved], entry).length, 1);
+});
+
+test("levelColorSlot: colour carries role, ADR reads its name, settlement leaves grey (owner grammar, 2026-12-02)", () => {
+  assert.equal(levelColorSlot("resistance", "PDH"), "resistance");
+  assert.equal(levelColorSlot("resistance", "Settlement"), "resistance", "the role stands over the name");
+  assert.equal(levelColorSlot("support", "PDL"), "support");
+  assert.equal(levelColorSlot("support", "ONL"), "support");
+  assert.equal(levelColorSlot("neutral", "PDC"), "settlement", "PDC is the settlement fallback: turquoise");
+  assert.equal(levelColorSlot("neutral", "PDC (proxy)"), "settlement", "the proxy reads the same");
+  assert.equal(levelColorSlot("neutral", "Settlement"), "settlement");
+  assert.equal(levelColorSlot("neutral", "3 PM Close"), "settlement");
+  assert.equal(levelColorSlot("neutral", "PP"), "neutral", "the pivot stays grey");
+  assert.equal(levelColorSlot("neutral", "POC"), "neutral", "the POC stays grey");
+  assert.equal(levelColorSlot("adr", "ADR High"), "resistance");
+  assert.equal(levelColorSlot("adr", "ADR inner high"), "resistance");
+  assert.equal(levelColorSlot("adr", "ADR Low"), "support");
+  assert.equal(levelColorSlot("adr", "ADR inner low"), "support");
+  assert.equal(levelColorSlot("adr", "PDH / ADR High"), "resistance", "a merged name still reads");
+  assert.equal(levelColorSlot("adr", "ADR"), "neutral", "a name that reads neither way is not guessed");
+  assert.equal(levelColorSlot("adr", "ADR High / ADR Low"), "neutral", "both ways is a guess too far");
 });

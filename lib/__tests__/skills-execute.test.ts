@@ -307,3 +307,38 @@ test("HTTP: frozen r_size_cents and r_basis flag", async () => {
   assert.equal(bd.r_basis, "preferences");
   assert.equal(bd.r_size_usd, 300);
 });
+
+test("trade mode: a bracket that outlives the trade is coverage with a precise detail, not a load failure", () => {
+  // TRADE is long, stop 5890 / target 5930; the synthetic bars range ~5900-5910, so neither is touched
+  // before the exit, and the default 60-minute hold runs past the 30-minute trade. The measure series
+  // ends at the exit by design, so the honest report is that the hold outlived the loaded bars.
+  const [run] = ok(executeSkills({ skillRefs: ["bracketOutcome@1"], bars: BARS, at: AT, trade: TRADE, rSizeUsd: 300 }));
+  assert.equal(run.status, "unavailable");
+  assert.equal(run.unavailable?.reason, "coverage");
+  assert.doesNotMatch(run.unavailable?.detail ?? "", /are not loaded/);
+  assert.match(run.unavailable?.detail ?? "", /end before the hold/);
+});
+
+test("trade mode: structureStop defaults its side from the trade (a short gets a stop above entry)", () => {
+  const short: TradeEvidence = { entryMs: ENTRY, exitMs: EXIT, side: "short", stop: 5915, target: 5895 };
+  const [run] = ok(executeSkills({ skillRefs: ["structureStop@1"], bars: BARS, at: AT, trade: short, rSizeUsd: 300 }));
+  assert.equal(run.status, "ok");
+  assert.equal(run.params.side, "short", "side is filled from the trade and echoed in the run params");
+  // Expected: highest high of the 15-bar lookback ending at the decision bar, plus the default 2 ticks.
+  const closed = BARS.filter((b) => b.time + MIN <= ENTRY);
+  const decision = closed[closed.length - 1];
+  const windowStart = decision.time - 14 * MIN;
+  const extreme = Math.max(...closed.filter((b) => b.time >= windowStart).map((b) => b.high));
+  assert.equal(run.values?.stopPrice, extreme + 0.5);
+  assert.ok((run.values?.stopPrice as number) > decision.close, "a short's stop sits above the entry close");
+});
+
+test("trade mode: a caller's explicit side still wins over the trade default", () => {
+  const short: TradeEvidence = { entryMs: ENTRY, exitMs: EXIT, side: "short", stop: 5915, target: 5895 };
+  const [run] = ok(executeSkills({
+    skillRefs: ["structureStop@1"], params: { "structureStop@1": { side: "long" } },
+    bars: BARS, at: AT, trade: short, rSizeUsd: 300,
+  }));
+  assert.equal(run.status, "ok");
+  assert.equal(run.params.side, "long");
+});
