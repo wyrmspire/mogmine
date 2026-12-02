@@ -13,7 +13,8 @@ import { layoutPills } from "../lib/label-stack.ts";
 import { hitLevel, selectAxisTagGroups } from "../lib/level-hit-test.ts";
 import type { LevelHit } from "../lib/level-hit-test.ts";
 import { formatPrice } from "../lib/format.ts";
-import type { LevelLine, LevelPill, LevelRole } from "@/lib/chart-levels";
+import type { LevelLine, LevelPill } from "@/lib/chart-levels";
+import { chartLevelColor } from "../lib/theme.ts";
 import type { ChartTheme } from "@/lib/theme";
 import type { LevelLabelsMode } from "@/lib/prefs-sanitize";
 
@@ -47,15 +48,9 @@ export function computeLevelRightOffsetBars(pillCount: number, pillWidthPx: numb
   return pillCount > 0 && barSpacing > 0 ? Math.ceil((pillWidthPx + PILL_GAP_PX) / barSpacing) : 0;
 }
 
-function pillColor(theme: ChartTheme, pill: Pick<LevelPill, "role" | "tone">) {
+function pillColor(theme: ChartTheme, pill: Pick<LevelPill, "role" | "tone">, names: string) {
   if (pill.tone) return pill.tone === "risk" ? theme.risk : pill.tone === "profit" ? theme.profit : pill.tone === "entry" ? theme.textPrimary : theme.textMuted;
-  return roleColor(theme, pill.role);
-}
-
-function roleColor(theme: ChartTheme, role: LevelRole) {
-  return role === "resistance" ? theme.levelResistance
-    : role === "support" ? theme.levelSupport
-      : role === "adr" ? theme.levelAdr : theme.levelNeutral;
+  return chartLevelColor(theme, pill.role, names);
 }
 
 export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
@@ -113,11 +108,17 @@ export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
         coordinate,
         text: () => formatPrice(group.price, this.symbol),
         textColor: () => theme.levelLabelText,
-        backColor: () => roleColor(theme, group.role),
+        backColor: () => chartLevelColor(theme, group.role, this.namesFor(group)),
         visible: () => { const y = coordinate(); return y >= 0 && y <= paneHeight; },
         tickVisible: () => true,
       };
     });
+  }
+
+  /** The merged level names behind a pill, recovered from its member lines: the colour decision reads names (LV-08). */
+  private namesFor(pill: Pick<LevelPill, "lineTicks">): string {
+    const byTick = new Map(this.lines.map((line) => [line.price_ticks, line.names]));
+    return pill.lineTicks.map((ticks) => byTick.get(ticks)).filter((names): names is string => names != null).join(" / ");
   }
 
   /** The level under a tap at CSS `(x, y)`: a ray within 10 px (and across its drawn span), or a zone. Null when none. */
@@ -176,10 +177,11 @@ export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
           if (!span) continue;
           const y = Math.round(raw) + 0.5;
           const faded = !tap && faint.has(line.price_ticks);
-          // Settlement levels (PDC, 3 PM close, settle) are quiet dotted neutral rays (Q-7).
+          // Settlement levels (PDC, 3 PM close, settle) stay quiet dotted rays (Q-7); the colour
+          // decision is the shared role grammar, so the settlement family paints turquoise (LV-08).
           const settlement = line.settlement === true;
           ctx.globalAlpha = faded ? 0.3 : settlement ? 0.6 : 0.8;
-          ctx.strokeStyle = settlement ? theme.levelNeutral : roleColor(theme, line.role);
+          ctx.strokeStyle = chartLevelColor(theme, line.role, line.names);
           ctx.setLineDash(settlement ? [1, 3] : line.proxy ? [4, 4] : []);
           ctx.beginPath();
           ctx.moveTo(span.x0, y);
@@ -194,7 +196,7 @@ export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
           const right = pane.width - RIGHT_INSET;
           const left = right - width;
           const top = Math.round(at - PILL_HEIGHT / 2);
-          const color = pillColor(theme, pill);
+          const color = pillColor(theme, pill, this.namesFor(pill));
           ctx.setLineDash([]);
           ctx.globalAlpha = 1;
           if (Math.abs(at - y) > 1) {

@@ -145,11 +145,14 @@ Thursday examples:
 
 | Role | Token | Default | Used for |
 | :--- | :--- | :--- | :--- |
-| `resistance` | `--level-resistance` | red `#EF4444` | Levels above price at markup time |
-| `support` | `--level-support` | green `#22C55E` | Levels below price |
-| `adr` | `--level-adr` | yellow `#EAB308` | Any zone that contains an ADR band |
-| `neutral` | `--level-neutral` | gray `#9CA3AF` | Opens, pivot, settlement |
+| `resistance` | `--level-resistance` | muted red `#D96C64` | Levels above price at markup time |
+| `support` | `--level-support` | muted green `#5FA271` | Levels below price |
+| `adr` | `--level-adr` | gray `#9CA3AF` | Fallback only: an ADR band whose name reads neither way (below) |
+| `neutral` | `--level-neutral` | gray `#9CA3AF` | Opens, pivot |
+| `settlement` | `--level-settlement` | turquoise `#4FB3A9` | Settlement, PDC, settle, 3 PM close |
 | label text | `--level-label-text` | white `#FFFFFF` | All level labels |
+
+An ADR band takes its colour from its name: `ADR High` paints as resistance, `ADR Low` as support; a name that reads neither way (or both) is never guessed and takes the `adr` fallback. The slot decision is one shared function (`levelColorSlot`, lib/chart-levels.ts) used by both the interactive chart and the SVG renderer, so the two surfaces cannot drift (owner's grammar, 2026-12-02).
 
 **LV-09 — Drawing.**
 
@@ -162,7 +165,7 @@ Thursday examples:
 | Price axis | The live daily set may show axis tags. This is a user toggle, off by default. Archived and history items never cast prices onto the axis (LV-18). |
 | Offscreen | Distant zones do not compress the price scale. They are listed as offscreen in the context list (docs/11 §3). |
 | Lock | Published levels are locked. Editing creates a new revision (LV-11). |
-| Colour-blind preset | The label text also carries the role. In the colour-blind preset, support and resistance swap to blue and orange (UX-80). |
+| Colour-blind preset | The label text also carries the role. The preset recolours candles and zones, but levels keep the role grammar above in every palette (owner, 2026-12-02). |
 
 **Built (2026-11-26):**
 - **Labels behind candles (`LB-A`).** A label that falls over candles is drawn solid behind them, at the `0.95` alpha token, with the right-edge `rightOffset` and a quiet right edge (`Q-7`).

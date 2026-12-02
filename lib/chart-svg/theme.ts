@@ -2,6 +2,7 @@
 // light palette only darkens them for a white page. Opacity is always a separate attribute (no rgba()) so any SVG
 // renderer paints the same thing.
 import { CHART_TOKENS, FILLED_CANDLE_DIRECTION_CUES } from "../chart-paint.ts";
+import { levelColorSlot } from "../chart-levels.ts";
 import type { LevelRole } from "../chart-levels.ts";
 
 export interface SvgTheme {
@@ -46,13 +47,6 @@ export const LIGHT: SvgTheme = {
 
 export const themeFor = (name: "dark" | "light" | undefined): SvgTheme => (name === "light" ? LIGHT : DARK);
 
-const ADR_HIGH = /\bhigh\b/i;
-const ADR_LOW = /\blow\b/i;
-// The settlement family, named the way chart-levels.ts names it (Q-7): PDC is the settlement fallback,
-// so the prior day close reads turquoise too. Settlement-type levels carry the neutral role; the name
-// is what picks them out, the same trick the ADR bands use.
-const SETTLEMENT = /\b(pdc|settle|settlement|3\s*pm\s*close)\b/i;
-
 /**
  * The paint colour for a level — colour carries role (the owner's grammar, 2026-12-02):
  *   resistance -> red family · support -> green family · neutral (POC, opens, pivot) -> grey.
@@ -60,18 +54,11 @@ const SETTLEMENT = /\b(pdc|settle|settlement|3\s*pm\s*close)\b/i;
  *   neutral role, so the name picks them out of the neutral bucket.
  *   adr -> the name decides: "ADR High" / "ADR inner high" red, "ADR Low" / "ADR inner low" green.
  * An ADR name that reads neither way (or both) falls back to neutral: a band is never guessed red or green.
- * Truth keeps its own channel — line style is resolved in layers.ts, not here.
+ * The slot decision is shared with the interactive chart (levelColorSlot, lib/chart-levels.ts); this
+ * only resolves the slot through the SVG theme. Truth keeps its own channel — line style is
+ * resolved in layers.ts, not here.
  */
 export function levelColor(t: SvgTheme, role: LevelRole, names: string): string {
-  if (role === "resistance") return t.levels.resistance;
-  if (role === "support") return t.levels.support;
-  if (role === "adr") {
-    const high = ADR_HIGH.test(names);
-    const low = ADR_LOW.test(names);
-    if (high && !low) return t.levels.resistance;
-    if (low && !high) return t.levels.support;
-  }
-  // Only the neutral role reaches here: resistance, support and adr returned above.
-  if (SETTLEMENT.test(names)) return t.settlement;
-  return t.levels.neutral;
+  const slot = levelColorSlot(role, names);
+  return slot === "settlement" ? t.settlement : t.levels[slot];
 }
