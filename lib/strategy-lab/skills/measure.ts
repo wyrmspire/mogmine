@@ -85,7 +85,7 @@ function limitsFor(series: BarSeries, i: number, maxHoldMinutes: number, flatMin
 /**
  * Walk the bars after i in order and call visit for each one. The walk ends at the bar that closes at or after the
  * hold or flat deadline, or at the last bar of the session. Visit returns true when the caller has decided.
- * A gap longer than 15 minutes inside the hold, or bars that are not loaded, is a coverage failure.
+ * A gap longer than 15 minutes inside the hold, or the loaded bars ending first, is a coverage failure.
  * The walk never reads a bar past the one where it ends, so truncating the series at the exit gives the same result.
  */
 function scanAfterEntry(
@@ -96,7 +96,7 @@ function scanAfterEntry(
   const flatWins = limits.flatEnd <= limits.holdEnd;
   let previous = series.time[i];
   for (let k = i + 1; ; k += 1) {
-    if (k >= series.time.length) return { ok: false, detail: "Bars after the entry are not loaded." };
+    if (k >= series.time.length) return { ok: false, detail: "The loaded bars end before the hold does." };
     if (series.sessionDate[k] !== session) return { ok: false, detail: "The session ended before any exit." };
     const gap = series.time[k] - previous;
     if (gap > MAX_GAP_MS) return { ok: false, detail: `A ${gap / BAR_MS}-minute gap falls inside the hold.` };

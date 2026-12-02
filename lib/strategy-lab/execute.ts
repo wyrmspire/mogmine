@@ -141,11 +141,15 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
       if (problem) errors.push({ skill: ref, message: `${ref}: ${problem}.` });
       else effective[key] = value as Value;
     }
-    if (meta.knownAt === "after-entry") {
-      if (!input.trade) {
-        errors.push({ skill: ref, message: `${ref} is an after-entry measure: it needs a closed trade (send trade_id). It cannot be run at a point in time.` });
-        continue;
-      }
+    if (meta.knownAt === "after-entry" && !input.trade) {
+      errors.push({ skill: ref, message: `${ref} is an after-entry measure: it needs a closed trade (send trade_id). It cannot be run at a point in time.` });
+      continue;
+    }
+    if (input.trade) {
+      // The trade is the subject of the run: any skill that declares side, stop or target defaults
+      // them from the trade when the caller gave none — features as well as measures. Without this a
+      // side-declaring feature (structureStop, confirm1m) silently falls back to its own long default
+      // on a short trade and returns a stop on the wrong side of the entry.
       const { side, stop, target } = input.trade;
       const fill: Record<string, Value | null> = { side, stop, target };
       for (const spec of meta.params) {
