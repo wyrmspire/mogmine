@@ -98,8 +98,8 @@ describe("registration", () => {
   });
 });
 
-describe("migration 20261202000000_mogmine_w13_week_reviews_attachments.sql (week_reviews part)", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261202000000_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
+describe("migration 20261201210358_mogmine_w13_week_reviews_attachments.sql (week_reviews part)", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/20261201210358_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
   const previous = readFileSync(new URL("../../supabase/migrations/20261201072013_mogmine_learning_loop.sql", import.meta.url), "utf8");
   it("has the W12 table shape and extends the allowlist by exactly week_reviews", () => {
     assert.match(sql, /create table public\.mogmine_week_reviews \(/);
