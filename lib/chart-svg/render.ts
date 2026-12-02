@@ -15,6 +15,10 @@ import { themeFor } from "./theme.ts";
 const GUTTER = 64;
 const PAD_LEFT = 8;
 
+/** W15-A: how far the price domain may stretch toward an in-document level or shelf edge, as a share of
+ * the base (bars + position) range, per side. Beyond it the level keeps its off-scale badge. */
+const LEVEL_STRETCH_CAP = 0.6;
+
 /** Candles drawn as filled bodies; wicks take the body colour; the border differs up vs down (not colour alone). */
 function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>): string {
   const bodyW = candleBodyWidth(step);
@@ -51,8 +55,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const symbol = doc.symbol;
   const volumeMode = layers.volume && hasRealVolume(bars) ? layers.volume : false;
   const showCandles = layers.candles !== false;
-  // Scale-setting marks: position prices (entry, stop, target, exit and the trade grammar). Levels and annotations are
-  // NOT marks: a far one must not compress the price action — it draws as an edge badge/marker instead (layers.ts).
+  // Scale-setting marks: position prices (entry, stop, target, exit and the trade grammar). Annotations are
+  // NOT marks: a far one must not compress the price action — it draws as an edge marker instead (layers.ts).
+  // Levels and shelf spans are not marks either, but they stretch the domain within a cap — see below.
   const marks = [...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit,
     ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
@@ -75,6 +80,25 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   let lo = lows.length ? Math.min(...lows) : 0;
   let hi = highs.length ? Math.max(...highs) : 1;
   if (hi - lo < 0.5) { lo -= 0.5; hi += 0.5; }
+  // W15-A: the domain stretches toward in-document levels (explicit and resolved canonical alike — both
+  // land in layers.levels) and shelf spans, so they draw as lines/bands instead of off-scale badges: the
+  // owner's TradingView habit, where the view includes the levels drawn on it. The stretch is capped per
+  // side at LEVEL_STRETCH_CAP of the base range, and every candidate is measured against the BASE bounds,
+  // never against an already-stretched edge, so levels cannot chain the domain away; a level or shelf
+  // edge farther than the cap keeps its badge / clamped rendering, exactly as before.
+  const baseLo = lo;
+  const baseHi = hi;
+  const reach = (baseHi - baseLo) * LEVEL_STRETCH_CAP;
+  for (const l of layers.levels ?? []) {
+    if (l.price > baseHi && l.price - baseHi <= reach) hi = Math.max(hi, l.price);
+    else if (l.price < baseLo && baseLo - l.price <= reach) lo = Math.min(lo, l.price);
+  }
+  for (const s of layers.shelves ?? []) {
+    // A shelf stretches a side only when its far edge on that side is within reach, so the whole span
+    // lands in the domain; a farther shelf is not stretched to, not even to its near edge.
+    if (s.high > baseHi && s.high - baseHi <= reach) hi = Math.max(hi, s.high);
+    if (s.low < baseLo && baseLo - s.low <= reach) lo = Math.min(lo, s.low);
+  }
   const pad = (hi - lo) * 0.06;
   lo -= pad;
   hi += pad;
