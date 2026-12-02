@@ -124,7 +124,7 @@ test("client delete removes the row first (authoritative), then the object, and 
 });
 
 test("migration text: owner types, svg-only-for-render, manifest cap, delete policies", () => {
-  const sql = readFileSync(new URL("../../supabase/migrations/20261202000000_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
+  const sql = readFileSync(new URL("../../supabase/migrations/20261201210358_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
   for (const needle of ["owner_type text not null default 'plans'", "'chart_render'", "pg_column_size(manifest) <= 32768", "image/svg+xml",
     "mogmine_plan_attachments_owner_delete", "mogmine_plan_attachment_objects_owner_delete", "for delete"]) assert.ok(sql.includes(needle), needle);
 });
