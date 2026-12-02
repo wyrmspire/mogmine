@@ -3,6 +3,7 @@ import { formatPrice } from "../format.ts";
 import { specFor } from "../trades.ts";
 import type { ChartAnnotationInput, ChartLevelInput, ChartPositionInput, ChartShelfInput, TruthClass } from "./document.ts";
 import { esc, fx } from "./geometry.ts";
+import { levelColor } from "./theme.ts";
 import type { SvgTheme } from "./theme.ts";
 import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
 import type { LevelRole } from "../chart-levels.ts";
@@ -99,18 +100,18 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
       const up = dir === "above";
       const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
       const found = merged.find((m) => m.names === o.label);
-      const color = found?.truth === "annotation" ? t.muted : t.levels[found?.role ?? "neutral"];
+      const color = found?.truth === "annotation" ? t.muted : found ? levelColor(t, found.role, found.names) : t.levels.neutral;
       const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
       badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(`${found ? levelName(found) : o.label} ${formatPrice(o.price, c.symbol)}`)}</text></g>`);
     });
   });
   const lines = visible.map((l) => {
     const y = c.y(l.price);
-    const color = l.truth === "annotation" ? t.muted : t.levels[l.role];
+    const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     const dashValue = l.truth ? (TRUTH_DASH[l.truth] ?? DASH[l.role]) : DASH[l.role];
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
-    return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="1.25"${dash}/>`
-      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(levelName(l))}</text>`;
+    return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`
+      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="9" font-weight="500" fill="${color}" fill-opacity="0.85" ${HALO(t)}>${esc(levelName(l))}</text>`;
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -118,7 +119,7 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   if (ys.length > 0) ys[ys.length - 1] = Math.min(ys[ys.length - 1], c.bottom + 6);
   for (let i = ys.length - 2; i >= 0; i -= 1) ys[i] = Math.min(ys[i], ys[i + 1] - 15);
   const pills = visible.map((l, i) => {
-    const color = l.truth === "annotation" ? t.muted : t.levels[l.role];
+    const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     return `<rect x="${fx(c.right + 2)}" y="${fx(ys[i] - 7)}" width="${fx(c.gutter - 4)}" height="14" rx="3" fill="${color}"/>`
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
@@ -150,10 +151,10 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
     const labelY = roomy ? y1 + 13 : y1 - 4;
     return [
       `<g class="shelf"><title>${esc(`${s.label}: ${s.constituents.join(", ")}`)}</title>`
-      + `<rect x="${fx(c.left)}" y="${fx(y1)}" width="${fx(c.right - c.left)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="0.13"/>`
-      + `<line x1="${fx(c.left)}" y1="${fx(y1)}" x2="${fx(c.right)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
-      + `<line x1="${fx(c.left)}" y1="${fx(y2)}" x2="${fx(c.right)}" y2="${fx(y2)}" stroke="${t.shelf}" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
-      + `<text x="${fx(c.left + 6)}" y="${fx(labelY)}" font-size="10.5" font-weight="700" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
+      + `<rect x="${fx(c.left)}" y="${fx(y1)}" width="${fx(c.right - c.left)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="0.16"/>`
+      + `<line x1="${fx(c.left)}" y1="${fx(y1)}" x2="${fx(c.right)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
+      + `<line x1="${fx(c.left)}" y1="${fx(y2)}" x2="${fx(c.right)}" y2="${fx(y2)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
+      + `<text x="${fx(c.left + 6)}" y="${fx(labelY)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
       + (tall && list ? `<text x="${fx(c.left + 6)}" y="${fx(y1 + 26)}" font-size="9.5" fill="${t.muted}" ${HALO(t)}>${esc(fit(list, width, 5.4))}</text>` : "")
       + `</g>`,
     ];
@@ -167,7 +168,7 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
 export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInput[]): string {
   const { t } = c;
   const label = (x: number, y: number, s: string, color: string, anchor = "end") =>
-    `<text x="${fx(x)}" y="${fx(y)}" text-anchor="${anchor}" font-size="9.5" font-weight="700" fill="${color}" ${HALO(t)}>${esc(s)}</text>`;
+    `<text x="${fx(x)}" y="${fx(y)}" text-anchor="${anchor}" font-size="9" font-weight="500" fill="${color}" fill-opacity="0.85" ${HALO(t)}>${esc(s)}</text>`;
   const out = positions.map((p) => {
     const x0 = c.xAt(Date.parse(p.entry_at));
     const x1 = p.exit_at ? c.xAt(Date.parse(p.exit_at)) : c.right;
@@ -189,10 +190,8 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
       const below = y > yE;
       const name = kind === "risk" ? "STOP" : "TARGET";
       parts.push(
-        `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="0.14"/>`
-        // Hatching marks the risk zone as well, so it reads without colour.
-        + (kind === "risk" ? `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="url(#mm-hatch)" opacity="0.5"/>` : "")
-        + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="1.25"${dashAttr(kind)}/>`
+        `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="0.18"/>`
+        + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dashAttr(kind)}/>`
         + label(x0 + w - 4, below ? y + 11 : y - 4, `${name} ${formatPrice(target, c.symbol)}`, color),
       );
     };
@@ -244,17 +243,17 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
   return out.length ? `<g class="positions" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
-const NOTE_CHAR_PX = 6.3; // per-character advance at the 10.5 px note font, matching the fit() estimates
-const PLATE_PAD_X = 4;
-const PLATE_H = 18;
-const PLATE_BASELINE = 12; // text baseline below the plate's top edge
+const NOTE_CHAR_PX = 5.7; // per-character advance at the 9.5 px note font, matching the fit() estimates
+const PLATE_PAD_X = 3;
+const PLATE_H = 15;
+const PLATE_BASELINE = 10.5; // text baseline below the plate's top edge
 const NOTE_GAP = 8; // clear space between the anchor dot and the plate
 
 /** A dot at (time, price) with a short note beside it. A note priced outside the scale does not vanish: it becomes an
  * edge marker at its own x (the framing hint, parity with off-scale level badges) and is reported in the telemetry.
  * Truth (docs/35 §5): an annotation-class note is muted with the agent marker; a hypothetical is tagged and hollow.
- * The note text always rides on an opaque plate (chart background), so it stays legible over candles and zone
- * hatching. The default plate sits just above the anchor; when that spot collides — the anchor inside a position
+ * The note text always rides on an opaque plate (chart background), so it stays legible over candles and the
+ * flat zone fills. The default plate sits just above the anchor; when that spot collides — the anchor inside a position
  * zone, or the plate over a zone or the anchor bar's own wick span — the plate steps to the first clear spot in a
  * fixed candidate order (below, further each way, then the anchor's other side) and a leader line ties it back.
  * Purely positional: the same document always lays out the same way. */
@@ -312,8 +311,8 @@ export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInp
         ? `<line class="note-leader" x1="${fx(x)}" y1="${fx(y)}" x2="${fx(Math.min(Math.max(x, px), px + plateW))}" y2="${fx(top < y ? top + PLATE_H : top)}" stroke="${color}" stroke-width="1" stroke-opacity="0.55"/>`
         : "";
       out.push(`<g class="note">${leader}`
-        + `<rect class="note-plate" x="${fx(px)}" y="${fx(top)}" width="${fx(plateW)}" height="${PLATE_H}" rx="3" fill="${t.bg}" fill-opacity="0.92" stroke="${color}" stroke-opacity="0.45"/>`
-        + `<text x="${fx(px + PLATE_PAD_X)}" y="${fx(top + PLATE_BASELINE)}" font-size="10.5" fill="${color}">${esc(text)}</text>${dot}</g>`);
+        + `<rect class="note-plate" x="${fx(px)}" y="${fx(top)}" width="${fx(plateW)}" height="${PLATE_H}" rx="3" fill="${t.bg}" fill-opacity="0.92" stroke="${color}" stroke-opacity="0.3"/>`
+        + `<text x="${fx(px + PLATE_PAD_X)}" y="${fx(top + PLATE_BASELINE)}" font-size="9.5" fill="${color}">${esc(text)}</text>${dot}</g>`);
       continue;
     }
     const above = y < c.top;
