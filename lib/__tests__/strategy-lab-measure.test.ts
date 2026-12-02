@@ -382,3 +382,30 @@ test("labRSize: falls back to the prefs risk budget, then $300, when the account
   assert.deepEqual(labRSize(null, [], null), { usd: 300, source: "default" });
   assert.equal(rBasisLabel(labRSize(null, [], null), null), "R = $300 (default risk budget)");
 });
+
+test("a series that ends at the exit: levelReach answers from the bars it has, bracketOutcome reports coverage", () => {
+  // Short from 100. Price drifts down and touches the 99.00 level, but neither the 101 stop nor the
+  // 96 target is hit before the series ends — the shape of a measure run capped at a trade's exit,
+  // where the 60-minute hold outlives the loaded bars. Same series, two honest outcomes: the reach
+  // is already determined, the bracket is not, and its detail must not claim the bars never loaded.
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.25, 99.5, 99.75],
+    [99.75, 100, 98.75, 99.25],
+    [99.25, 99.5, 98.75, 99],
+    [99, 99.25, 98.5, 98.75],
+  ]);
+  const book = bookWith(T0, [{ key: "pdl", value: 99, availableAt: T0 }]);
+  const reach = levelReach.compute(ctxFor(series, 0,
+    { side: "short", stop: 101, level: "pdl", maxHoldMinutes: 60, flatMinuteEt: 1019 }, book));
+  assert.ok(reach.ok);
+  if (reach.ok) assert.equal(reach.values.reached, true);
+  const bracket = bracketOutcome.compute(ctxFor(series, 0,
+    { side: "short", stop: 101, target: 96, qty: 1, maxHoldMinutes: 60, flatMinuteEt: 1019 }));
+  assert.equal(bracket.ok, false);
+  if (!bracket.ok) {
+    assert.equal(bracket.reason, "coverage");
+    assert.match(bracket.detail, /end before the hold/);
+    assert.doesNotMatch(bracket.detail, /are not loaded/);
+  }
+});
