@@ -120,7 +120,7 @@ test("render: a stored trade's target draws the TARGET zone, and Shield keeps it
   const svg = renderChartSvg(serverDoc({ candles: true, volume: "pane", positions: [position] }), refBars());
   assert.match(svg, /TARGET 7163\.00/);
   assert.match(svg, /STOP 7241\.50/);
-  assert.ok(svg.includes(`fill="${CHART_TOKENS.zone.reward}" fill-opacity="0.14"`), "the profit zone is shaded in the stop zone's visual language");
+  assert.ok(svg.includes(`fill="${CHART_TOKENS.zone.reward}" fill-opacity="0.18"`), "the profit zone is shaded in the stop zone's visual language");
 
   const shielded = renderChartSvg(shieldDocument({ ...serverDoc({ candles: true, positions: [position] }), shield: true }), refBars());
   assert.match(shielded, /TARGET 7163\.00/, "a target price is not dollars or size: Shield keeps the zone");

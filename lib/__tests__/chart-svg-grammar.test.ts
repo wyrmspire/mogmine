@@ -1,0 +1,136 @@
+// Owner's chart grammar (2026-12-02, from his own TradingView chart): "opaque zones and little text and
+// finest lines", and "green for support, red for resist". Zones go flat (no hatching), structural lines go
+// hairline, labels shrink to small muted text at the right edge, and colour carries a level's role while
+// line style keeps carrying its truth class (docs/35 §5).
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { parseChartDocument } from "../chart-svg/document.ts";
+import type { ChartDocument, ChartLevelInput } from "../chart-svg/document.ts";
+import { renderChartSvg } from "../chart-svg/render.ts";
+import { DARK, LIGHT, levelColor } from "../chart-svg/theme.ts";
+import type { Candle } from "../trades.ts";
+
+const BARS = JSON.parse(readFileSync("fixtures/chart-svg/bars20.json", "utf8")) as Candle[];
+const BASE = { symbol: "MES", timeframe: "5m", from: "2026-11-23T14:30:00Z", to: "2026-11-23T16:10:00Z", width: 800, height: 420 };
+
+/** A document built the way the server builds one (layers attached after parsing). */
+function docWith(layers: ChartDocument["layers"]): ChartDocument {
+  const parsed = parseChartDocument({ ...BASE, layers: {} });
+  if (!parsed.ok) throw new Error(parsed.error);
+  return { ...parsed.value, layers };
+}
+
+function textTag(svg: string, body: string): string {
+  const m = svg.match(new RegExp(`<text[^>]*>${body.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}</text>`));
+  assert.ok(m, `text "${body}" is drawn`);
+  return m[0];
+}
+
+// Prices sit inside the bars20 window (5985.25-6001) so every level draws as a ray, not an edge badge.
+const LEVELS: ChartLevelInput[] = [
+  { price: 6000.5, label: "PDH", role: "resistance" },
+  { price: 5992, label: "PDL", role: "support" },
+  { price: 5998, label: "PDC", role: "neutral" },
+  { price: 6000, label: "ADR High", role: "adr" },
+  { price: 5989, label: "ADR Low", role: "adr" },
+];
+
+// ---- flat zones -----------------------------------------------------------------------------------------------------------
+
+test("grammar: zones are flat — no hatch pattern is defined or referenced", () => {
+  const svg = renderChartSvg(docWith({
+    positions: [{ side: "long", entry: 5999, stop: 5995, target: 6006, entry_at: "2026-11-23T15:00:00Z", exit: 6003, exit_at: "2026-11-23T15:40:00Z" }],
+  }), BARS);
+  assert.doesNotMatch(svg, /mm-hatch|<pattern/, "the diagonal hatch is gone from defs and fills alike");
+  assert.ok(svg.includes(`fill="${DARK.risk}" fill-opacity="0.18"`), "the risk zone is one flat muted fill");
+  assert.ok(svg.includes(`fill="${DARK.reward}" fill-opacity="0.18"`), "the reward zone matches it");
+  assert.ok(textTag(svg, "STOP 5995.00").includes('font-size="9"'), "the STOP label shrinks with the rest of the text");
+
+  // Short, mirrored: the stop zone above entry is the red-family risk fill, the target below the green-family reward.
+  const short = renderChartSvg(docWith({
+    positions: [{ side: "short", entry: 5999, stop: 6004, target: 5992, entry_at: "2026-11-23T15:00:00Z" }],
+  }), BARS);
+  assert.ok(short.includes(`fill="${DARK.risk}" fill-opacity="0.18"`));
+  assert.ok(short.includes(`fill="${DARK.reward}" fill-opacity="0.18"`));
+  assert.doesNotMatch(short, /mm-hatch|<pattern/);
+});
+
+test("grammar: shelves are flat with hairline edges; the hue stands (the shelf model carries no role)", () => {
+  const svg = renderChartSvg(docWith({
+    shelves: [{ low: 5994, high: 6002, label: "Shelf: sellers", constituents: ["PDH rejection"] }],
+  }), BARS);
+  assert.ok(svg.includes(`fill="${DARK.shelf}" fill-opacity="0.16"`), "one flat fill, no pattern");
+  assert.ok(svg.includes(`stroke="${DARK.shelf}" stroke-width="0.75"`), "shelf edges are hairlines");
+});
+
+// ---- colour carries role ----------------------------------------------------------------------------------------------------
+
+test("grammar: levelColor maps roles and canonical names, and never guesses an ADR band", () => {
+  assert.equal(levelColor(DARK, "resistance", "PDH"), DARK.levels.resistance);
+  assert.equal(levelColor(DARK, "resistance", "ONH"), DARK.levels.resistance);
+  assert.equal(levelColor(DARK, "support", "PDL"), DARK.levels.support);
+  assert.equal(levelColor(DARK, "support", "ONL"), DARK.levels.support);
+  assert.equal(levelColor(DARK, "neutral", "PDC"), DARK.levels.neutral, "settlement stays neutral");
+  assert.equal(levelColor(DARK, "neutral", "PP"), DARK.levels.neutral);
+  assert.equal(levelColor(DARK, "adr", "ADR High"), DARK.levels.resistance);
+  assert.equal(levelColor(DARK, "adr", "ADR inner high"), DARK.levels.resistance);
+  assert.equal(levelColor(DARK, "adr", "ADR Low"), DARK.levels.support);
+  assert.equal(levelColor(DARK, "adr", "ADR inner low"), DARK.levels.support);
+  assert.equal(levelColor(DARK, "adr", "PDH / ADR High"), DARK.levels.resistance, "a merged name still reads");
+  assert.equal(levelColor(DARK, "adr", "PDL / ADR Low"), DARK.levels.support);
+  assert.equal(levelColor(DARK, "adr", "ADR"), DARK.levels.neutral, "a name that reads neither way is not guessed");
+  assert.equal(levelColor(DARK, "adr", "ADR High / ADR Low"), DARK.levels.neutral, "both ways is a guess too far");
+  assert.equal(levelColor(LIGHT, "adr", "ADR Low"), LIGHT.levels.support, "the light palette follows the same map");
+});
+
+test("grammar: a high level paints red, a low level green, settlement neutral — line and label alike", () => {
+  const svg = renderChartSvg(docWith({ levels: LEVELS }), BARS);
+  const line = (color: string) => new RegExp(`<line x1="8" y1="[\\d.]+" x2="736" y2="[\\d.]+" stroke="${color}" stroke-width="0\\.75"`);
+  assert.match(svg, line(DARK.levels.resistance), "the PDH ray is a red hairline");
+  assert.match(svg, line(DARK.levels.support), "the PDL ray is a green hairline");
+  assert.match(svg, line(DARK.levels.neutral), "the PDC ray is a neutral hairline");
+  assert.ok(textTag(svg, "PDH").includes(`fill="${DARK.levels.resistance}"`), "the PDH label is red");
+  assert.ok(textTag(svg, "PDL").includes(`fill="${DARK.levels.support}"`), "the PDL label is green");
+  assert.ok(textTag(svg, "PDC").includes(`fill="${DARK.levels.neutral}"`), "the PDC label is neutral");
+  assert.ok(textTag(svg, "ADR High").includes(`fill="${DARK.levels.resistance}"`), "ADR High reads red from its name");
+  assert.ok(textTag(svg, "ADR Low").includes(`fill="${DARK.levels.support}"`), "ADR Low reads green from its name");
+});
+
+// ---- little text ------------------------------------------------------------------------------------------------------------
+
+test("grammar: level labels sit small and muted at the right edge of the plot", () => {
+  const svg = renderChartSvg(docWith({ levels: LEVELS }), BARS);
+  for (const name of ["PDH", "PDL", "PDC", "ADR High", "ADR Low"]) {
+    const tag = textTag(svg, name);
+    assert.ok(tag.startsWith('<text x="730"'), `${name}: right edge (plot right 736, label ends 6 px inside)`);
+    assert.ok(tag.includes('text-anchor="end"'), `${name}: end-anchored`);
+    assert.ok(tag.includes('font-size="9"'), `${name}: small`);
+    assert.ok(tag.includes('font-weight="500"'), `${name}: not bold`);
+    assert.ok(tag.includes('fill-opacity="0.85"'), `${name}: muted`);
+  }
+});
+
+test("grammar: annotation plates are slimmed — smaller text, tighter plate, muted border", () => {
+  const svg = renderChartSvg(docWith({
+    annotations: [{ at: "2026-11-23T15:00:00Z", price: 5999, text: "Failed push" }],
+  }), BARS);
+  const plate = svg.match(/<rect class="note-plate"[^>]*>/);
+  assert.ok(plate, "the note still rides on a plate");
+  assert.ok(plate[0].includes('height="15"'), "a tighter plate");
+  assert.ok(plate[0].includes('stroke-opacity="0.3"'), "a muted border");
+  assert.ok(textTag(svg, "Failed push").includes('font-size="9.5"'), "smaller note text");
+});
+
+// ---- truth keeps its own channel ----------------------------------------------------------------------------------------------
+
+test("grammar: a plan-truth resistance level is dashed AND red — style carries truth, colour carries role", () => {
+  const plan = renderChartSvg(docWith({ levels: [{ price: 6000.5, label: "PDH", role: "resistance", truth: "plan" }] }), BARS);
+  const dashed = plan.match(/<line x1="8"[^>]*stroke-dasharray="7 4"[^>]*\/>/);
+  assert.ok(dashed, "plan truth still dashes the ray");
+  assert.ok(dashed[0].includes(`stroke="${DARK.levels.resistance}"`), "and the ray is still red");
+
+  const verified = renderChartSvg(docWith({ levels: [{ price: 6000.5, label: "PDH", role: "resistance", truth: "verified" }] }), BARS);
+  assert.doesNotMatch(verified, /stroke-dasharray/, "verified stays solid");
+  assert.ok(verified.includes(`stroke="${DARK.levels.resistance}"`), "verified resistance is the same red");
+});

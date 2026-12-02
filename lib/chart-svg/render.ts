@@ -204,7 +204,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     `<desc>${esc(`Rendered by MogMine from archived ${symbol} ${doc.timeframe} candles, ${doc.from} to ${doc.to}. Geometry is computed from the candles only.`)}</desc>`,
     `<defs><clipPath id="mm-plot"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(priceBottom - top)}"/></clipPath>`
       + `<clipPath id="mm-all"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(plotH)}"/></clipPath>`
-      + `<pattern id="mm-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><line x1="0" y1="0" x2="0" y2="6" stroke="${t.risk}" stroke-width="1.4" stroke-opacity="0.55"/></pattern></defs>`,
+      + `</defs>`,
     `<rect width="${W}" height="${H}" fill="${t.bg}" rx="8"/>`,
     ...head,
     ...body,
