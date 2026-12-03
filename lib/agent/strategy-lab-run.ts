@@ -153,7 +153,7 @@ export async function handleSkillsRunRequest(req: Request, options: StrategyLabR
         if (getSkill(ref)?.meta.id !== "bracketOutcome") continue;
         const givenTarget = parsed.params?.[ref]?.target;
         if (givenTarget === undefined && trade.target === null) {
-          return invalid(`${ref} requires a target price, but this trade has no target (neither planned_target_price nor target_price). Pass params["${ref}"].target or set a target on the trade.`);
+          return invalid(`${ref} requires a target price, but this trade has no target (no planned_target_price, target_price, or partial target). Pass params["${ref}"].target or set a target on the trade.`);
         }
         if (typeof givenTarget === "number" && !(givenTarget > 0)) {
           return invalid(`${ref}: target must be a positive price.`);
