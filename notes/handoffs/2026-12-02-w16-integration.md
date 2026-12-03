@@ -14,7 +14,7 @@ Exact unblock: securely install an active MogMine bearer agent key tied to Proto
 ## Branches and commits
 
 - `wave16/field-manual`: `be411cb` (manual v1), `720dc32` (access-boundary status).
-- `wave16/integration`: includes `720dc32`; this handoff is the only integration-only change.
+- `wave16/integration`: includes `720dc32`; integration adds this handoff and records the Part 1 hash in the worker handoff.
 
 The prescribed nested Codex worker binary was attempted but could not initialize because this session mounts `~/.codex` read-only (`EROFS` at its `arg0-linux` setup). The old v0.114 binary was not used. A Luna-low isolated worker runner completed Part 1 in the designated worktree.
 

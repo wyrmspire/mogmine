@@ -12,6 +12,6 @@ Changed files and line counts:
 
 Verification: `git diff --check` — passed (no output).
 
-Commit: to be recorded after the final check.
+Part 1 commit: `be411cb` (`docs: add agent craft field manual v1`).
 
 Blockers: none.
