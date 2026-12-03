@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1100" height="560" viewBox="0 0 1100 560" role="img" aria-label="MES 5m: stop below the sweep low. MES 5m chart, 78 bars" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" style="font-variant-numeric:tabular-nums">
 <title>MES 5m: stop below the sweep low. MES 5m chart, 78 bars</title>
-<desc>Rendered by MogMine from archived MES 5m candles, 2026-11-23T14:30:00.000Z to 2026-11-23T21:00:00.000Z. Geometry is computed from the candles only.</desc>
+<desc>Rendered by MogMine from archived MES 5m candles, 2026-11-23T14:30:00.000Z to 2026-11-23T21:00:00.000Z. Prices and times come from archived candles; the price scale also covers in-document positions, levels and shelves.</desc>
 <defs><clipPath id="mm-plot"><rect x="8" y="40" width="1028" height="392"/></clipPath><clipPath id="mm-all"><rect x="8" y="40" width="1028" height="498"/></clipPath></defs>
 <rect width="1100" height="560" fill="#0B0E15" rx="8"/>
 <text x="10" y="18" font-size="14" font-weight="700" fill="#E9ECF2">MES 5m: stop below the sweep low</text>

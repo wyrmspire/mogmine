@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420" role="img" aria-label="Golden: 20 bars, every layer. MES 5m chart, 20 bars" font-family="Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" style="font-variant-numeric:tabular-nums">
 <title>Golden: 20 bars, every layer. MES 5m chart, 20 bars</title>
-<desc>Rendered by MogMine from archived MES 5m candles, 2026-11-23T14:30:00.000Z to 2026-11-23T16:10:00.000Z. Geometry is computed from the candles only.</desc>
+<desc>Rendered by MogMine from archived MES 5m candles, 2026-11-23T14:30:00.000Z to 2026-11-23T16:10:00.000Z. Prices and times come from archived candles; the price scale also covers in-document positions, levels and shelves.</desc>
 <defs><clipPath id="mm-plot"><rect x="8" y="40" width="728" height="280"/></clipPath><clipPath id="mm-all"><rect x="8" y="40" width="728" height="358"/></clipPath></defs>
 <rect width="800" height="420" fill="#0B0E15" rx="8"/>
 <text x="10" y="18" font-size="14" font-weight="700" fill="#E9ECF2">Golden: 20 bars, every layer</text>

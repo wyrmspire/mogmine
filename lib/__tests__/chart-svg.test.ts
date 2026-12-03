@@ -114,6 +114,14 @@ test("render: well-formed SVG with fixed ids and no clock or randomness", () => 
   assert.equal(svg.split("<svg").length, 2);
 });
 
+test("render: SVG <desc> accurately states candle and price-scale provenance", () => {
+  const svg = renderChartSvg(doc(ALL_LAYERS), BARS);
+  assert.ok(svg.includes(
+    "<desc>Rendered by MogMine from archived MES 5m candles, 2026-11-23T14:30:00.000Z to 2026-11-23T16:10:00.000Z. Prices and times come from archived candles; the price scale also covers in-document positions, levels and shelves.</desc>",
+  ));
+  assert.doesNotMatch(svg, /candles only/i);
+});
+
 test("render: each layer toggles independently", () => {
   const without = renderChartSvg(doc(), BARS);
   assert.doesNotMatch(without, /class="(volume|vwap|ema|levels|shelves|positions|annotations)/);
