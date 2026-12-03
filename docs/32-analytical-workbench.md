@@ -2,6 +2,8 @@
 
 Status: **proposal** (2026-12-01). Not approved for implementation. Roadmap items `RM-X1`–`RM-X8` (ROADMAP Track X). Incoming ideas from planning conversations are appended to §9 until they are folded into a section above it.
 
+Workbench direction grows by demonstrated need from agent experiments, not by construction in advance; it remains deferred until real use shows which capability is worth building.
+
 Source: the external review of the `MM-W11-PC` diff (2026-12-01) and the owner's idea of an **SVG tool in the agent API**, so an agent can express chart ideas drawn from trades, playbooks, daily reviews, Practice passes and drills.
 
 ## 1. The idea
