@@ -37,11 +37,11 @@ At gate start, exact hashes were: `wave16/field-manual` `720dc32b4bd4e55265748f0
 
 Commands ran in order, with logs in `/home/devpc/mogmine-w16-logs/`:
 
-1. `nice -n 10 npm test` — exit 0; 2,345 tests, 2,344 pass, 0 fail, 1 cancelled, 1 skipped, 0 todo; 45 suites; duration 58,610.682 ms.
+1. `nice -n 10 npm test` — exit 0; 2,345 tests, 2,344 pass, 0 fail, 0 cancelled, 1 skipped, 0 todo; 45 suites; duration 58,610.682 ms.
 2. `nice -n 10 npx tsc --noEmit` — exit 0; no output.
 3. `nice -n 10 npm run check:file-length` — exit 0; checked 467 source files; 10 files over the 450-line target (all listed existing files; none touched).
 
-`git diff --check` passed. Before this handoff was added, `git diff --stat d304918..HEAD` reported 20 files changed, 421 insertions, 0 deletions; the exact file list is the 20 paths in the integrated wave: `docs/32-analytical-workbench.md`, `docs/36-agent-craft-field-manual.md`, the four experiment markdown reports, five SVG/report artifacts, and nine prior W16 handoff files under `notes/` (see `git diff --name-only d304918..HEAD`). The final commit adds this handoff as the 21st changed file.
+`git diff --check` passed. The integrated wave before this handoff was 20 files changed, 421 insertions, 0 deletions. Including this handoff, the final committed wave total is exactly 21 files changed, 469 insertions, 0 deletions relative to `d304918`; the exact file list is available from `git diff --name-only d304918..HEAD`. The initial handoff commit was `4d3aba5`; this correction is committed separately.
 
 ## Limitations
 
