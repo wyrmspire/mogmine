@@ -21,7 +21,7 @@ export interface TradeExcursionsComputed {
   mfe_points: number;
   coverage: ExcursionCoverage;
   timeframe: CandleTimeframe;
-  source: "archive";
+  source: string;
   /** Present and true only for open trades, measured up to `now` (or the replay cursor). */
   open?: true;
 }
@@ -171,7 +171,7 @@ export async function computeTradeExcursions(
       mfe_points: roundPoints((measured.mfePrice - trade.entry_price) * sign, symbol),
       coverage,
       timeframe,
-      source: "archive",
+      source: loaded.value.provider,
       ...(open ? { open: true as const } : {}),
     };
   } catch {

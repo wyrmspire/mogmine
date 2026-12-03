@@ -172,14 +172,18 @@ test("setupBlock: exact text, guide line, base URL and key on their own lines", 
   );
 });
 
-test("spec: vocabulary is a read operation, and include=derived is documented on record reads and lists", () => {
+test("spec: vocabulary is a read operation, and record reads document derived and excursions includes", () => {
   const vocabulary = spec.paths["/vocabulary"].get as Op;
   assert.equal(vocabulary["x-mogmine-scope"], "read");
   assert.equal(vocabulary.operationId, "getVocabulary");
   const read = spec.paths["/records/{type}/{id}"].get as Op;
   const include = (read.parameters ?? []).find((p) => p.name === "include");
-  assert.deepEqual(include?.schema?.enum, ["derived"]);
+  assert.deepEqual(include?.schema?.enum, ["derived", "excursions", "derived,excursions"]);
+  const readDescription = (read.responses?.["200"] as unknown as { description?: string })?.description ?? "";
+  assert.match(readDescription, /derived/);
+  assert.match(readDescription, /excursions/);
   const list = spec.paths["/records/{type}"].get as Op;
+  assert.deepEqual((list.parameters ?? []).find((p) => p.name === "include")?.schema?.enum, ["derived"]);
   const sessionDate = (list.parameters ?? []).find((p) => p.name === "session_date") as unknown as { schema?: { format?: string } } | undefined;
   assert.equal(sessionDate?.schema?.format, "date");
 });

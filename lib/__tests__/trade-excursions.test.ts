@@ -123,7 +123,7 @@ test("parseIncludeExcursions parses standalone, comma-separated, and repeated in
 
 // ---- closed LONG & SHORT -------------------------------------------------------------------------------------------
 
-test("closed LONG trade computes MAE/MFE from inside archived bars only (entry bar excluded)", async () => {
+test("closed LONG trade computes MAE/MFE from inside loaded bars (entry bar excluded)", async () => {
   const { commands } = setup();
   assert.equal((await commands.create("trades", makeTrade())).ok, true);
 
@@ -145,7 +145,7 @@ test("closed LONG trade computes MAE/MFE from inside archived bars only (entry b
   assert.equal(plain.status, 200);
   assert.equal(((plain.body as { data: { excursions?: unknown } }).data).excursions, undefined);
 
-  // With includeExcursions: computes MAE/MFE purely from archive bars.
+  // With includeExcursions: computes MAE/MFE from the loaded candle set.
   const res = await dispatchAgentRoute(
     { kind: "read", type: "trades", id: "trade-long", includeExcursions: true },
     commands,
@@ -162,9 +162,28 @@ test("closed LONG trade computes MAE/MFE from inside archived bars only (entry b
     mfe_points: 6.75,
     coverage: "complete",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
   });
   assert.equal(providerQueries.length, 0, "complete archive hit must not query upstream Yahoo");
+});
+
+test("excursion source reflects the serving provider when the archive falls back upstream", async () => {
+  const { commands } = setup();
+  assert.equal((await commands.create("trades", makeTrade({ id: "trade-provider" }))).ok, true);
+
+  const { loader, providerQueries } = makeLoader({
+    providerBars: [bar(1, 5997.25, 6002), bar(2, 5998.5, 6006.75), bar(3, 5999, 6004), bar(4, 6000, 6005)],
+  });
+  const res = await dispatchAgentRoute(
+    { kind: "read", type: "trades", id: "trade-provider", includeExcursions: true },
+    commands,
+    WHO,
+    { candleLoader: loader },
+  );
+  assert.equal(res.status, 200);
+  const excursions = (res.body as { data: { excursions: TradeExcursionsResult } }).data.excursions;
+  assert.equal((excursions as { source?: string }).source, "fake-yahoo");
+  assert.equal(providerQueries.length, 1);
 });
 
 test("closed SHORT trade computes MAE above entry (negative points) and MFE below entry (positive points)", async () => {
@@ -203,7 +222,7 @@ test("closed SHORT trade computes MAE above entry (negative points) and MFE belo
     mfe_points: 7.75,
     coverage: "complete",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
   });
 });
 
@@ -230,7 +249,7 @@ test("missing inside bar reports partial coverage", async () => {
     mfe_points: 3,
     coverage: "partial",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
   });
 });
 
@@ -273,7 +292,7 @@ test("open trade uses closed bars up to now and marks open: true", async () => {
     mfe_points: 5,
     coverage: "complete",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
     open: true,
   });
   assert.equal(archiveQueries.length, 1);
@@ -431,7 +450,7 @@ test("Practice trade linked to a pass never requests or uses bars after the repl
     mfe_points: 3,
     coverage: "complete",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
     open: true,
   });
   assert.equal(openEnv.archiveQueries.length, 1);
@@ -453,7 +472,7 @@ test("Practice trade linked to a pass never requests or uses bars after the repl
     mfe_points: 3,
     coverage: "partial",
     timeframe: "1m",
-    source: "archive",
+    source: "databento_archive",
   });
   assert.equal(closedEnv.archiveQueries.length, 1);
   assert.ok(closedEnv.archiveQueries[0].to <= Date.parse(cursorIso), "must never request bars past replay cursor");

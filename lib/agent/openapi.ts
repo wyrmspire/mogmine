@@ -76,6 +76,18 @@ const includeParam = {
     "Other collections ignore it.",
 };
 
+/** `?include=derived[,excursions]` on single-record reads. Excursions are computed on read. */
+const recordIncludeParam = {
+  name: "include",
+  in: "query",
+  required: false,
+  schema: { type: "string", enum: ["derived", "excursions", "derived,excursions"] },
+  description:
+    "`derived` adds the computed `derived` block. `excursions` applies to single trade reads (`trades`) and adds an `excursions` object computed on read from candles, " +
+    "clamped to a linked Practice pass cursor. When candles are unavailable, `excursions` is a `{ status: \"unavailable\", reason }` status object and the trade read still succeeds. " +
+    "The comma-separated `derived,excursions` value requests both; excursions are never stored.",
+};
+
 const listParams = [
   { name: "includeSamples", in: "query", required: false, schema: { type: "boolean" }, description: "Include sample (fixture) rows. Default false." },
   { name: "includeArchived", in: "query", required: false, schema: { type: "boolean" }, description: "Include archived rows. Default false." },
@@ -236,9 +248,9 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         parameters: [typeParam, idParam],
         get: operation({
           operationId: "getRecord", summary: "Read one record", scope: "read",
-          success: { status: 200, description: "The record, or `{ record, meta, derived }` with `?include=derived`." },
+          success: { status: 200, description: "The record, or `{ record, meta, derived?, excursions? }`; the response may include `derived` and `excursions` when requested with `?include=derived`, `?include=excursions`, or `?include=derived,excursions`." },
           errors: [...ERROR_STATUSES_READ, 404],
-          parameters: [includeParam],
+          parameters: [recordIncludeParam],
         }),
         patch: operation({
           operationId: "updateRecord", summary: "Change some fields of a record", scope: "write", description: writeRuleReminder(origin) + TRADE_WRITE_NOTE,
