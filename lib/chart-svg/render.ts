@@ -1,5 +1,6 @@
 // RM-X4: deterministic SVG renderer for a chart document. `renderChartSvg(doc, candles)` is pure: the same input gives
-// byte-identical output (fixed number format, no clock, no random ids). Geometry comes only from `candles`.
+// byte-identical output (fixed number format, no clock, no random ids). Prices and times come from archived `candles`;
+// the price scale also covers position marks and (within LEVEL_STRETCH_CAP) in-document levels and shelves.
 import { hasRealVolume } from "../volume.ts";
 import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
@@ -225,7 +226,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}" font-family="${t.font.replace(/"/g, "'")}" style="font-variant-numeric:tabular-nums">`,
     `<title>${esc(label)}</title>`,
-    `<desc>${esc(`Rendered by MogMine from archived ${symbol} ${doc.timeframe} candles, ${doc.from} to ${doc.to}. Geometry is computed from the candles only.`)}</desc>`,
+    `<desc>${esc(`Rendered by MogMine from archived ${symbol} ${doc.timeframe} candles, ${doc.from} to ${doc.to}. Prices and times come from archived candles; the price scale also covers in-document positions, levels and shelves.`)}</desc>`,
     `<defs><clipPath id="mm-plot"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(priceBottom - top)}"/></clipPath>`
       + `<clipPath id="mm-all"><rect x="${fx(left)}" y="${fx(top)}" width="${fx(right - left)}" height="${fx(plotH)}"/></clipPath>`
       + `</defs>`,

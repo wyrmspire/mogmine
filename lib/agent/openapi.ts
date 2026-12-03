@@ -1,5 +1,6 @@
 // #185b: the public discovery surface for the agent API. Pure: no SDK, no React, no Next. Nothing here reads data; the
 // spec describes the routes in app/api/v1 and the discovery document says where they are. The route files import this.
+import { RECORD_INCLUDE_PARAM } from "./openapi-params.ts";
 import { COLLECTION_KEYS, SINGLETON_KEYS } from "./http.ts";
 import type { AgentErrorCode } from "./http.ts";
 import { HOUSE_RULES, HOUSE_RULES_VERSION, formatHouseRulesMarkdown } from "./house-rules.ts";
@@ -236,9 +237,9 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         parameters: [typeParam, idParam],
         get: operation({
           operationId: "getRecord", summary: "Read one record", scope: "read",
-          success: { status: 200, description: "The record, or `{ record, meta, derived }` with `?include=derived`." },
+          success: { status: 200, description: "The record, plus `derived` and/or `excursions` when asked with `?include=`." },
           errors: [...ERROR_STATUSES_READ, 404],
-          parameters: [includeParam],
+          parameters: [RECORD_INCLUDE_PARAM],
         }),
         patch: operation({
           operationId: "updateRecord", summary: "Change some fields of a record", scope: "write", description: writeRuleReminder(origin) + TRADE_WRITE_NOTE,

@@ -213,7 +213,7 @@ async function post(scopes: string[], body: unknown, commands: JournalCommands) 
   const response = await handleSkillsRunRequest(new Request("https://example.test/api/v1/strategy-lab/skills/run", {
     method: "POST", headers: { authorization: h.bearer, "content-type": "application/json" }, body: JSON.stringify(body),
   }), { deps: h.deps, loader: createCandleLoader({ provider: provider(), now: () => NOW }), commands, now: () => NOW });
-  return { response, audits: h.audits, json: await response.json() as { ok: boolean; data?: { results: { skill: string; status: string; known_at: string; inputs: { data_cutoff: string } }[]; trade_id?: string; at: string }; error?: { message: string } } };
+  return { response, audits: h.audits, json: await response.json() as { ok: boolean; data?: { results: { skill: string; status: string; known_at: string; params: Record<string, unknown>; inputs: { data_cutoff: string } }[]; trade_id?: string; at: string }; error?: { code: string; message: string } } };
 }
 
 beforeEach(() => __resetAgentSessionCache());
@@ -341,4 +341,77 @@ test("trade mode: a caller's explicit side still wins over the trade default", (
   }));
   assert.equal(run.status, "ok");
   assert.equal(run.params.side, "long");
+});
+
+// ---- W16 a-bracket: target fallback order and missing-target refusal ----------------------------------------------------
+
+test("HTTP: bracketOutcome falls back to target_price (then partial_targets) in the same order as charts", async () => {
+  // Legacy agent-written short trade: planned_target_price is null, target lives in target_price.
+  const legacyShort = trade({
+    direction: "SHORT", initial_stop_price: 5915, stop_loss_price: 5915,
+    planned_target_price: null, target_price: 5895,
+  });
+  const fromLegacy = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(legacyShort));
+  assert.equal(fromLegacy.response.status, 200);
+  assert.equal(fromLegacy.json.data?.results[0].params.target, 5895);
+
+  // planned_target_price wins when both are set.
+  const both = trade({
+    direction: "SHORT", initial_stop_price: 5915, stop_loss_price: 5915,
+    planned_target_price: 5894, target_price: 5895,
+  });
+  const fromPlanned = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(both));
+  assert.equal(fromPlanned.response.status, 200);
+  assert.equal(fromPlanned.json.data?.results[0].params.target, 5894);
+
+  // First partial target stands in when neither planned_target_price nor target_price is set.
+  const partialOnly = trade({
+    direction: "SHORT", initial_stop_price: 5915, stop_loss_price: 5915,
+    planned_target_price: null, partial_targets: [{ price: 5896, qty: 1 }],
+  });
+  const fromPartial = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(partialOnly));
+  assert.equal(fromPartial.response.status, 200);
+  assert.equal(fromPartial.json.data?.results[0].params.target, 5896);
+});
+
+test("HTTP: bracketOutcome refuses 422 invalid when a trade has no target instead of falling back to 0", async () => {
+  const shortNoTarget = trade({
+    direction: "SHORT", initial_stop_price: 5915, stop_loss_price: 5915, planned_target_price: null,
+  });
+  const shortRes = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(shortNoTarget));
+  assert.equal(shortRes.response.status, 422);
+  assert.equal(shortRes.json.error?.code, "invalid");
+  assert.match(shortRes.json.error?.message ?? "", /target/i);
+  assert.equal(shortRes.audits.at(-1)?.outcome, "invalid");
+
+  const longNoTarget = trade({ planned_target_price: null });
+  const longRes = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(longNoTarget));
+  assert.equal(longRes.response.status, 422);
+  assert.equal(longRes.json.error?.code, "invalid");
+  assert.match(longRes.json.error?.message ?? "", /target/i);
+
+  // Zero target (on trade or explicit param) is also refused, never treated as a short target.
+  const zeroTrade = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"] }, commandsWith(trade({ direction: "SHORT", planned_target_price: 0 })));
+  assert.equal(zeroTrade.response.status, 422);
+  assert.equal(zeroTrade.json.error?.code, "invalid");
+
+  const zeroParam = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"], params: { "bracketOutcome@1": { target: 0 } } }, commandsWith(shortNoTarget));
+  assert.equal(zeroParam.response.status, 422);
+  assert.equal(zeroParam.json.error?.code, "invalid");
+
+  // Explicit positive param target still works on a targetless trade, and non-bracket skills are unaffected.
+  const explicit = await post(["read"], { trade_id: "t1", skills: ["bracketOutcome@1"], params: { "bracketOutcome@1": { target: 5895 } } }, commandsWith(shortNoTarget));
+  assert.equal(explicit.response.status, 200);
+  assert.equal(explicit.json.data?.results[0].params.target, 5895);
+
+  const nonBracket = await post(["read"], { trade_id: "t1", skills: ["sessionClock@1", "forwardReturn@1"], params: { "forwardReturn@1": { forwardMinutes: 10 } } }, commandsWith(shortNoTarget));
+  assert.equal(nonBracket.response.status, 200);
+});
+
+test("trade mode: direct executeSkills with null target refuses bracketOutcome instead of defaulting to 0", () => {
+  const shortNoTarget: TradeEvidence = { entryMs: ENTRY, exitMs: EXIT, side: "short", stop: 5915, target: null };
+  const [run] = ok(executeSkills({ skillRefs: ["bracketOutcome@1"], bars: BARS, at: AT, trade: shortNoTarget, rSizeUsd: 300 }));
+  assert.equal(run.status, "unavailable");
+  assert.equal(run.unavailable?.reason, "bad-params");
+  assert.match(run.unavailable?.detail ?? "", /target/i);
 });
