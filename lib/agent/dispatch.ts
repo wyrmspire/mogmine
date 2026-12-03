@@ -28,13 +28,14 @@ import { AGENT_NOTE_FIELDS, agentWriteProvenance, tradeOrigin } from "./provenan
 import { withUntrustedTextMeta } from "./untrusted-text.ts";
 import { checkLearningArchive, isLearningLoopType, prepareLearningCreate, prepareLearningUpdate } from "./learning-writes.ts";
 import type { SuccessfulOperationLookup } from "./memory-verification.ts";
+import { computeTradeExcursions, type CandleLoader } from "./trade-excursions.ts";
 
 export type AgentRoute =
   | { kind: "me" }
   | { kind: "vocabulary" }
   | { kind: "list"; type: CollectionKey; query: AgentListQuery }
   | { kind: "create"; type: CollectionKey; body: unknown }
-  | { kind: "read"; type: CollectionKey; id: string; includeDerived?: boolean }
+  | { kind: "read"; type: CollectionKey; id: string; includeDerived?: boolean; includeExcursions?: boolean }
   | { kind: "remove" | "archive"; type: CollectionKey; id: string }
   | { kind: "update"; type: CollectionKey; id: string; body: unknown }
   | { kind: "readSingleton"; key: SingletonKey }
@@ -53,6 +54,8 @@ export interface AgentDispatchOptions {
   expectedUpdatedAt?: string;
   /** W14 (RM-P8): the agent audit log lookup that backs verified_procedure memory confirmations. Absent: procedures cannot verify. */
   successfulOperation?: SuccessfulOperationLookup;
+  /** Optional candle loader for `?include=excursions` on single-trade reads. Defaults to `defaultCandleLoader()`. */
+  candleLoader?: CandleLoader;
 }
 
 export interface AgentWho {
@@ -71,8 +74,6 @@ export interface AgentDispatch {
   decisionCode?: string;
   decisionVersion?: string;
 }
-
-
 
 /** Only trades and accounts have a derived block. Other collections ignore `include=derived`. */
 const isDerivable = (type: CollectionKey): type is "trades" | "accounts" => type === "trades" || type === "accounts";
@@ -330,13 +331,18 @@ export async function dispatchAgentRoute(
 
     case "read": {
       const stored = await commands.read(route.type, route.id);
-      if (!stored.ok || !route.includeDerived || !isDerivable(route.type)) {
-        return settle(stored, route.type, route.id, (value) => withUntrustedTextMeta(route.type, value));
+      if (!stored.ok) return failure(stored.error, route.type, route.id);
+      const extra: Record<string, unknown> = {};
+      if (route.includeDerived && isDerivable(route.type)) {
+        const context = await deriveContext(route.type, commands);
+        if (!context.ok) return failure(context.error, route.type, route.id);
+        extra.derived = deriveOne(route.type, stored.value.record, context.value);
       }
-      const context = await deriveContext(route.type, commands);
-      if (!context.ok) return failure(context.error, route.type, route.id);
-      const derived = deriveOne(route.type, stored.value.record, context.value);
-      return settle({ ok: true, value: { ...stored.value, derived } }, route.type, route.id, (value) => withUntrustedTextMeta(route.type, value));
+      if (route.includeExcursions && route.type === "trades") {
+        extra.excursions = await computeTradeExcursions(stored.value.record as TradeRecord, commands, who.tokenId, { loader: options.candleLoader, nowMs: options.nowMs });
+      }
+      const out = Object.keys(extra).length > 0 ? { ...stored.value, ...extra } : stored.value;
+      return settle({ ok: true, value: out }, route.type, route.id, (value) => withUntrustedTextMeta(route.type, value));
     }
 
     case "update": {
