@@ -41,7 +41,7 @@ Commands ran in order, with logs in `/home/devpc/mogmine-w16-logs/`:
 2. `nice -n 10 npx tsc --noEmit` — exit 0; no output.
 3. `nice -n 10 npm run check:file-length` — exit 0; checked 467 source files; 10 files over the 450-line target (all listed existing files; none touched).
 
-`git diff --check` passed. The integrated wave before this handoff was 20 files changed, 421 insertions, 0 deletions. Including this handoff, the final committed wave total is exactly 21 files changed, 469 insertions, 0 deletions relative to `d304918`; the exact file list is available from `git diff --name-only d304918..HEAD`. The initial handoff commit was `4d3aba5`; this correction is committed separately.
+`git diff --check` passed. The integrated wave before this handoff was 20 files changed, 419 insertions, 0 deletions. Including this handoff, the final committed wave total is exactly 21 files changed, 467 insertions, 0 deletions relative to `d304918`; the exact file list is available from `git diff --name-only d304918..HEAD`. The initial handoff commit was `4d3aba5`; this correction is committed separately.
 
 ## Limitations
 

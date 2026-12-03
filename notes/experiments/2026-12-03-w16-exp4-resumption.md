@@ -21,4 +21,3 @@ Unrecoverable items, classified:
 - Retrieval gap: direct candle subresources under the trade URL were unavailable (404); recovery depended on `/checks/trade` rather than a candle listing endpoint.
 
 Friction (provisional): intelligence — timing cannot be separated from location/regime at n=3; ergonomics — candle endpoint discoverability is weak; expression — compact API findings need explicit decision-time/hindsight labels.
-
