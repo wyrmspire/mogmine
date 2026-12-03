@@ -6,6 +6,7 @@ import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
 import { dispatchAgentRoute, notFoundHint } from "./dispatch.ts";
 import type { AgentRoute } from "./dispatch.ts";
+import type { CandleLoader } from "./candles.ts";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, defaultAgentLimiter, recordAgentUse } from "./server-auth.ts";
 import type { AgentServerDeps } from "./server-auth.ts";
 import { agentError, agentFail } from "./http.ts";
@@ -32,6 +33,10 @@ export interface AgentRequestOptions {
   /** Tests inject fakes. `null` means the API is off. Omitted: the real clients from the environment. */
   deps?: AgentServerDeps | null;
   limiter?: RateLimiter;
+  /** Optional candle loader for `?include=excursions` reads. */
+  candleLoader?: CandleLoader;
+  /** Optional clock override for tests. */
+  nowMs?: number;
 }
 
 function requestId(): string {
@@ -179,7 +184,12 @@ export async function handleAgentRequest(
     };
     let result;
     try {
-      result = await dispatchAgentRoute(route, commands, ctx, { expectedUpdatedAt, successfulOperation });
+      result = await dispatchAgentRoute(route, commands, ctx, {
+        expectedUpdatedAt,
+        successfulOperation,
+        ...(options.candleLoader ? { candleLoader: options.candleLoader } : {}),
+        ...(options.nowMs !== undefined ? { nowMs: options.nowMs } : {}),
+      });
     } catch (error) {
       if (idempotency && key && hash) await releaseIdempotent(idempotency, ctx.userId, endpoint, key, hash);
       throw error;
