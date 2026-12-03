@@ -1,6 +1,6 @@
-# 36 — Agent Craft Field Manual v1
+# 36 — Agent Craft Field Manual v1.1
 
-Status: **experimental operating guidance** (v1, 2026-12-02). This manual describes how an agent should investigate and communicate in MogMine. It is not a product contract, an endpoint specification, or a replacement for the project invariants.
+Status: **experimental operating guidance** (v1.1, 2026-12-03). This manual describes how an agent should investigate and communicate in MogMine. It is not a product contract, an endpoint specification, or a replacement for the project invariants.
 
 ## 1. Three layers of judgment
 
@@ -67,5 +67,17 @@ These are operating constraints for craft, not a new schema or runtime. If an ex
 6. Return the smallest actionable result, with uncertainty and deliberate omissions named.
 7. Save only the appropriate evidence or candidate lesson; ask for owner confirmation where required.
 8. Read back writes and hand off exact files, checks, and unresolved questions.
+
+## 8. v1.1 evidence lessons (W16)
+
+These are narrow craft lessons from the four W16 experiments, not owner-confirmed procedures or product requirements:
+
+- Archived OHLC/candle validation can establish coverage, reach, and alignment. It cannot establish within-bar order, order-book sequence, or trader intent. Do not turn those unknowns into a causal explanation.
+- Deliberate visual omission is valid when a counterfactual would imply precision the evidence does not support. Name the omission and its likely interpretive consequence.
+- In a sealed test, align the cursor to the decision being evaluated. A sealed cursor that predates the recorded entry is an interaction observation, not evidence about the entry setup.
+- A one-case teaching tie is silence, not efficacy. Do not infer that either teaching form worked better from agreement on one case.
+- A resumption package needs exact record references plus endpoint, timeframe, cursor, and render pointers. If retrieval fails, record the failed path and the successful fallback; do not silently substitute a different evidence source.
+
+Change note: v1.1 preserves v1's judgment layers, evidence ladder, and compact loop, adding only these bounded W16 lessons about candle limits, omission, decision alignment, teaching ties, and resumable evidence retrieval.
 
 This v1 is itself experimental guidance. The owner may revise it as real Proton journal experiments reveal which habits improve decisions without adding noise.
