@@ -123,7 +123,7 @@ interface MemoryEntry {
 
 **Memory rules (owner decision 2026-12-01):** agents may create or update entries with status `candidate` or `confirmed`; when an agent sets `confirmed` the server stamps `confirmed_at = now` and `confirmed_by = "agent"`, and any client-supplied `confirmed_at`/`confirmed_by` is ignored. Agents may not edit, un-confirm or archive an entry confirmed by the trader (they submit a new entry with `supersedes_id`); agent-confirmed entries stay editable by agents. Rejecting and superseding, and trader confirmation (`confirmed_by = "trader"`), happen in the UI. Provenance is stamped server-side.
 
-**Chart document** (lane S) — `lib/chart-svg/document.ts`: `{ symbol, timeframe, from, to, width, height, theme?: "dark"|"light", layers: { candles: true, volume?: "overlay"|"pane"|false, vwap?, ema?: number[], levels?: {price,label,role}[], shelves?: {low,high,label,constituents:string[]}[], positions?: {entry,stop?,target?,exit?,side,entry_at,exit_at?}[], annotations?: {at,price,text}[] } }`. Geometry is computed from archived candles only.
+**Chart document** (lane S) — `lib/chart-svg/document.ts`: `{ symbol, timeframe, from, to, width, height, theme?: "dark"|"light", layers: { candles: true, volume?: "overlay"|"pane"|false, vwap?, ema?: number[], levels?: {price,label,role}[], shelves?: {low,high,label,constituents:string[]}[], positions?: {entry,stop?,target?,exit?,side,entry_at,exit_at?}[], annotations?: {at,price,text}[] } }`. Prices and times come from archived candles; the price scale also covers in-document positions, levels and shelves.
 
 ## 5. Owner decisions
 
