@@ -80,4 +80,4 @@ These are narrow craft lessons from the four W16 experiments, not owner-confirme
 
 Change note: v1.1 preserves v1's judgment layers, evidence ladder, and compact loop, adding only these bounded W16 lessons about candle limits, omission, decision alignment, teaching ties, and resumable evidence retrieval.
 
-This v1 is itself experimental guidance. The owner may revise it as real Proton journal experiments reveal which habits improve decisions without adding noise.
+This v1.1 is itself experimental guidance. The owner may revise it as real Proton journal experiments reveal which habits improve decisions without adding noise.

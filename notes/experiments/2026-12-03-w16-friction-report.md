@@ -34,11 +34,13 @@ Scope: four committed W16 experiment reports/handoffs plus lead-observed workflo
 
 | ID | Demonstrated failure | Evidence / impact | Workaround or silence | Repeated? |
 |---|---|---|---|---|
-| X-01 | Renderer cannot express within-bar ordering or unsupported counterfactual outcomes without implying certainty. | Exp1 omitted a hypothetical panel; Exp2 explicitly omitted unsupported claims. | Deliberately omit the visual and name why; show only supported truth classes. | Yes (2 reports) |
+| X-01 | Renderer cannot show a counterfactual panel/outcome without implying unsupported precision or certainty. | Exp1 omitted a hypothetical panel; Exp2 explicitly omitted unsupported counterfactual claims. | Deliberately omit the visual and name why; show only supported truth classes. | Yes (2 reports) |
 | X-02 | Renderer/API has no learner-response or confidence field. | Exp3 judgments lived in the experiment note rather than being inferred from the API. | Record the judgment in the evidence note; do not invent a field or infer efficacy. | No (1) |
 | X-03 | Compact API findings need explicit decision-time versus hindsight labels. | Exp4 required this distinction when reporting the shifted exit and recovered evidence. | Label the layers in the handoff/report. | No (1) |
 
 ## Repeated-expression software work candidates
+
+- X-01 — Exploratory candidate: explicit uncertainty/truth-class treatment for counterfactual comparisons so hypothetical outcomes cannot resemble recorded evidence.
 
 Only X-01 crosses the repetition threshold. It is listed as a candidate observation only; this report does not design or build an endpoint, DSL, runtime, or schema. No intelligence or ergonomics friction is promoted to product software.
 
