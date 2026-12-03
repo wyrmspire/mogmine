@@ -409,3 +409,30 @@ test("a series that ends at the exit: levelReach answers from the bars it has, b
     assert.doesNotMatch(bracket.detail, /are not loaded/);
   }
 });
+
+test("bracketOutcome refuses a missing or zero target on a short instead of falling back to target 0", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.25, 99.5, 99.75],
+    [99.75, 100, 99.25, 99.5],
+  ]);
+  const noTargetCtx = ctxFor(series, 0, { side: "short", stop: 101, qty: 1, maxHoldMinutes: 2, flatMinuteEt: 1019 });
+  const pre = bracketOutcome.preflight(noTargetCtx);
+  assert.equal(pre.ok, false);
+  if (!pre.ok) {
+    assert.equal(pre.reason, "bad-params");
+    assert.match(pre.detail, /target/i);
+  }
+  const comp = bracketOutcome.compute(noTargetCtx);
+  assert.equal(comp.ok, false);
+  if (!comp.ok) {
+    assert.equal(comp.reason, "bad-params");
+    assert.match(comp.detail, /target/i);
+  }
+  const directZero = measureBracket(series, 0, { ...LONG_HOLD_3, side: "short", stop: 101, target: 0 }, SPEC, 300);
+  assert.equal(directZero.ok, false);
+  if (!directZero.ok) {
+    assert.equal(directZero.reason, "bad-params");
+    assert.match(directZero.detail, /target/i);
+  }
+});

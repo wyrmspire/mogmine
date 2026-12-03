@@ -3,6 +3,7 @@
 // The computation is lib/strategy-lab/execute.ts; this file loads the bars and shapes the envelope.
 import { canonicalSymbol } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
+import { tradeTarget } from "../chart-svg/trade.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
@@ -74,7 +75,7 @@ function evidenceOf(trade: TradeRecord): TradeEvidence | string {
   if (!Number.isFinite(entryMs) || !Number.isFinite(exitMs) || exitMs < entryMs) return "The trade's entry and exit times are not usable.";
   return {
     entryMs, exitMs, side: trade.direction === "LONG" ? "long" : "short",
-    stop: trade.initial_stop_price ?? trade.stop_loss_price ?? null, target: trade.planned_target_price ?? null,
+    stop: trade.initial_stop_price ?? trade.stop_loss_price ?? null, target: tradeTarget(trade),
   };
 }
 
@@ -146,6 +147,18 @@ export async function handleSkillsRunRequest(req: Request, options: StrategyLabR
       cursorMs = Date.parse(pass.value.record.cursor_time);
       if (!Number.isFinite(cursorMs)) return invalid("The pass has no usable replay cursor.");
       if (atMs > cursorMs) return invalid(`at (${new Date(atMs).toISOString()}) is after the pass's replay cursor (${pass.value.record.cursor_time}). Nothing after the cursor may be evaluated.`);
+    }
+    if (trade) {
+      for (const ref of parsed.skills) {
+        if (getSkill(ref)?.meta.id !== "bracketOutcome") continue;
+        const givenTarget = parsed.params?.[ref]?.target;
+        if (givenTarget === undefined && trade.target === null) {
+          return invalid(`${ref} requires a target price, but this trade has no target (no planned_target_price, target_price, or partial target). Pass params["${ref}"].target or set a target on the trade.`);
+        }
+        if (typeof givenTarget === "number" && !(givenTarget > 0)) {
+          return invalid(`${ref}: target must be a positive price.`);
+        }
+      }
     }
     // Measures need bars up to the exit; everything else stops at the decision time.
     const needsExit = trade !== undefined && parsed.skills.some((ref) => getSkill(ref)?.meta.knownAt === "after-entry");
