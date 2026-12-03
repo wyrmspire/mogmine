@@ -124,6 +124,9 @@ export function measureBracket(
   if (!isWhole(bracket.qty, 1) || !isWhole(bracket.stopSlippageTicks, 0) || !isWhole(bracket.marketSlippageTicks, 0)) {
     return fail("bad-params", "Quantity and slippage must be whole numbers.");
   }
+  if (!(bracket.target > 0)) {
+    return fail("bad-params", "Missing target price: bracketOutcome requires a positive target price.");
+  }
   const geo = geometry(series, i, bracket.side, bracket.stop, tick);
   const targetTicks = onGrid(bracket.target, tick);
   if (!geo || targetTicks === null || geo.sign * (targetTicks - geo.entryTicks) <= 0) {
@@ -215,19 +218,24 @@ const BRACKET_PARAMS: readonly ParamSpec[] = [
   FLAT_PARAM,
 ];
 
-function bracketFrom(params: Record<string, Value>): Bracket | null {
+function bracketFrom(params: Record<string, Value>): { ok: true; bracket: Bracket } | Failure {
+  const target = numberParam(params, "target");
+  if (target === null || !(target > 0)) {
+    return fail("bad-params", "Missing target price: bracketOutcome requires a positive target price.");
+  }
   const p = withDefaults(BRACKET_PARAMS, params);
   const side = sideParam(p);
   const stop = numberParam(p, "stop");
-  const target = numberParam(p, "target");
   const qty = numberParam(p, "qty");
   const stopSlippageTicks = numberParam(p, "stopSlippageTicks");
   const marketSlippageTicks = numberParam(p, "marketSlippageTicks");
   const maxHoldMinutes = numberParam(p, "maxHoldMinutes");
   const flatMinuteEt = numberParam(p, "flatMinuteEt");
-  if (side === null || stop === null || target === null || qty === null || stopSlippageTicks === null
-    || marketSlippageTicks === null || maxHoldMinutes === null || flatMinuteEt === null) return null;
-  return { side, stop, target, qty, stopSlippageTicks, marketSlippageTicks, maxHoldMinutes, flatMinuteEt };
+  if (side === null || stop === null || qty === null || stopSlippageTicks === null
+    || marketSlippageTicks === null || maxHoldMinutes === null || flatMinuteEt === null) {
+    return fail("bad-params", "Bracket parameters are missing or invalid.");
+  }
+  return { ok: true, bracket: { side, stop, target, qty, stopSlippageTicks, marketSlippageTicks, maxHoldMinutes, flatMinuteEt } };
 }
 
 function outcomeValues(o: Outcome): Record<string, Value> {
@@ -279,13 +287,14 @@ const bracketMeta: SkillMeta = {
 
 export const bracketOutcome: Skill = {
   meta: bracketMeta,
-  preflight: (ctx) => bracketFrom(ctx.params)
-    ? { ok: true }
-    : { ok: false, reason: "bad-params", detail: "Bracket parameters are missing or invalid." },
+  preflight: (ctx) => {
+    const parsed = bracketFrom(ctx.params);
+    return parsed.ok ? { ok: true } : parsed;
+  },
   compute: (ctx: SkillContext): SkillResult => {
-    const input = bracketFrom(ctx.params);
-    if (!input) return { ok: false, reason: "bad-params", detail: "Bracket parameters are missing or invalid." };
-    const result = measureBracket(ctx.series, ctx.i, input, ctx.spec, ctx.rSizeUsd);
+    const parsed = bracketFrom(ctx.params);
+    if (!parsed.ok) return parsed;
+    const result = measureBracket(ctx.series, ctx.i, parsed.bracket, ctx.spec, ctx.rSizeUsd);
     return result.ok ? { ok: true, values: outcomeValues(result.outcome) } : result;
   },
 };
