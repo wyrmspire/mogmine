@@ -7,7 +7,7 @@ import type { Candle } from "../trades.ts";
 import type { MarketDataProvider } from "../market-data/types.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 import { mergeArchiveAndYahoo, readArchiveCandles } from "../market-data/archive.ts";
-import { defaultArchiveCandleWriter, persistFetchedBars } from "../market-data/write-through.ts";
+import { persistFetchedBars } from "../market-data/write-through.ts";
 import type { ArchiveCandleWriter } from "../market-data/write-through.ts";
 import type { ArchiveQuery, ArchiveResult } from "../market-data/archive.ts";
 import { windowInFuture } from "../market-data/outcome.ts";
@@ -231,9 +231,11 @@ export function createCandleLoader(options: {
 
 let defaultLoader: CandleLoader | undefined;
 
-/** The shared loader for the server: Supabase archive first, then Yahoo through the provider adapter. */
+/** The shared loader for the server: Supabase archive first, then Yahoo through the provider adapter. Writer-less:
+ * the concrete archive writer reaches a store module, so production composition lives in
+ * ./production-candle-loader.ts and the route layer passes that loader in (#185a). */
 export function defaultCandleLoader(): CandleLoader {
-  if (!defaultLoader) defaultLoader = createCandleLoader({ provider: new YahooFinanceProvider(), archive: readArchiveCandles, archiveWriter: defaultArchiveCandleWriter() });
+  if (!defaultLoader) defaultLoader = createCandleLoader({ provider: new YahooFinanceProvider(), archive: readArchiveCandles });
   return defaultLoader;
 }
 

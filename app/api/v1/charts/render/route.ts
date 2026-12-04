@@ -4,6 +4,7 @@ import { attachmentKit } from "@/lib/agent/attachment-route-kit";
 import { saveChartAttachment } from "@/lib/agent/attachment-storage";
 import { defaultAgentDeps } from "@/lib/agent/server-auth";
 import { handleChartRenderRequest, type SaveChartInput, type SaveChartResult } from "@/lib/chart-svg/handler";
+import { productionCandleLoader } from "@/lib/agent/production-candle-loader";
 import { rasterizeChartSvg } from "@/lib/chart-svg/rasterize";
 
 export const dynamic = "force-dynamic";
@@ -22,5 +23,5 @@ async function saveChart(input: SaveChartInput): Promise<SaveChartResult> {
 }
 
 export async function POST(request: Request) {
-  return handleChartRenderRequest(request, { saveChart, rasterize: rasterizeChartSvg });
+  return handleChartRenderRequest(request, { saveChart, rasterize: rasterizeChartSvg, loader: productionCandleLoader() });
 }

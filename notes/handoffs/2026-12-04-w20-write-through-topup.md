@@ -8,16 +8,19 @@ the nightly cron (MES=F only; MNQ had no archive at all). Now a load persists wh
 
 ## What changed
 
-- **New `lib/market-data/write-through.ts`** (46 lines): `ArchiveCandleWriter` (a rows sink),
-  `defaultArchiveCandleWriter()` — the existing top-up store from `createTopUpStore()`, i.e. the
-  exact store and `upsertCandles` the nightly cron uses; `null` when Supabase env is unconfigured —
+- **New `lib/market-data/write-through.ts`**: `ArchiveCandleWriter` (a rows sink),
   `yahooArchiveRows()` (cleaned bars → archive rows under the provider ticker, source
   `yahoo_finance`), and `persistFetchedBars()` (never throws; logs and swallows store failures).
+  The module is pure — types and row shaping only (see the fix round below for why).
 - **`lib/agent/candles.ts`** (415 → 431 lines): `CandleLoader` gains an optional
-  `archiveWriter`; `createCandleLoader` passes it through; `defaultCandleLoader` wires the
-  default writer. In `loadAgentCandles`, after a successful Yahoo fetch and merge, the fetched
-  bars are persisted before the response is built. The file header no longer claims "nothing is
-  written to any store."
+  `archiveWriter`; `createCandleLoader` passes it through. In `loadAgentCandles`, after a
+  successful Yahoo fetch and merge, the fetched bars are persisted before the response is built.
+  The file header no longer claims "nothing is written to any store."
+- **New `lib/agent/production-candle-loader.ts`**: the production composition root (see the fix
+  round below). `defaultArchiveCandleWriter()` — the existing top-up store from
+  `createTopUpStore()`, i.e. the exact store and `upsertCandles` the nightly cron uses; `null`
+  when Supabase env is unconfigured — and a lazy-singleton `productionCandleLoader()` that the
+  route layer passes into every candle-loading handler.
 
 ## Decisions the brief left to the lead
 
@@ -76,3 +79,39 @@ bars the first read fetched should now serve from `supabase_archive`, hours befo
 cron. Any MNQ read creates the first MNQ archive rows; a later MNQ read of the same window
 serves `supabase_archive`. A read overlapping a Databento session still reports
 `databento_archive`, and stored Databento rows are unchanged by any of this.
+
+## Fix round — #185a server-graph restructure (coordinator gate catch)
+
+The implementing lead's targeted runs missed one full-gate failure:
+`lib/__tests__/server-import-graph.test.ts` — the walk from `lib/agent/handle.ts` reached
+`lib/market-data/top-up-store.ts`, a store module, violating the #185a invariant. Chain:
+`handle.ts → … → lib/agent/candles.ts → lib/market-data/write-through.ts → lib/market-data/top-up-store.ts`,
+because `defaultCandleLoader()` wired `defaultArchiveCandleWriter()` in place.
+
+Restructure (the test is untouched; production behavior is identical):
+
+- `lib/market-data/write-through.ts` no longer imports the store: the `ArchiveCandleWriter` type,
+  `yahooArchiveRows()` and `persistFetchedBars()` stay, and the module now has no value imports at
+  all, so `lib/agent/candles.ts` may keep using it inside the server graph.
+- `defaultArchiveCandleWriter()` moved into the new `lib/agent/production-candle-loader.ts`, which
+  also owns the lazy-singleton `productionCandleLoader()` (Yahoo provider + archive reader +
+  writer, built through `createCandleLoader`). This is the codebase's existing composition pattern
+  (cf. `lib/agent/market-topup.ts`, which composes the same store and is likewise imported only by
+  its route): the module sits outside everything `handle.ts` reaches, and the import-graph test
+  guards that boundary.
+- `defaultCandleLoader()` is writer-less again; the `archiveWriter` dependency-injection seam on
+  `createCandleLoader`/`CandleLoader` is unchanged.
+- The route layer wires production: `app/api/v1/candles`, `levels`, `checks/trade`,
+  `strategy-lab/context` and `strategy-lab/skills/run` pass `{ loader: productionCandleLoader() }`;
+  `charts/render` adds `loader` to its handler options; `records/[type]/[id]` GET passes
+  `{ candleLoader: productionCandleLoader() }` so `?include=excursions` reads write through too.
+  Those routes are the only production callers of the candle-loading handlers (verified by grep),
+  so every production load path carries the writer exactly as before.
+
+Tests: the 8 write-through tests pass unchanged (they inject writer doubles through the seam).
+Two new tests in `lib/__tests__/agent-production-candle-loader.test.ts` pin the wiring: with
+dummy Supabase env the composed loader carries a function `archiveWriter` (and is a singleton);
+the in-graph `defaultCandleLoader()` has no writer. Fix-round gate, run by the fix lead:
+full `npm test` 2,385 pass / 0 fail / 1 skipped (the coordinator's pre-fix baseline was
+2,382 pass / 1 fail / 1 skipped; the delta is the one repaired test plus the two new ones),
+`npm run typecheck` clean, `npm run check:file-length` exit 0.

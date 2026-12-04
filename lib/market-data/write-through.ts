@@ -3,18 +3,15 @@
 // cron uses, so use itself keeps the archive topped up. The store's upsert is guarded by the database
 // source-precedence trigger (`mogmine_preserve_databento_candle`: databento > tradingview > yahoo_finance),
 // so a Yahoo write-through can never replace a Databento or TradingView row.
+//
+// This module is deliberately pure (types and row shaping only): the concrete writer that reaches the
+// top-up store is composed at the route layer in lib/agent/production-candle-loader.ts, so nothing in the
+// lib/agent/handle.ts server graph reaches a store module (#185a).
 import type { Candle } from "../trades.ts";
 import type { ArchiveRow } from "./top-up.ts";
-import { createTopUpStore } from "./top-up-store.ts";
 
 /** Persists freshly fetched bars into the archive. Implementations may throw; callers must not rely on it. */
 export type ArchiveCandleWriter = (rows: ArchiveRow[]) => Promise<void>;
-
-/** The default writer: the Supabase top-up store. `null` when the archive is unconfigured on this server. */
-export function defaultArchiveCandleWriter(): ArchiveCandleWriter | null {
-  const store = createTopUpStore();
-  return store ? (rows) => store.upsertCandles(rows) : null;
-}
 
 /** Archive rows for cleaned fetched bars, under the provider ticker (`MES=F`), always source `yahoo_finance`. */
 export function yahooArchiveRows(ticker: string, bars: readonly Candle[]): ArchiveRow[] {
