@@ -10,7 +10,7 @@ export interface WithheldLevel {
   key: ComputedLevelType;
   reason: WithheldReason;
   /** Which window the level reads. */
-  window: "prior session" | "prior RTH" | "overnight" | "week";
+  window: "prior session" | "prior RTH" | "overnight" | "week" | "prior 14 sessions";
   /** Bars the window expected but Yahoo did not serve (for `gaps`). */
   missingBars: number;
 }
@@ -23,6 +23,17 @@ export interface LevelCoverage {
   overnight: Coverage;
   /** Monday to the trade's session, in order. */
   week: readonly Coverage[];
+  /** ADR history coverage (docs/12 LV-04). Absent on surfaces that never load the history. */
+  adr?: AdrCoverage;
+}
+
+/** How much of the 14-session ADR history (docs/12 LV-04) the loaded bars cover. */
+export interface AdrCoverage {
+  sessionsExpected: number;
+  sessionsComplete: number;
+  expectedBars: number;
+  presentBars: number;
+  complete: boolean;
 }
 
 const WINDOW: Record<string, WithheldLevel["window"]> = {
@@ -64,9 +75,28 @@ export function withheldReasons(
   });
 }
 
+/** The ADR band keys (docs/12 LV-04), in payload order. */
+export const ADR_LEVEL_KEYS: readonly ComputedLevelType[] = ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low"];
+
+/**
+ * The ADR bands, named as withheld when the 14-session history cannot produce them: no bars at all is
+ * `no-bars`, a partial history is `gaps`. The bands are never computed from an incomplete history (OD-35).
+ */
+export function adrWithheld(coverage: AdrCoverage): WithheldLevel[] {
+  if (coverage.complete) return [];
+  const reason: WithheldReason = coverage.presentBars === 0 ? "no-bars" : "gaps";
+  const missingBars = Math.max(0, coverage.expectedBars - coverage.presentBars);
+  return ADR_LEVEL_KEYS.map((key) => ({ key, reason, window: "prior 14 sessions" as const, missingBars }));
+}
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function reasonText(reason: WithheldReason, window: WithheldLevel["window"], missingBars: number) {
+  if (window === "prior 14 sessions") {
+    return reason === "no-bars"
+      ? "no bars loaded for the prior 14 sessions"
+      : `${plural(missingBars, "bar")} missing across the prior 14 sessions`;
+  }
   switch (reason) {
     case "gaps": return `Yahoo skipped ${plural(missingBars, "bar")} (${window})`;
     case "no-bars": return `no bars from Yahoo (${window})`;

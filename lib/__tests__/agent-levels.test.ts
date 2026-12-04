@@ -8,6 +8,8 @@ import { statusFor } from "../agent/http.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import type { PlanningSession, PlanRevision } from "../plans.ts";
 import { equityIndexSessionBounds, previousRegularSessionDate } from "../session.ts";
+import { levelsFromPayload } from "../chart-svg/resolve.ts";
+import { adrHistoryDates } from "../levels.ts";
 import type { Candle } from "../trades.ts";
 
 const MIN = 60_000;
@@ -94,11 +96,14 @@ test("B-14: a payload never depends on bars that close after as_of (the spike at
 test("B-14: today's window is requested only up to as_of, never past it", async () => {
   const calls: Array<{ from: number; to: number }> = [];
   await buildAgentLevels(query("2026-11-25T15:15:30.000Z"), commandsWith([]), sourceOf(sessionBars(), calls));
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.slice(0, 3), [
     { from: prior.open, to: prior.close },
     { from: today.open, to: TEN_FIFTEEN + 30_000 },
     { from: monday.open, to: monday.close },
   ]);
+  // The remaining calls are the ADR history (LV-04): whole sessions before this one, none of them today.
+  const history = adrHistoryDates(SESSION).map((date) => equityIndexSessionBounds(date));
+  assert.deepEqual(calls.slice(3), history.map((bounds) => ({ from: bounds.open, to: bounds.close })));
 });
 
 test("withheld reasons: prior-session gaps withhold PDH and PDL, overnight gaps withhold ONH and ONL, Globex VWAP stays approximate", async () => {
@@ -182,10 +187,12 @@ test("before today's open there is no VWAP, and no today bars are requested", as
   assert.ok(result.ok);
   assert.deepEqual(result.value.vwap.rth, { value: null, approximate: false, unavailable_reason: "not-yet", coverage: null });
   assert.deepEqual(result.value.vwap.globex, { value: null, approximate: false, unavailable_reason: "not-yet", coverage: null });
-  assert.deepEqual(calls, [
+  assert.deepEqual(calls.slice(0, 2), [
     { from: prior.open, to: prior.close },
     { from: monday.open, to: monday.close },
-  ], "only prior and earlier-week sessions are read, never today");
+  ], "prior and earlier-week sessions are read first");
+  assert.equal(calls.length, 2 + adrHistoryDates(SESSION).length, "the ADR history sessions follow (LV-04)");
+  assert.ok(calls.every((call) => call.to <= prior.close), "today is never read");
 });
 
 test("invalid symbol, session_date or as_of is refused as invalid (422)", async () => {
@@ -213,4 +220,57 @@ test("the endpoint is off without the server's agent configuration (no candle or
   const response = await handleLevelsRequest(new Request("https://mogmine.test/api/v1/levels?symbol=MES&session_date=2026-11-25"), { deps: null });
   assert.equal(response.status, 503);
   assert.equal(response.headers.get("cache-control"), "no-store");
+});
+
+/** The 14 ADR history sessions (LV-04), each ranging 100 around 7400, plus today's session flat at 7400. */
+function adrSessionBars(): Candle[] {
+  const bars: Candle[] = [];
+  for (const date of adrHistoryDates(SESSION)) {
+    const bounds = equityIndexSessionBounds(date);
+    for (let time = bounds.open; time < bounds.close; time += MIN) {
+      bars.push({ time, open: 7400, high: 7450, low: 7350, close: 7400, volume: 100 });
+    }
+  }
+  return [...bars, ...flat(today.open, today.close)];
+}
+
+test("ADR (LV-04): the bands resolve from the 14 prior sessions and are not withheld", async () => {
+  const payload = await levelsAt("2026-11-25T15:30:00.000Z", adrSessionBars());
+  const computed = Object.fromEntries(payload.computed.map((level) => [level.key, level]));
+  assert.equal(computed.adr_high?.value, 7450);
+  assert.equal(computed.adr_low?.value, 7350);
+  assert.equal(computed.adr_inner_high?.value, 7416.5);
+  assert.equal(computed.adr_inner_low?.value, 7383.5);
+  assert.equal(computed.adr_high?.coverage.window, "prior 14 sessions");
+  assert.equal(computed.adr_high?.coverage.complete, true);
+  assert.ok(!payload.withheld.some((item) => item.key.startsWith("adr_")), "resolved bands are not also withheld");
+});
+
+test("ADR (LV-04): a gap in the history withholds all four bands by name, and the render refusal says why", async () => {
+  const gapBounds = equityIndexSessionBounds(adrHistoryDates(SESSION)[5]);
+  const dropped = new Set([gapBounds.open + 10 * MIN, gapBounds.open + 11 * MIN, gapBounds.open + 12 * MIN]);
+  const payload = await levelsAt("2026-11-25T15:30:00.000Z", adrSessionBars().filter((bar) => !dropped.has(bar.time)));
+  assert.ok(!payload.computed.some((level) => level.key.startsWith("adr_")), "no band is drawn from an incomplete history");
+  const withheld = payload.withheld.filter((item) => item.key.startsWith("adr_"));
+  assert.deepEqual(withheld.map((item) => item.key), ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]);
+  for (const item of withheld) {
+    assert.equal(item.reason, "gaps");
+    assert.equal(item.window, "prior 14 sessions");
+    assert.equal(item.missing_bars, 3);
+  }
+  const refused = levelsFromPayload(["adr_high"], payload, 7400);
+  assert.ok(!refused.ok && refused.error.includes("ADR High") && refused.error.includes("prior 14 sessions"),
+    refused.ok ? "adr_high resolved unexpectedly" : refused.error);
+});
+
+test("ADR (LV-04): with no history loaded the bands are withheld as gaps over the prior 14 sessions", async () => {
+  const payload = await levelsAt("2026-11-25T15:30:00.000Z");
+  const withheld = payload.withheld.filter((item) => item.key.startsWith("adr_"));
+  assert.equal(withheld.length, 4);
+  // sessionBars() serves only the prior session: 13 of the 14 history sessions have no bars at all.
+  for (const item of withheld) {
+    assert.equal(item.reason, "gaps");
+    assert.equal(item.window, "prior 14 sessions");
+    assert.equal(item.missing_bars, 13 * 1380);
+  }
 });

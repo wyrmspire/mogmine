@@ -137,6 +137,20 @@ export function calculateAdrValue(history: readonly DailyRange[], sessionDate: s
   return sum / length;
 }
 
+/** Sessions of daily ranges the ADR average reads (docs/12 LV-04). */
+export const ADR_HISTORY_LENGTH = 14;
+
+/** The `length` completed regular sessions before `sessionDate`, most recent first: the walk `calculateAdrValue` reads. */
+export function adrHistoryDates(sessionDate: string, length = ADR_HISTORY_LENGTH): string[] {
+  const dates: string[] = [];
+  let date = sessionDate;
+  for (let i = 0; i < length; i += 1) {
+    date = previousRegularSessionDate(date);
+    dates.push(date);
+  }
+  return dates;
+}
+
 /** Turn session inputs into displayable levels. Missing inputs leave the corresponding levels absent. */
 export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: ComputeLevelsOptions): ComputedLevel[] {
   const { prior_session: prior, prior_rth: rth, overnight: on, adr, week } = inputs;
@@ -222,6 +236,28 @@ export function extractSessionInputsFromCandles(options: {
     && Number.isFinite(settlement.price) && settlement.source.trim().length > 0
     && Number.isFinite(new Date(settlement.availableAt).getTime()) && settlement.availableAt <= asOf
     ? settlement : undefined;
+  // ADR (LV-04): the daily ranges of the 14 completed sessions before this one, derived from the same
+  // candle index when the caller did not inject an ADR input. A session counts only when its whole window
+  // is present through its close (OD-35); a gap leaves the average uncomputed downstream, never guessed.
+  const adrDates = adrHistoryDates(sessionDate);
+  const adrRanges: DailyRange[] = [];
+  let adrExpected = 0;
+  let adrPresent = 0;
+  for (const date of adrDates) {
+    const bounds = equityIndexSessionBounds(date);
+    const win = read(bounds.open, bounds.close);
+    adrExpected += win.coverage.expectedBars;
+    adrPresent += win.coverage.presentBars;
+    const range = win.coverage.complete && win.coverage.to === bounds.close ? extremes(win.bars) : undefined;
+    if (range) adrRanges.push({ session_date: date, high: range.high, low: range.low });
+  }
+  const adrCoverage = {
+    sessionsExpected: adrDates.length,
+    sessionsComplete: adrRanges.length,
+    expectedBars: adrExpected,
+    presentBars: adrPresent,
+    complete: adrRanges.length === adrDates.length,
+  };
   const inputs: LevelSetInputs = {
     prior_session: {
       session_date: priorDate,
@@ -243,7 +279,7 @@ export function extractSessionInputsFromCandles(options: {
       onh: on?.high, onh_at: on?.high_at,
       onl: on?.low, onl_at: on?.low_at,
     },
-    adr,
+    adr: adr ?? (adrRanges.length ? { history: adrRanges } : undefined),
     week: week && {
       week_high: week.high, week_high_at: week.high_at,
       week_low: week.low, week_low_at: week.low_at,
@@ -256,6 +292,7 @@ export function extractSessionInputsFromCandles(options: {
       rth: { ...rth.coverage, partial: !rth.coverage.complete },
       overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
       week: weekWindows.map(({ coverage }) => ({ ...coverage, partial: !coverage.complete })),
+      adr: adrCoverage,
     },
   };
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { tradeLevelReport, withheldText } from "../chart-levels.ts";
-import { levelsStatusText, levelsTitle, withheldReasons } from "../level-withheld.ts";
+import { adrWithheld, levelsStatusText, levelsTitle, withheldReasons } from "../level-withheld.ts";
 import type { Candle } from "../trades.ts";
 
 const minute = 60_000;
@@ -70,4 +70,18 @@ test("the View row counts withheld levels and its tooltip says which and why", (
     "Prior-day, overnight and planned levels as of the entry. 6 from planning sessions. Withheld, never guessed: ONH: Yahoo skipped 2 bars (overnight). Levels: 7400.00 Round");
   assert.equal(levelsStatusText({ ...state, status: "none", lines: [], withheld: [] }), "Unavailable");
   assert.equal(levelsStatusText({ ...state, status: "loading" }), "Loading…");
+});
+
+test("ADR bands are withheld by name when the 14-session history is incomplete (LV-04)", () => {
+  assert.deepEqual(adrWithheld({ sessionsExpected: 14, sessionsComplete: 14, expectedBars: 19_320, presentBars: 19_320, complete: true }), []);
+  const gaps = adrWithheld({ sessionsExpected: 14, sessionsComplete: 13, expectedBars: 19_320, presentBars: 19_317, complete: false });
+  assert.deepEqual(gaps.map((item) => [item.key, item.reason, item.window, item.missingBars]), [
+    ["adr_high", "gaps", "prior 14 sessions", 3],
+    ["adr_low", "gaps", "prior 14 sessions", 3],
+    ["adr_inner_high", "gaps", "prior 14 sessions", 3],
+    ["adr_inner_low", "gaps", "prior 14 sessions", 3],
+  ]);
+  const none = adrWithheld({ sessionsExpected: 14, sessionsComplete: 0, expectedBars: 19_320, presentBars: 0, complete: false });
+  assert.ok(none.every((item) => item.reason === "no-bars" && item.missingBars === 19_320));
+  assert.equal(withheldText(gaps), "ADR High, ADR Low, ADR inner high, ADR inner low: 3 bars missing across the prior 14 sessions");
 });

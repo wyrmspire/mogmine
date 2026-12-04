@@ -80,7 +80,7 @@ export function levelsFromPayload(keys: readonly string[], payload: AgentLevelsP
       continue;
     }
     const withheld = payload.withheld.find((w) => w.key === key);
-    if (withheld) return { ok: false, error: `Level "${key}" is withheld at this time (${withheld.reason}).` };
+    if (withheld) return { ok: false, error: `Level "${key}" (${withheld.label}) is withheld at this time: ${withheld.reason} in the ${withheld.window} window${withheld.missing_bars ? ` (${withheld.missing_bars} bars missing)` : ""}.` };
     return { ok: false, error: `Unknown level key "${key}". Available at this time: ${payload.computed.map((c) => c.key).join(", ") || "none"}.` };
   }
   return { ok: true, levels };
