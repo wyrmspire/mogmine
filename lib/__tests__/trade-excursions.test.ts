@@ -163,6 +163,9 @@ test("closed LONG trade computes MAE/MFE from inside loaded bars (entry bar excl
     coverage: "complete",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:05:00.000Z",
+    bars_used: 4,
+    bars_expected: 4,
   });
   assert.equal(providerQueries.length, 0, "complete archive hit must not query upstream Yahoo");
 });
@@ -223,6 +226,9 @@ test("closed SHORT trade computes MAE above entry (negative points) and MFE belo
     coverage: "complete",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:05:00.000Z",
+    bars_used: 4,
+    bars_expected: 4,
   });
 });
 
@@ -250,6 +256,9 @@ test("missing inside bar reports partial coverage", async () => {
     coverage: "partial",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:05:00.000Z",
+    bars_used: 3,
+    bars_expected: 4,
   });
 });
 
@@ -293,6 +302,9 @@ test("open trade uses closed bars up to now and marks open: true", async () => {
     coverage: "complete",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:04:00.000Z",
+    bars_used: 3,
+    bars_expected: 3,
     open: true,
   });
   assert.equal(archiveQueries.length, 1);
@@ -451,6 +463,10 @@ test("Practice trade linked to a pass never requests or uses bars after the repl
     coverage: "complete",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:03:00.000Z",
+    bars_used: 2,
+    bars_expected: 2,
+    replay_cursor: "2026-11-23T15:03:00.000Z",
     open: true,
   });
   assert.equal(openEnv.archiveQueries.length, 1);
@@ -473,6 +489,10 @@ test("Practice trade linked to a pass never requests or uses bars after the repl
     coverage: "partial",
     timeframe: "1m",
     source: "databento_archive",
+    measured_through: "2026-11-23T15:03:00.000Z",
+    bars_used: 2,
+    bars_expected: 2,
+    replay_cursor: "2026-11-23T15:03:00.000Z",
   });
   assert.equal(closedEnv.archiveQueries.length, 1);
   assert.ok(closedEnv.archiveQueries[0].to <= Date.parse(cursorIso), "must never request bars past replay cursor");

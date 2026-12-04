@@ -436,3 +436,115 @@ test("bracketOutcome refuses a missing or zero target on a short instead of fall
     assert.match(directZero.detail, /target/i);
   }
 });
+
+// ---- W19: missing stop refusal (the #338 target pattern, applied to the stop) -------------------------------------
+
+test("bracketOutcome refuses a missing, zero or negative stop instead of evaluating against stop 0", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.25, 99.5, 99.75],
+    [99.75, 100, 99.25, 99.5],
+  ]);
+  // Before W19 a missing stop fell through to STOP_PARAM's default 0: for a long that passed the
+  // geometry check as a stop at price zero, so the bracket was evaluated against a stop that does
+  // not exist. Both directions now refuse, in preflight and in compute, like the target does.
+  for (const side of ["long", "short"] as const) {
+    for (const stop of [undefined, 0, -5] as const) {
+      const params: Record<string, Value> = {
+        side, target: side === "long" ? 101 : 99, qty: 1, maxHoldMinutes: 2, flatMinuteEt: 1019,
+      };
+      if (stop !== undefined) params.stop = stop;
+      const ctx = ctxFor(series, 0, params);
+      const pre = bracketOutcome.preflight(ctx);
+      assert.equal(pre.ok, false, `${side} stop=${stop} preflight must refuse`);
+      if (!pre.ok) {
+        assert.equal(pre.reason, "bad-params");
+        assert.match(pre.detail, /stop/i);
+      }
+      const comp = bracketOutcome.compute(ctx);
+      assert.equal(comp.ok, false, `${side} stop=${stop} compute must refuse`);
+      if (!comp.ok) {
+        assert.equal(comp.reason, "bad-params");
+        assert.match(comp.detail, /stop/i);
+      }
+    }
+  }
+  // The pure layer refuses a zero stop on a direct call too, exactly as it does a zero target.
+  const directZero = measureBracket(series, 0, { ...LONG_HOLD_3, stop: 0 }, SPEC, 300);
+  assert.equal(directZero.ok, false);
+  if (!directZero.ok) {
+    assert.equal(directZero.reason, "bad-params");
+    assert.match(directZero.detail, /stop/i);
+  }
+  // A valid stop still evaluates (control).
+  const okRun = bracketOutcome.compute(ctxFor(series, 0,
+    { side: "long", stop: 99, target: 101, qty: 1, maxHoldMinutes: 2, flatMinuteEt: 1019 }));
+  assert.equal(okRun.ok, true);
+});
+
+test("bracketOutcome and levelReach refuse a stop on the wrong side of the entry, both directions", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.25, 99.5, 99.75],
+    [99.75, 100, 99.25, 99.5],
+  ]);
+  const book = bookWith(T0, [
+    { key: "pdh", value: 101, availableAt: T0 },
+    { key: "pdl", value: 99, availableAt: T0 },
+  ]);
+  // Long entry 100 with the stop above it (101); short entry 100 with the stop below it (99).
+  for (const [side, stop] of [["long", 101], ["short", 99]] as const) {
+    const bracket = bracketOutcome.compute(ctxFor(series, 0,
+      { side, stop, target: side === "long" ? 102 : 98, qty: 1, maxHoldMinutes: 2, flatMinuteEt: 1019 }));
+    assert.equal(bracket.ok, false, `${side} wrong-side stop must refuse`);
+    if (!bracket.ok) {
+      assert.equal(bracket.reason, "bad-params");
+      assert.match(bracket.detail, /stop/i);
+    }
+    const reach = levelReach.compute(ctxFor(series, 0,
+      { side, stop, level: side === "long" ? "pdh" : "pdl", maxHoldMinutes: 2, flatMinuteEt: 1019 }, book));
+    assert.equal(reach.ok, false, `${side} wrong-side stop must refuse`);
+    if (!reach.ok) {
+      assert.equal(reach.reason, "bad-params");
+      assert.match(reach.detail, /stop/i);
+    }
+  }
+});
+
+test("levelReach refuses a missing or zero stop instead of evaluating against stop 0", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.25, 99.5, 99.75],
+    [99.75, 101.25, 99.25, 100.5],
+  ]);
+  const book = bookWith(T0, [
+    { key: "pdh", value: 101, availableAt: T0 },
+    { key: "pdl", value: 99, availableAt: T0 },
+  ]);
+  for (const side of ["long", "short"] as const) {
+    for (const stop of [undefined, 0] as const) {
+      const params: Record<string, Value> = {
+        side, level: side === "long" ? "pdh" : "pdl", maxHoldMinutes: 5, flatMinuteEt: 1019,
+      };
+      if (stop !== undefined) params.stop = stop;
+      const ctx = ctxFor(series, 0, params, book);
+      const pre = levelReach.preflight(ctx);
+      assert.equal(pre.ok, false, `${side} stop=${stop} preflight must refuse`);
+      if (!pre.ok) {
+        assert.equal(pre.reason, "bad-params");
+        assert.match(pre.detail, /stop/i);
+      }
+      const comp = levelReach.compute(ctx);
+      assert.equal(comp.ok, false, `${side} stop=${stop} compute must refuse`);
+      if (!comp.ok) {
+        assert.equal(comp.reason, "bad-params");
+        assert.match(comp.detail, /stop/i);
+      }
+    }
+  }
+  // A valid stop still answers (control): pdh 101 is touched on the third bar.
+  const okRun = levelReach.compute(ctxFor(series, 0,
+    { side: "long", stop: 99, level: "pdh", maxHoldMinutes: 5, flatMinuteEt: 1019 }, book));
+  assert.equal(okRun.ok, true);
+  if (okRun.ok) assert.equal(okRun.values.reached, true);
+});

@@ -18,7 +18,7 @@ import { getSkill } from "../strategy-lab/registry.ts";
 import type { SourceBar } from "../strategy-lab/types.ts";
 import { agentError, agentOk, isIsoTimestamp, statusFor } from "./http.ts";
 import type { AgentErrorCode } from "./http.ts";
-import { defaultCandleLoader, loadAgentCandles } from "./candles.ts";
+import { defaultCandleLoader, loadAgentCandles, mergeProviderNames } from "./candles.ts";
 import { gate, recentSessions, respond, CONTEXT_SESSIONS } from "./strategy-lab.ts";
 import type { StrategyLabRequestOptions } from "./strategy-lab.ts";
 
@@ -79,22 +79,24 @@ function evidenceOf(trade: TradeRecord): TradeEvidence | string {
   };
 }
 
-type BarLoad = { ok: true; bars: SourceBar[] } | { ok: false; code: AgentErrorCode; message: string; retryAfterSec?: number };
+type BarLoad = { ok: true; bars: SourceBar[]; providers: string[] } | { ok: false; code: AgentErrorCode; message: string; retryAfterSec?: number };
 
 /** `capMs` is the practice cursor: no bar that closes after it is requested or kept. */
 async function loadBars(endMs: number, nowMs: number, capMs: number | null, loader: ReturnType<typeof defaultCandleLoader>, limitKey: string): Promise<BarLoad> {
   const bars: SourceBar[] = [];
+  const providers: string[] = [];
   for (const day of recentSessions(sessionDate(endMs), CONTEXT_SESSIONS)) {
     const bounds = equityIndexSessionBounds(day);
     const to = capMs === null ? bounds.close : Math.min(bounds.close, capMs);
     if (to <= bounds.open) continue;
     const load = await loadAgentCandles(loader, { symbol: "MES", timeframe: "1m", from: bounds.open, to }, limitKey);
     if (!load.ok) return { ok: false, code: load.code, message: load.message, ...(load.retryAfterSec ? { retryAfterSec: load.retryAfterSec } : {}) };
+    providers.push(load.value.provider);
     for (const bar of load.value.bars) {
       if (bar.time + MINUTE_MS <= nowMs && (capMs === null || bar.time + MINUTE_MS <= capMs)) bars.push({ time: bar.time, open: bar.open, high: bar.high, low: bar.low, close: bar.close, volume: bar.volume });
     }
   }
-  return { ok: true, bars };
+  return { ok: true, bars, providers };
 }
 
 /** POST /api/v1/strategy-lab/skills/run. */
@@ -194,7 +196,10 @@ export async function handleSkillsRunRequest(req: Request, options: StrategyLabR
       r_basis: rBasis, r_size_usd: rSizeUsd,
       ...(tradeRecord ? { trade_frozen: { r_size_cents: tradeRecord.r_size_cents ?? null, risk_cents: tradeRecord.risk_cents ?? null, initial_stop_price: tradeRecord.initial_stop_price ?? null, stated_risk_r: tradeRecord.stated_risk_r ?? null } } : {}),
       results: done.results,
-      provenance: { provider: (options.loader ?? defaultCandleLoader()).provider.name, as_of: new Date(nowMs).toISOString(), notice: SKILLS_RUN_NOTICE },
+      // Provenance names the providers that actually supplied the loaded bars (merged across the
+      // per-session loads), never merely the configured loader's name. The loader name remains only
+      // as the no-load fallback, mirroring loadAgentCandles' own future-window convention.
+      provenance: { provider: loaded.providers.length > 0 ? mergeProviderNames(loaded.providers) : (options.loader ?? defaultCandleLoader()).provider.name, as_of: new Date(nowMs).toISOString(), notice: SKILLS_RUN_NOTICE },
     }));
   } catch {
     return respond(agentError("unknown", "Something went wrong. Try again."));

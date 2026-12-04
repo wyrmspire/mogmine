@@ -84,7 +84,9 @@ const recordIncludeParam = {
   schema: { type: "string", enum: ["derived", "excursions", "derived,excursions"] },
   description:
     "`derived` adds the computed `derived` block. `excursions` applies to single trade reads (`trades`) and adds an `excursions` object computed on read from candles, " +
-    "clamped to a linked Practice pass cursor. When candles are unavailable, `excursions` is a `{ status: \"unavailable\", reason }` status object and the trade read still succeeds. " +
+    "clamped to a linked Practice pass cursor. A computed `excursions` object carries mae_price, mfe_price, mae_points, mfe_points, coverage, timeframe, source (the provider " +
+    "that actually supplied the bars), measured_through (the close of the last bar used), bars_used, bars_expected, and replay_cursor when a Practice pass cursor bounded the measurement. " +
+    "When candles are unavailable, `excursions` is a `{ status: \"unavailable\", reason }` status object and the trade read still succeeds. " +
     "The comma-separated `derived,excursions` value requests both; excursions are never stored.",
 };
 

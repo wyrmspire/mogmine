@@ -8,7 +8,7 @@ import type { AdminLike, AgentQuery, AgentServerDeps, AnonAuthLike, AgentEnv, Us
 import { createRateLimiter } from "../agent/http.ts";
 import { generateAgentToken, hashAgentToken } from "../agent/tokens.ts";
 import { createCandleLoader } from "../agent/candles.ts";
-import type { CandleLoader } from "../agent/candles.ts";
+import type { ArchiveCandleReader, CandleLoader } from "../agent/candles.ts";
 import {
   CONTEXT_NOTICE, CONTEXT_SESSIONS, buildAgentContext, handleContextRequest, handleSkillsRequest, parseContextBody, recentSessions,
 } from "../agent/strategy-lab.ts";
@@ -310,4 +310,22 @@ test("HTTP context: a bad mark is a 422 with nothing computed", async () => {
   const parsed = await response.json() as { ok: boolean; error: { code: string } };
   assert.equal(parsed.ok, false);
   assert.equal(parsed.error.code, "invalid");
+});
+
+test("card W19: context provenance names the archive when the archive supplied the bars", async () => {
+  const bars = sessionBars();
+  const archive: ArchiveCandleReader = async (query) => {
+    const candles = bars.filter((bar) => bar.time >= query.from.getTime() && bar.time < query.to.getTime());
+    return candles.length === 0
+      ? null
+      : { candles, sources: ["databento"], sourceLabel: "Databento Archive", providerName: "databento_archive" };
+  };
+  const payload = unwrap(await buildAgentContext(mark(), {
+    commands: commandsWith(),
+    loader: createCandleLoader({ provider: fakeProvider(bars), archive, now: () => NOW }),
+    limitKey: "token-1",
+    nowMs: NOW,
+  }));
+  // The loader's configured provider is yahoo_finance; the bars actually came from the archive.
+  assert.equal(payload.provenance.provider, "databento_archive");
 });

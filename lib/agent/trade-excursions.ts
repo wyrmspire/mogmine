@@ -22,6 +22,14 @@ export interface TradeExcursionsComputed {
   coverage: ExcursionCoverage;
   timeframe: CandleTimeframe;
   source: string;
+  /** ISO close time of the last bar actually used — the effective measurement cutoff. */
+  measured_through: string;
+  /** Bars handed to the excursion measurement (inside bars only, entry bar excluded). */
+  bars_used: number;
+  /** Inside bars the loaded candle set expected in the measured window (its own coverage count). */
+  bars_expected: number;
+  /** Present only when a linked Practice pass's replay cursor bounded the request: the cursor time. */
+  replay_cursor?: string;
   /** Present and true only for open trades, measured up to `now` (or the replay cursor). */
   open?: true;
 }
@@ -164,6 +172,12 @@ export async function computeTradeExcursions(
     const coverage: ExcursionCoverage = clampedClosed ? "partial" : measured.coverage;
     const sign = trade.direction === "LONG" ? 1 : -1;
 
+    // Measurement provenance (W19): the numbers above are reproducible only with the exact window
+    // that produced them, so report it — the last used bar's close, how many bars were used vs how
+    // many the candle set expected in the window, and the replay boundary when one bounded us.
+    let lastUsedBarCloseMs = 0;
+    for (const bar of bars) lastUsedBarCloseMs = Math.max(lastUsedBarCloseMs, bar.time + barMs);
+
     return {
       mae_price: measured.maePrice,
       mfe_price: measured.mfePrice,
@@ -172,6 +186,10 @@ export async function computeTradeExcursions(
       coverage,
       timeframe,
       source: loaded.value.provider,
+      measured_through: new Date(lastUsedBarCloseMs).toISOString(),
+      bars_used: bars.length,
+      bars_expected: loaded.value.coverage.expected,
+      ...(cursorMs !== null ? { replay_cursor: new Date(cursorMs).toISOString() } : {}),
       ...(open ? { open: true as const } : {}),
     };
   } catch {

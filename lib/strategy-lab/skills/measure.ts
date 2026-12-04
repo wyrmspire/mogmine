@@ -127,6 +127,9 @@ export function measureBracket(
   if (!(bracket.target > 0)) {
     return fail("bad-params", "Missing target price: bracketOutcome requires a positive target price.");
   }
+  if (!(bracket.stop > 0)) {
+    return fail("bad-params", "Missing stop price: bracketOutcome requires a positive stop price.");
+  }
   const geo = geometry(series, i, bracket.side, bracket.stop, tick);
   const targetTicks = onGrid(bracket.target, tick);
   if (!geo || targetTicks === null || geo.sign * (targetTicks - geo.entryTicks) <= 0) {
@@ -218,14 +221,30 @@ const BRACKET_PARAMS: readonly ParamSpec[] = [
   FLAT_PARAM,
 ];
 
+/**
+ * The stop is evidence, not a recipe knob: like the target (#338), it is read from the caller's raw
+ * params and refused when absent or non-positive, never filled from STOP_PARAM's declared default.
+ * A stop of 0 used to pass the long geometry check as a stop at price zero — a bracket evaluated
+ * against a stop that does not exist.
+ */
+function stopFrom(params: Record<string, Value>, skill: string): { ok: true; stop: number } | Failure {
+  const stop = numberParam(params, "stop");
+  if (stop === null || !(stop > 0)) {
+    return fail("bad-params", `Missing stop price: ${skill} requires a positive stop price.`);
+  }
+  return { ok: true, stop };
+}
+
 function bracketFrom(params: Record<string, Value>): { ok: true; bracket: Bracket } | Failure {
   const target = numberParam(params, "target");
   if (target === null || !(target > 0)) {
     return fail("bad-params", "Missing target price: bracketOutcome requires a positive target price.");
   }
+  const stopParsed = stopFrom(params, "bracketOutcome");
+  if (!stopParsed.ok) return stopParsed;
   const p = withDefaults(BRACKET_PARAMS, params);
   const side = sideParam(p);
-  const stop = numberParam(p, "stop");
+  const stop = stopParsed.stop;
   const qty = numberParam(p, "qty");
   const stopSlippageTicks = numberParam(p, "stopSlippageTicks");
   const marketSlippageTicks = numberParam(p, "marketSlippageTicks");
@@ -329,13 +348,15 @@ function isLevelKey(value: Value): value is LevelKey {
 }
 
 function levelReachCompute(ctx: SkillContext): SkillResult {
+  const stopParsed = stopFrom(ctx.params, "levelReach");
+  if (!stopParsed.ok) return stopParsed;
+  const stop = stopParsed.stop;
   const p = withDefaults(reachMeta.params, ctx.params);
   const side = sideParam(p);
-  const stop = numberParam(p, "stop");
   const maxHold = numberParam(p, "maxHoldMinutes");
   const flat = numberParam(p, "flatMinuteEt");
   const { series, i, spec } = ctx;
-  if (side === null || stop === null || maxHold === null || flat === null || !isLevelKey(p.level)) {
+  if (side === null || maxHold === null || flat === null || !isLevelKey(p.level)) {
     return { ok: false, reason: "bad-params", detail: "Level reach parameters are missing or invalid." };
   }
   const decision = series.time[i] + BAR_MS;
@@ -382,8 +403,10 @@ function levelReachCompute(ctx: SkillContext): SkillResult {
 export const levelReach: Skill = {
   meta: reachMeta,
   preflight: (ctx) => {
+    const stopParsed = stopFrom(ctx.params, "levelReach");
+    if (!stopParsed.ok) return stopParsed;
     const p = withDefaults(reachMeta.params, ctx.params);
-    return numberParam(p, "stop") !== null && isLevelKey(p.level)
+    return isLevelKey(p.level)
       ? { ok: true }
       : { ok: false, reason: "bad-params", detail: "Level reach parameters are missing or invalid." };
   },
