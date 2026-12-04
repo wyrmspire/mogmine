@@ -1,11 +1,14 @@
 // #API-3: GET /api/v1/candles (docs/design-2026-11-24/07-agent-api.md §3.2, §5). Read scope. Cleaned 1m/5m/15m bars with
-// Central Time labels, fetched only through MarketDataProvider (Invariant 6). Nothing is written to any store: the cache is
-// an in-memory LRU per instance, and the response is the cleaned window plus its coverage.
+// Central Time labels, fetched only through MarketDataProvider (Invariant 6). The cache is an in-memory LRU per instance,
+// and the response is the cleaned window plus its coverage. Since Wave 20, a load that fetches Yahoo bars to fill an
+// archive gap also writes those fetched bars through to the archive (best-effort; the response never depends on it).
 import { canonicalSymbol, expectedInsideBarTimes, TIMEFRAME_MINUTES } from "../trades.ts";
 import type { Candle } from "../trades.ts";
 import type { MarketDataProvider } from "../market-data/types.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 import { mergeArchiveAndYahoo, readArchiveCandles } from "../market-data/archive.ts";
+import { defaultArchiveCandleWriter, persistFetchedBars } from "../market-data/write-through.ts";
+import type { ArchiveCandleWriter } from "../market-data/write-through.ts";
 import type { ArchiveQuery, ArchiveResult } from "../market-data/archive.ts";
 import { windowInFuture } from "../market-data/outcome.ts";
 import { agentError, agentOk, createRateLimiter, isIsoTimestamp, statusFor } from "./http.ts";
@@ -203,6 +206,8 @@ export interface CandleLoader {
   now: () => number;
   /** Authoritative archive checked before hitting upstream Yahoo. Archive hits never consume upstream quota. */
   archive?: ArchiveCandleReader;
+  /** Wave 20 write-through: persists freshly fetched Yahoo 1m bars into the archive. Null/absent = no writes. */
+  archiveWriter?: ArchiveCandleWriter | null;
 }
 
 export function createCandleLoader(options: {
@@ -211,6 +216,7 @@ export function createCandleLoader(options: {
   upstream?: RateLimiter;
   now?: () => number;
   archive?: ArchiveCandleReader;
+  archiveWriter?: ArchiveCandleWriter | null;
 }): CandleLoader {
   const now = options.now ?? (() => Date.now());
   return {
@@ -219,6 +225,7 @@ export function createCandleLoader(options: {
     upstream: options.upstream ?? createRateLimiter({ ...UPSTREAM_LIMIT, now }),
     now,
     archive: options.archive,
+    archiveWriter: options.archiveWriter,
   };
 }
 
@@ -226,7 +233,7 @@ let defaultLoader: CandleLoader | undefined;
 
 /** The shared loader for the server: Supabase archive first, then Yahoo through the provider adapter. */
 export function defaultCandleLoader(): CandleLoader {
-  if (!defaultLoader) defaultLoader = createCandleLoader({ provider: new YahooFinanceProvider(), archive: readArchiveCandles });
+  if (!defaultLoader) defaultLoader = createCandleLoader({ provider: new YahooFinanceProvider(), archive: readArchiveCandles, archiveWriter: defaultArchiveCandleWriter() });
   return defaultLoader;
 }
 
@@ -305,6 +312,15 @@ export async function loadAgentCandles(loader: CandleLoader, query: CandleQuery,
         providerName = archiveBars.length > 0
           ? (yahooBars.length > 0 ? `${archiveProvider}+${loader.provider.name}` : archiveProvider!)
           : loader.provider.name;
+        // Wave 20 write-through: persist only the freshly fetched edge bars (never archive bars, never the
+        // archive-covered interior), and only at 1m — coarser timeframes are aggregated from archived 1m on
+        // read. persistFetchedBars never throws, so a store failure cannot change this response.
+        if (timeframe === "1m" && loader.archiveWriter) {
+          const fetched = archiveBars.length > 0
+            ? yahooBars.filter((bar) => bar.time < firstBar || bar.time > lastBar)
+            : yahooBars;
+          await persistFetchedBars(loader.archiveWriter, base.ticker, fetched);
+        }
       } catch {
         return { ok: false, code: "unavailable", message: "Market data is unavailable. Try again." };
       }
