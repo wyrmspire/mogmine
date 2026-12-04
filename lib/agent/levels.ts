@@ -4,10 +4,10 @@
 // Nothing is stored: no levels_at_entry snapshot on trades (Q-8). A bar counts only once it has closed by `as_of`.
 import { canonicalSymbol, specFor } from "../trades.ts";
 import type { Candle } from "../trades.ts";
-import { computeLevelsFromInputs, extractSessionInputsFromCandles, levelLabel } from "../levels.ts";
+import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, levelLabel } from "../levels.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { earlierWeekSessionWindows, missingCandleLevels } from "../chart-levels.ts";
-import { withheldReasons } from "../level-withheld.ts";
+import { adrWithheld, withheldReasons } from "../level-withheld.ts";
 import type { LevelCoverage, WithheldLevel } from "../level-withheld.ts";
 import { computeSessionIndicators } from "../session-indicators.ts";
 import { EMA_CALC_VERSION, computeEma200 } from "../ema.ts";
@@ -54,7 +54,7 @@ export interface ComputedLevelOut {
 }
 
 export interface WindowCoverageOut {
-  window: "prior session" | "prior RTH" | "overnight" | "week";
+  window: "prior session" | "prior RTH" | "overnight" | "week" | "prior 14 sessions";
   expected_bars: number;
   present_bars: number;
   complete: boolean;
@@ -128,6 +128,15 @@ function windowCoverage(key: ComputedLevelType, coverage: LevelCoverage): Window
   if (key === "pdh" || key === "pdl" || key === "pdc") return single("prior session", coverage.previous);
   if (key.startsWith("rth_")) return single("prior RTH", coverage.rth);
   if (key === "globex_open" || key === "onh" || key === "onl") return single("overnight", coverage.overnight);
+  if (key.startsWith("adr_")) {
+    const adr = coverage.adr;
+    return {
+      window: "prior 14 sessions",
+      expected_bars: adr?.expectedBars ?? 0,
+      present_bars: adr?.presentBars ?? 0,
+      complete: adr?.complete ?? false,
+    };
+  }
   const days = coverage.week;
   return {
     window: "week",
@@ -208,12 +217,25 @@ export async function buildAgentLevels(
   // Earlier week days (Monday on) feed week_high / week_low only. A day that fails to load is left out: its week level is withheld.
   const earlierLoads = await Promise.all(earlierWeekSessionWindows(sessionDate).map((w) => loadCandles(symbol, w.from, w.to, "1m").catch(() => null)));
   const earlierBars = earlierLoads.flatMap((load) => load?.bars ?? []).filter((bar) => bar.time + MINUTE_MS <= asOfMs);
+  // ADR (LV-04) reads the 14 completed sessions before this one. A session that fails to load is left out:
+  // its range is missing, so the bands are withheld by name below rather than failing the whole read.
+  const historyLoads = await Promise.all(adrHistoryDates(sessionDate).map((date) => {
+    const bounds = equityIndexSessionBounds(date);
+    return loadCandles(symbol, bounds.open, bounds.close, "1m").catch(() => null);
+  }));
+  const historyBars = historyLoads.flatMap((load) => load?.bars ?? []).filter((bar) => bar.time + MINUTE_MS <= asOfMs);
 
+  // The history windows overlap the prior session and the earlier week days, so one bar can arrive twice —
+  // and the session index reads a duplicated timestamp as corrupt. The first copy wins.
+  const extractBars = [...new Map([...earlierBars, ...bars, ...historyBars].map((bar) => [bar.time, bar])).values()];
   const extracted = extractSessionInputsFromCandles({
-    symbol, provider, providerSymbol: spec?.yahooTicker ?? "", sessionDate, candles: [...earlierBars, ...bars], timeframe: "1m", asOf: asOfMs,
+    symbol, provider, providerSymbol: spec?.yahooTicker ?? "", sessionDate, candles: extractBars, timeframe: "1m", asOf: asOfMs,
   });
   const levels = computeLevelsFromInputs({ symbol, sessionDate, inputs: extracted.inputs });
-  const withheld = withheldReasons(missingCandleLevels(levels), extracted.coverage, "1m");
+  const withheld = [
+    ...withheldReasons(missingCandleLevels(levels), extracted.coverage, "1m"),
+    ...(levels.some((level) => level.key.startsWith("adr_")) ? [] : adrWithheld(extracted.coverage.adr)),
+  ];
 
   const rthBars = bars.filter((bar) => bar.time >= today.rthOpen && bar.time < today.rthClose);
   const rthExtremes = extremeOf(rthBars);

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateAdrValue, computeLevelsFromInputs, extractSessionInputsFromCandles } from "../levels.ts";
+import { adrHistoryDates, calculateAdrValue, computeLevelsFromInputs, extractSessionInputsFromCandles } from "../levels.ts";
+import { equityIndexSessionBounds } from "../session.ts";
 import type { Candle } from "../trades.ts";
 import fixture from "../../fixtures/levelsets/MES-2026-11-12.json" with { type: "json" };
 
@@ -212,4 +213,36 @@ test("Hourly bars cannot supply RTH opens, RTH closes or overnight extremes acro
   assert.equal(levels.rth_close, undefined);
   assert.equal(levels.onh, undefined);
   assert.equal(snapshot.coverage.overnight.complete, false);
+});
+
+test("LV-04: extract derives the ADR history from the candles themselves when no ADR input is injected", () => {
+  const sessionDate = "2026-11-25";
+  const today = equityIndexSessionBounds(sessionDate);
+  const rangeBar = (time: number): Candle => ({ time, open: 6000, high: 6050, low: 5950, close: 6000, volume: 10 });
+  const candles: Candle[] = [];
+  for (const date of adrHistoryDates(sessionDate)) {
+    const bounds = equityIndexSessionBounds(date);
+    for (let time = bounds.open; time < bounds.close; time += minute) candles.push(rangeBar(time));
+  }
+  for (let time = today.open; time < today.open + 60 * minute; time += minute) candles.push(bar(time));
+  const asOf = today.open + 60 * minute;
+  const extracted = extractSessionInputsFromCandles({ symbol: "MES", ...mesSource, sessionDate, candles, timeframe: "1m", asOf });
+  assert.equal(extracted.coverage.adr.complete, true);
+  assert.equal(extracted.coverage.adr.sessionsComplete, 14);
+  const levels = byKey(computeLevelsFromInputs({ symbol: "MES", sessionDate, inputs: extracted.inputs }));
+  // Every history session ranged 100, so ADR is 100 and the bands sit at the 6000 Globex open \u00b1 50 (inner \u00b116.5).
+  assert.equal(levels.adr_high.price, 6050);
+  assert.equal(levels.adr_low.price, 5950);
+  assert.equal(levels.adr_inner_high.price, 6016.5);
+  assert.equal(levels.adr_inner_low.price, 5983.5);
+
+  // One missing bar in one history session leaves the whole average uncomputed (OD-35), never estimated.
+  const gapAt = equityIndexSessionBounds(adrHistoryDates(sessionDate)[6]).open + 100 * minute;
+  const gappy = extractSessionInputsFromCandles({
+    symbol: "MES", ...mesSource, sessionDate, candles: candles.filter((candle) => candle.time !== gapAt), timeframe: "1m", asOf,
+  });
+  assert.equal(gappy.coverage.adr.complete, false);
+  assert.equal(gappy.coverage.adr.sessionsComplete, 13);
+  const gappyLevels = byKey(computeLevelsFromInputs({ symbol: "MES", sessionDate, inputs: gappy.inputs }));
+  for (const key of ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]) assert.equal(gappyLevels[key], undefined, key);
 });

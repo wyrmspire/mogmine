@@ -119,8 +119,8 @@ test("buildAgentLevels on a Thursday loads Mon-Thu and reports week_high and wee
   const query: AgentLevelsQuery = { symbol: "MES", sessionDate: THU, asOfIso };
   const result = await buildAgentLevels(query, commands, source);
   assert.ok(result.ok, result.ok ? "" : result.error.message);
-  // Prior (Wed), today (Thu), and the earlier days Mon and Tue.
-  assert.equal(calls.length, 4);
+  // Prior (Wed), today (Thu), the earlier days Mon and Tue, and the 14 ADR history sessions (LV-04).
+  assert.equal(calls.length, 4 + 14);
   assert.ok(calls.some((call) => call.from === equityIndexSessionBounds(MON).open && call.to === equityIndexSessionBounds(MON).close));
   assert.ok(calls.some((call) => call.from === equityIndexSessionBounds(TUE).open && call.to === equityIndexSessionBounds(TUE).close));
   const computed = result.value.computed.map((level) => level.key);
