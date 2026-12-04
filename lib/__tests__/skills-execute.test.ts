@@ -11,6 +11,7 @@ import { __resetAgentSessionCache } from "../agent/server-auth.ts";
 import type { AdminLike, AgentQuery, AgentServerDeps, AnonAuthLike, AgentEnv, UserDataClient } from "../agent/server-auth.ts";
 import { generateAgentToken, hashAgentToken } from "../agent/tokens.ts";
 import { createCandleLoader } from "../agent/candles.ts";
+import type { ArchiveCandleReader, CandleLoader } from "../agent/candles.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import type { MarketDataProvider, MarketDataQuery } from "../market-data/types.ts";
 import { SKILLS_RUN_OPENAPI_PATHS } from "../agent/openapi-skills-run.ts";
@@ -414,4 +415,57 @@ test("trade mode: direct executeSkills with null target refuses bracketOutcome i
   assert.equal(run.status, "unavailable");
   assert.equal(run.unavailable?.reason, "bad-params");
   assert.match(run.unavailable?.detail ?? "", /target/i);
+});
+
+// ---- W19: skills-run provenance names the providers that actually supplied the bars --------------------------------
+
+function archiveReader(mode: "all" | "partial-last-session"): ArchiveCandleReader {
+  return async (query) => {
+    const from = query.from.getTime();
+    const to = query.to.getTime();
+    let candles = BARS.filter((b) => b.time >= from && b.time < to);
+    if (mode === "partial-last-session" && from >= equityIndexSessionBounds(SESSION).open) {
+      // The trade's own session is archived only up to the entry; the tail must come from upstream.
+      candles = candles.filter((b) => b.time < ENTRY);
+    }
+    if (candles.length === 0) return null;
+    return {
+      candles: candles.map((b) => ({ time: b.time, open: b.open, high: b.high, low: b.low, close: b.close, volume: b.volume ?? 0 })),
+      sources: ["databento"],
+      sourceLabel: "Databento Archive",
+      providerName: "databento_archive",
+    };
+  };
+}
+
+async function postWithLoader(scopes: string[], body: unknown, commands: JournalCommands, loader: CandleLoader) {
+  const h = await harness(scopes);
+  const response = await handleSkillsRunRequest(new Request("https://example.test/api/v1/strategy-lab/skills/run", {
+    method: "POST", headers: { authorization: h.bearer, "content-type": "application/json" }, body: JSON.stringify(body),
+  }), { deps: h.deps, loader, commands, now: () => NOW });
+  const json = await response.json() as { ok: boolean; data?: { provenance?: { provider: string } }; error?: { code: string; message: string } };
+  return { response, json };
+}
+
+test("HTTP W19: skills-run provenance reports the actual providers (upstream-only, archive-only, mixed)", async () => {
+  const body = { trade_id: "t1", skills: ["sessionClock@1"] };
+  // No archive: upstream supplied every bar, so upstream is named — the same string the configured
+  // loader name would have given, but now because it is true.
+  const upstreamOnly = await postWithLoader(["read"], body, commandsWith(trade()),
+    createCandleLoader({ provider: provider(), now: () => NOW }));
+  assert.equal(upstreamOnly.response.status, 200, upstreamOnly.json.error?.message ?? "");
+  assert.equal(upstreamOnly.json.data?.provenance?.provider, "yahoo_finance");
+
+  // Archive covers every session: the archive is named even though the loader's configured
+  // provider is yahoo_finance (before W19 this response claimed yahoo_finance regardless).
+  const archiveOnly = await postWithLoader(["read"], body, commandsWith(trade()),
+    createCandleLoader({ provider: provider(), archive: archiveReader("all"), now: () => NOW }));
+  assert.equal(archiveOnly.response.status, 200, archiveOnly.json.error?.message ?? "");
+  assert.equal(archiveOnly.json.data?.provenance?.provider, "databento_archive");
+
+  // Mixed window: the trade session's tail comes from upstream, so both are named.
+  const mixed = await postWithLoader(["read"], body, commandsWith(trade()),
+    createCandleLoader({ provider: provider(), archive: archiveReader("partial-last-session"), now: () => NOW }));
+  assert.equal(mixed.response.status, 200, mixed.json.error?.message ?? "");
+  assert.equal(mixed.json.data?.provenance?.provider, "databento_archive+yahoo_finance");
 });

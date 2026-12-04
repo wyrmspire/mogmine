@@ -21,7 +21,7 @@ import { agentError, agentOk, createRateLimiter, isIsoTimestamp, statusFor } fro
 import type { AgentErrorCode, AgentResponse, RateLimiter } from "./http.ts";
 import { agentEnabled, authenticateAgent, defaultAgentDeps, recordAgentUse } from "./server-auth.ts";
 import type { AgentAuth, AgentServerDeps } from "./server-auth.ts";
-import { defaultCandleLoader, loadAgentCandles } from "./candles.ts";
+import { defaultCandleLoader, loadAgentCandles, mergeProviderNames } from "./candles.ts";
 import type { CandleLoader } from "./candles.ts";
 
 const MINUTE_MS = 60_000;
@@ -133,6 +133,7 @@ export async function buildAgentContext(input: AgentContextInput, deps: ContextD
   };
   const bars: SourceBar[] = [];
   const excluded: string[] = [];
+  const providers: string[] = [];
   const dates = recentSessions(sessionDate(input.timeMs), CONTEXT_SESSIONS);
   for (const day of dates) {
     const bounds = equityIndexSessionBounds(day);
@@ -140,6 +141,7 @@ export async function buildAgentContext(input: AgentContextInput, deps: ContextD
     if (!load.ok) {
       return { ok: false, code: load.code, message: load.message, ...(load.retryAfterSec ? { retryAfterSec: load.retryAfterSec } : {}) };
     }
+    providers.push(load.value.provider);
     // A bar is known only once its one-minute span has ended (the B-14 cutoff, as /api/v1/levels).
     const closed = load.value.bars.filter((bar) => bar.time + MINUTE_MS <= deps.nowMs);
     if (closed.length === 0) excluded.push(day);
@@ -181,7 +183,9 @@ export async function buildAgentContext(input: AgentContextInput, deps: ContextD
         excluded_sessions: card.excludedSessions,
       },
       provenance: {
-        provider: deps.loader.provider.name,
+        // The providers that actually supplied the loaded bars, merged across sessions — not the
+        // configured loader's name (same W19 honesty fix as the skills-run response).
+        provider: providers.length > 0 ? mergeProviderNames(providers) : deps.loader.provider.name,
         timeframe: "1m",
         sessions_requested: dates.length,
         sessions_used: sessionsUsed,

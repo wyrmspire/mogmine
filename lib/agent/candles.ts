@@ -328,6 +328,23 @@ export async function loadAgentCandles(loader: CandleLoader, query: CandleQuery,
   };
 }
 
+/**
+ * Merge the provider strings of several loads into one truthful name for the whole set: merged
+ * names (`archive+yahoo`) are split, duplicates dropped, order preserved. A response that loads
+ * candles more than once must report this — never the configured loader's name, which can differ
+ * from the providers that actually supplied the bars (the W17 excursions lesson).
+ */
+export function mergeProviderNames(names: readonly string[]): string {
+  const seen: string[] = [];
+  for (const name of names) {
+    for (const part of name.split("+")) {
+      const token = part.trim();
+      if (token && !seen.includes(token)) seen.push(token);
+    }
+  }
+  return seen.join("+");
+}
+
 /** The response body for a loaded window: bars with `ct` labels, `reason` when set, and the coverage. */
 export function formatCandleSet(set: AgentCandleSet) {
   return {
