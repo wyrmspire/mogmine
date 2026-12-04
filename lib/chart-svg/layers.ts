@@ -3,6 +3,8 @@ import { formatPrice } from "../format.ts";
 import { specFor } from "../trades.ts";
 import type { ChartAnnotationInput, ChartLevelInput, ChartPositionInput, ChartShelfInput, TruthClass } from "./document.ts";
 import { esc, fx } from "./geometry.ts";
+import { exitBaseline, LABEL_CHAR_PX, placeNameLabels, textBox } from "./layout.ts";
+export { positionLabelRects } from "./layout.ts";
 import { levelColor } from "./theme.ts";
 import type { SvgTheme } from "./theme.ts";
 import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
@@ -22,6 +24,10 @@ export interface LayerCtx {
   zones?: readonly ZoneRect[];
   /** Wick span of the bar at an instant, or null when there is no such bar (or candles are off). */
   barSpanAt?: (ms: number) => ZoneRect | null;
+  /** Fixed label boxes from higher-priority layers (W18): position truth labels when laying out
+   * level names; position + level label boxes when laying out annotation plates. A lower-priority
+   * item never prints over one of these — it moves, or (annotations only) drops. */
+  obstacles?: readonly ZoneRect[];
 }
 
 /** An axis-aligned plot rectangle: x range and y range (yTop < yBot, screen coordinates). */
@@ -94,8 +100,12 @@ function levelName(l: MergedLevel): string {
   return l.names;
 }
 
-/** Level rays, a name above each ray at the right, and price pills in the gutter. Returns the pills' y for the axis. */
-export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[] } {
+/** Level rays, a name above each ray at the right, and price pills in the gutter. Returns the pills' y for the axis.
+ * W18: the name labels are placed as one column (see layout.ts) — mutually stacked, and never over
+ * a position truth label (ctx.obstacles). A name with no clear spot is dropped and reported; its
+ * ray and price pill still draw. The placed name and badge boxes are returned as labelRects so the
+ * annotation layer can resolve against them. */
+export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[] } {
   const { t } = c;
   const merged = mergeLevels(levels, c.symbol);
   const visible = merged.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
@@ -103,6 +113,7 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   const dropped: DroppedLabel[] = [];
   // Off-scale levels become directional badges at the plot edge (at most 3 per side); the rest are dropped with a reason.
   const badges: string[] = [];
+  const labelRects: ZoneRect[] = [];
   (["above", "below"] as const).forEach((dir) => {
     offScale.filter((o) => o.direction === dir).forEach((o, i) => {
       if (i >= 3) { dropped.push({ label: o.label, reason: "badge_cap" }); return; }
@@ -111,16 +122,31 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
       const found = merged.find((m) => m.names === o.label);
       const color = found?.truth === "annotation" ? t.muted : found ? levelColor(t, found.role, found.names) : t.levels.neutral;
       const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
-      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(`${found ? levelName(found) : o.label} ${formatPrice(o.price, c.symbol)}`)}</text></g>`);
+      const shown = `${found ? levelName(found) : o.label} ${formatPrice(o.price, c.symbol)}`;
+      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(shown)}</text></g>`);
+      labelRects.push({ x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 });
     });
   });
-  const lines = visible.map((l) => {
+  // Name labels: wanted baseline is 4 px above the ray; the box is 8 up / 3 down from the baseline.
+  const nameItems = visible.map((l) => {
+    const x1 = c.right - 6;
+    return { centre: c.y(l.price) - 6.5, height: 11, x0: x1 - levelName(l).length * LABEL_CHAR_PX, x1 };
+  });
+  const nameCentres = placeNameLabels(nameItems, c.obstacles ?? [], c.top, c.bottom);
+  let nameDisplaced = 0;
+  visible.forEach((l, i) => {
+    const centre = nameCentres[i];
+    if (centre === null) { dropped.push({ label: l.names, reason: "overlap" }); return; }
+    if (Math.abs(centre - nameItems[i].centre) > 1) nameDisplaced += 1;
+    labelRects.push(textBox(nameItems[i].x0, nameItems[i].x1, centre + 2.5));
+  });
+  const lines = visible.map((l, i) => {
     const y = c.y(l.price);
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     const dashValue = l.truth === "hypothetical" ? TRUTH_DASH.hypothetical : LEVEL_DASH;
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
-    return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`
-      + `<text x="${fx(c.right - 6)}" y="${fx(y - 4)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`;
+    const name = nameCentres[i] === null ? "" : `<text x="${fx(c.right - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`;
+    return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>` + name;
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -132,11 +158,11 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     return `<rect x="${fx(c.right + 2)}" y="${fx(ys[i] - 7)}" width="${fx(c.gutter - 4)}" height="14" rx="3" fill="${color}"/>`
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
-  const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length;
+  const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length + nameDisplaced;
   const body = lines.join("");
   return {
     svg: lines.length || badges.length ? `<g class="levels"><g clip-path="url(#mm-plot)">${body}</g>${pills.join("")}${badges.join("")}</g>` : "",
-    pillYs: ys, displaced, offScale, dropped,
+    pillYs: ys, displaced, offScale, dropped, labelRects,
   };
 }
 
@@ -192,16 +218,19 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
     };
     const dashAttr = (kind: "risk" | "reward" | "entry") => (lineDash(kind) ? ` stroke-dasharray="${lineDash(kind)}"` : "");
     const entryColor = p.truth === "annotation" ? t.muted : t.entry;
+    const rightBoxes: ZoneRect[] = [];
     const zone = (target: number, color: string, kind: "risk" | "reward") => {
       const y = c.y(target);
       const top = Math.min(y, yE);
       const h = Math.abs(y - yE);
       const below = y > yE;
       const name = kind === "risk" ? "STOP" : "TARGET";
+      const text = `${name} ${formatPrice(target, c.symbol)}`;
+      rightBoxes.push(textBox(x0 + w - 4 - text.length * LABEL_CHAR_PX, x0 + w - 4, below ? y + 11 : y - 4));
       parts.push(
         `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
         + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dashAttr(kind)}/>`
-        + label(x0 + w - 4, below ? y + 11 : y - 4, `${name} ${formatPrice(target, c.symbol)}`, color),
+        + label(x0 + w - 4, below ? y + 11 : y - 4, text, color),
       );
     };
     if (p.stop !== undefined) zone(p.stop, t.risk, "risk");
@@ -223,6 +252,7 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
       if (prevPrice !== undefined && endX > prevX) {
         segs.push(`<line x1="${fx(prevX)}" y1="${fx(c.y(prevPrice))}" x2="${fx(endX)}" y2="${fx(c.y(prevPrice))}" stroke="${t.risk}" stroke-width="1.5"${dashAttr("risk")}/>`);
         segs.push(label(endX - 4, c.y(prevPrice) - 4, formatPrice(prevPrice, c.symbol), t.risk));
+        rightBoxes.push(textBox(endX - 4 - formatPrice(prevPrice, c.symbol).length * LABEL_CHAR_PX, endX - 4, c.y(prevPrice) - 4));
       }
       parts.push(`<g class="stop-path">${segs.join("")}</g>`);
     }
@@ -242,9 +272,10 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
     }
     if (p.exit !== undefined) {
       const yX = c.y(p.exit);
+      const text = `EXIT ${formatPrice(p.exit, c.symbol)}`;
       parts.push(
         `<path d="M${fx(x1)} ${fx(yX - 6)}L${fx(x1 + 6)} ${fx(yX)}L${fx(x1)} ${fx(yX + 6)}L${fx(x1 - 6)} ${fx(yX)}Z" fill="${t.bg}" stroke="${entryColor}" stroke-width="1.75"/>`
-        + label(x1 - 10, yX + 3, `EXIT ${formatPrice(p.exit, c.symbol)}`, t.text),
+        + label(x1 - 10, exitBaseline(x1 - 10, yX + 3, text, rightBoxes), text, t.text),
       );
     }
     return `<g class="position">${parts.join("")}</g>`;
@@ -265,11 +296,17 @@ const NOTE_GAP = 8; // clear space between the anchor dot and the plate
  * flat zone fills. The default plate sits just above the anchor; when that spot collides — the anchor inside a position
  * zone, or the plate over a zone or the anchor bar's own wick span — the plate steps to the first clear spot in a
  * fixed candidate order (below, further each way, then the anchor's other side) and a leader line ties it back.
- * Purely positional: the same document always lays out the same way. */
-export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInput[]): { svg: string; offScale: OffScaleLevel[] } {
+ * Purely positional: the same document always lays out the same way.
+ * W18: a candidate spot must also clear the fixed label boxes of higher-priority layers
+ * (ctx.obstacles: position truth labels, level names and badges) and every plate already
+ * placed; the search then widens a plate-height at a time. A note with no clear spot is
+ * dropped whole — dot and plate — and reported, rather than clamped back over the chart. */
+export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInput[]): { svg: string; offScale: OffScaleLevel[]; dropped: DroppedLabel[] } {
   const { t } = c;
   const out: string[] = [];
   const offScale: OffScaleLevel[] = [];
+  const dropped: DroppedLabel[] = [];
+  const placedPlates: ZoneRect[] = [];
   for (const n of notes) {
     const atMs = Date.parse(n.at);
     const x = c.xAt(atMs);
@@ -286,13 +323,16 @@ export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInp
       const pxNear = clampPx(flip ? x - 7 - plateW : x + 7);
       const pxFar = clampPx(flip ? x + 7 : x - 7 - plateW);
       const zones = c.zones ?? [];
+      const fixed = c.obstacles ?? [];
       const span = c.barSpanAt?.(atMs) ?? null;
       const overlaps = (px: number, top: number, o: ZoneRect) => px < o.x1 && px + plateW > o.x0 && top < o.yBot && top + PLATE_H > o.yTop;
       const hitsZone = (px: number, top: number) => zones.some((o) => overlaps(px, top, o));
+      const hitsFixed = (px: number, top: number) => fixed.some((o) => overlaps(px, top, o)) || placedPlates.some((o) => overlaps(px, top, o));
       // Fixed candidate order: above, below, a plate-height further each way, then the same above/below on the
       // anchor's other side. Near spots (beside the anchor) must also clear the anchor bar's own wick span;
       // far spots only the zones — the opaque plate may cover other candles, that is what it is for. The
       // flip-side spots are what save a note anchored on a zone boundary (a short's entry, zones both ways).
+      // W18 widens the search a plate-height at a time on both sides before giving up.
       const above = y - NOTE_GAP - PLATE_H;
       const below = y + NOTE_GAP;
       const tries: Array<{ px: number; top: number; near: boolean }> = [
@@ -303,19 +343,35 @@ export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInp
         { px: pxFar, top: above, near: false },
         { px: pxFar, top: below, near: false },
       ];
+      for (let k = 2; k <= 4; k += 1) {
+        const dy = k * (PLATE_H + 4);
+        tries.push(
+          { px: pxNear, top: above - dy, near: false },
+          { px: pxNear, top: below + dy, near: false },
+          { px: pxFar, top: above - dy, near: false },
+          { px: pxFar, top: below + dy, near: false },
+        );
+      }
       let pick: { px: number; top: number } | null = null;
       let offset = false;
       for (const [i, cand] of tries.entries()) {
         if (cand.top < c.top || cand.top + PLATE_H > c.bottom) continue;
-        const blocked = hitsZone(cand.px, cand.top) || (cand.near && span !== null && overlaps(cand.px, cand.top, span));
+        const blocked = hitsZone(cand.px, cand.top) || hitsFixed(cand.px, cand.top) || (cand.near && span !== null && overlaps(cand.px, cand.top, span));
         if (!blocked) { pick = cand; offset = i > 0; break; }
       }
+      // Second pass without the zones: the washes are background, and the opaque plate covering
+      // one is the renderer's long-standing answer for an anchor deep inside a zone. Fixed
+      // label boxes and placed plates still block — text never covers text.
       if (!pick) {
-        const top = Math.min(Math.max(above, c.top), Math.max(c.top, c.bottom - PLATE_H));
-        pick = { px: pxNear, top };
-        offset = top !== above;
+        for (const [i, cand] of tries.entries()) {
+          if (cand.top < c.top || cand.top + PLATE_H > c.bottom) continue;
+          const blocked = hitsFixed(cand.px, cand.top) || (cand.near && span !== null && overlaps(cand.px, cand.top, span));
+          if (!blocked) { pick = cand; offset = i > 0; break; }
+        }
       }
+      if (!pick) { dropped.push({ label: n.text, reason: "overlap" }); continue; }
       const { px, top } = pick;
+      placedPlates.push({ x0: px, x1: px + plateW, yTop: top, yBot: top + PLATE_H });
       const leader = offset
         ? `<line class="note-leader" x1="${fx(x)}" y1="${fx(y)}" x2="${fx(Math.min(Math.max(x, px), px + plateW))}" y2="${fx(top < y ? top + PLATE_H : top)}" stroke="${color}" stroke-width="1" stroke-opacity="0.55"/>`
         : "";
@@ -333,5 +389,5 @@ export function annotationsLayer(c: LayerCtx, notes: readonly ChartAnnotationInp
     const shown = fit(`${text} ${formatPrice(n.price, c.symbol)}`, c.right - x - 12, 6);
     out.push(`<g class="off-scale-note ${above ? "above" : "below"}"><path d="${tri}" fill="${color}"/><text x="${fx(x + 8)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(shown)}</text></g>`);
   }
-  return { svg: out.length ? `<g class="annotations" clip-path="url(#mm-plot)">${out.join("")}</g>` : "", offScale };
+  return { svg: out.length ? `<g class="annotations" clip-path="url(#mm-plot)">${out.join("")}</g>` : "", offScale, dropped };
 }

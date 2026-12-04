@@ -5,7 +5,7 @@ import { hasRealVolume } from "../volume.ts";
 import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
-import { annotationsLayer, levelsLayer, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
+import { annotationsLayer, levelsLayer, positionLabelRects, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx } from "./layers.ts";
 import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
@@ -114,8 +114,13 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const i = barIndexAt(bars, ms);
     return i < 0 ? left : xs[Math.min(i, n - 1)];
   };
+  // W18: the position layer's truth-label boxes are fixed obstacles for every lower-priority
+  // layer — level names resolve against them, and annotation plates against them plus the
+  // level labels' placed boxes (levels.labelRects, known once the levels pass has run).
+  const posLabelRects = positionLabelRects(xAt, y, right, layers.positions ?? [], symbol);
   const ctx: LayerCtx = {
     t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt,
+    obstacles: posLabelRects,
     // Annotation collision inputs: the rectangles the position zones will occupy, and each bar's wick span.
     zones: positionZoneRects(xAt, y, right, layers.positions ?? []),
     barSpanAt: showCandles
@@ -129,7 +134,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
 
   const body: string[] = [];
   // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
-  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [] };
+  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [], labelRects: [] };
   report.collisions += levels.displaced;
   report.offScale.push(...levels.offScale);
   report.dropped.push(...levels.dropped);
@@ -202,8 +207,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   body.push(levels.svg);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
   if (layers.annotations?.length) {
-    const notes = annotationsLayer(ctx, layers.annotations);
+    const notes = annotationsLayer({ ...ctx, obstacles: [...posLabelRects, ...levels.labelRects] }, layers.annotations);
     report.offScaleNotes.push(...notes.offScale);
+    report.dropped.push(...notes.dropped);
     body.push(notes.svg);
   }
 
