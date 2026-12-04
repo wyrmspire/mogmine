@@ -1,5 +1,6 @@
 // #185a: read, update and delete one record. `id` is URL-decoded once (ids may contain `:`, e.g. `seed:cut`).
 import { handleAgentRequest } from "@/lib/agent/handle";
+import { productionCandleLoader } from "@/lib/agent/production-candle-loader";
 import { decodeRouteParam, isCollectionKey, parseIncludeDerived } from "@/lib/agent/http";
 import { parseIncludeExcursions } from "@/lib/agent/trade-excursions";
 
@@ -25,7 +26,7 @@ export async function GET(request: Request, ctx: Ctx) {
         includeExcursions: parseIncludeExcursions(url.searchParams),
       }
       : null
-  ));
+  ), { candleLoader: productionCandleLoader() });
 }
 
 export async function PATCH(request: Request, ctx: Ctx) {
