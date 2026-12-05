@@ -5,8 +5,13 @@
 //
 // Conventions for every consumer:
 // - Prices are compared in integer ticks and money in integer cents. Only the final ratios are floats.
-// - MFE is >= 0 and MAE is <= 0, favourable-positive, measured from the fill close[i] over the bars after i up
-//   to and including the exit bar. The entry bar contributes only its fill (R-POST-2).
+// - MFE is >= 0 and MAE is <= 0, favourable-positive, measured from the entry over the bars after the entry
+//   bar up to and including the exit bar. The entry bar contributes only its fill (R-POST-2).
+// - The entry has exactly two possible anchors, and every result names which one it used (entryBasis).
+//   The recipe runner's hypothetical fills anchor on the trigger close (close[i]) — there is no recorded
+//   trade. bracketOutcome run on a recorded trade anchors on the trade's recorded entry price instead
+//   (the stopPath precedent, Wave 25-D / audit F02), with the bar containing the recorded entry time as
+//   the entry bar, whose own range is never measured.
 // - exitTime is the close of the exit bar. Intra-bar order is unknown at 1-minute resolution.
 // - Within one bar, stop and target are checked before any time or flat exit. A stop and a target in the same bar
 //   is "ambiguous-stop" and counts as the stop, with stop slippage.
@@ -32,6 +37,9 @@ export interface MeasureSpec { tickSize: number; pointValueUsd: number }
 
 export interface Bracket {
   side: "long" | "short";
+  /** The trade's recorded entry price (reconstruction only). When set, the outcome is measured from
+   * this price instead of the trigger close. Absent (the recipe runner), the trigger close anchors. */
+  entryPrice?: number | null;
   stop: number;
   target: number;
   qty: number;
@@ -43,7 +51,7 @@ export interface Bracket {
 }
 
 type Failure = { ok: false; reason: SkipReason; detail: string };
-export type BracketResult = { ok: true; outcome: Outcome } | Failure;
+export type BracketResult = { ok: true; outcome: Outcome; entryPrice: number; entryBasis: "recorded" | "trigger-close" } | Failure;
 type EndKind = "time" | "session-end";
 type Walk = { ok: true } | { ok: false; detail: string };
 interface Limits { holdEnd: number; flatEnd: number }
@@ -62,12 +70,15 @@ function isWhole(value: number, min: number, max = Number.POSITIVE_INFINITY): bo
   return Number.isInteger(value) && value >= min && value <= max;
 }
 
-/** The entry is the trigger close, rounded to the grid. The stop must sit behind it. */
-function geometry(series: BarSeries, i: number, side: "long" | "short", stop: number, tick: number): Geometry | null {
+/** The entry is the recorded entry price when one is supplied, else the trigger close — either way
+ * rounded to the grid (stopPath rounds the recorded price the same way). The stop must sit behind it. */
+function geometry(
+  series: BarSeries, i: number, side: "long" | "short", stop: number, tick: number, anchorPrice?: number | null,
+): Geometry | null {
   const stopTicks = onGrid(stop, tick);
   if (stopTicks === null) return null;
   const sign = side === "long" ? 1 : -1;
-  const entryTicks = Math.round(series.close[i] / tick);
+  const entryTicks = Math.round((anchorPrice ?? series.close[i]) / tick);
   const stopDistance = sign * (entryTicks - stopTicks);
   return stopDistance > 0 ? { sign, entryTicks, stopTicks, stopDistance } : null;
 }
@@ -130,7 +141,10 @@ export function measureBracket(
   if (!(bracket.stop > 0)) {
     return fail("bad-params", "Missing stop price: bracketOutcome requires a positive stop price.");
   }
-  const geo = geometry(series, i, bracket.side, bracket.stop, tick);
+  if (bracket.entryPrice != null && !(bracket.entryPrice > 0)) {
+    return fail("bad-params", "A recorded entry price, when supplied, must be positive.");
+  }
+  const geo = geometry(series, i, bracket.side, bracket.stop, tick, bracket.entryPrice);
   const targetTicks = onGrid(bracket.target, tick);
   if (!geo || targetTicks === null || geo.sign * (targetTicks - geo.entryTicks) <= 0) {
     return fail("bad-params", "Stop must sit behind the entry and target ahead of it, both on the tick grid.");
@@ -159,6 +173,7 @@ export function measureBracket(
 
   const exit = state.exit;
   if (!scan.ok || exit === null) return fail("coverage", scan.ok ? "No exit was found." : scan.detail);
+  const entryBasis = bracket.entryPrice != null ? "recorded" as const : "trigger-close" as const;
 
   const pnlTicks = sign * (exit.ticks - entryTicks);
   const pnlCents = pnlTicks * bracket.qty * tickValueCents;
@@ -181,6 +196,8 @@ export function measureBracket(
       minutesToExit,
       minutesToTarget: exit.reason === "target" ? minutesToExit : null,
     },
+    entryPrice: entryTicks * tick,
+    entryBasis,
   };
 }
 
@@ -279,10 +296,10 @@ const AFTER_ENTRY_WARNING = "After-entry measure: reads bars after the trigger o
 
 const bracketMeta: SkillMeta = {
   id: "bracketOutcome",
-  version: "1.0.0",
+  version: "1.1.0",
   kind: "measure",
   title: "Bracket outcome (M1)",
-  description: "Simulates a stop, target and time or flat exit from the trigger close, walking bars after the entry bar only.",
+  description: "Simulates a stop, target and time or flat exit, walking bars after the entry bar only. On a recorded trade the entry anchors on the trade's recorded entry price and the bar containing the recorded entry time is the entry bar (entryBasis \"recorded\"); without a recorded entry price the trigger close anchors (entryBasis \"trigger-close\"), as the recipe runner's hypothetical fills do.",
   status: "active",
   params: BRACKET_PARAMS,
   outputs: [
@@ -298,6 +315,8 @@ const bracketMeta: SkillMeta = {
     { key: "maeR", type: "number", label: "MAE (R)", unit: "r" },
     { key: "minutesToExit", type: "number", label: "Minutes to exit", unit: "minutes" },
     { key: "minutesToTarget", type: "number", label: "Minutes to target", unit: "minutes" },
+    { key: "entryPrice", type: "number", label: "Entry price (the anchor every figure is measured from)" },
+    { key: "entryBasis", type: "category", label: "Entry basis", categories: ["recorded", "trigger-close"] },
   ],
   needs: { ...AFTER_ENTRY_NEEDS, volume: false },
   knownAt: "after-entry",
@@ -313,8 +332,31 @@ export const bracketOutcome: Skill = {
   compute: (ctx: SkillContext): SkillResult => {
     const parsed = bracketFrom(ctx.params);
     if (!parsed.ok) return parsed;
-    const result = measureBracket(ctx.series, ctx.i, parsed.bracket, ctx.spec, ctx.rSizeUsd);
-    return result.ok ? { ok: true, values: outcomeValues(result.outcome) } : result;
+    // Reconstruction (the stopPath precedent): when the run carries the trade's recorded entry, the
+    // recorded price anchors and the bar containing the recorded entry time is the entry bar, whose
+    // own range is never measured — the fill happened inside it. Without a recorded price the
+    // trigger close anchors, and the note below says so wherever the values are read.
+    let i = ctx.i;
+    if (ctx.entryPrice != null && ctx.entryMs !== undefined) {
+      const containing = ctx.series.byTime.get(Math.floor(ctx.entryMs / BAR_MS) * BAR_MS);
+      if (containing !== undefined) i = containing;
+    }
+    const bracket: Bracket = { ...parsed.bracket, entryPrice: ctx.entryPrice ?? null };
+    const result = measureBracket(ctx.series, i, bracket, ctx.spec, ctx.rSizeUsd);
+    if (!result.ok) return result;
+    const values: Record<string, Value> = {
+      ...outcomeValues(result.outcome),
+      entryPrice: result.entryPrice,
+      entryBasis: result.entryBasis,
+    };
+    if (result.entryBasis === "trigger-close" && ctx.entryMs !== undefined) {
+      return {
+        ok: true,
+        values,
+        notes: ["No recorded entry price was supplied for this trade: every figure is measured from the trigger close (the close of the last bar closed by the entry time), not from a recorded fill."],
+      };
+    }
+    return { ok: true, values };
   },
 };
 

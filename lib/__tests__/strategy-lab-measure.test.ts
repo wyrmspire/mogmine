@@ -548,3 +548,82 @@ test("levelReach refuses a missing or zero stop instead of evaluating against st
   assert.equal(okRun.ok, true);
   if (okRun.ok) assert.equal(okRun.values.reached, true);
 });
+
+// ---------- Wave 25-D: bracketOutcome's named entry basis (audit F02) ----------
+
+test("bracketOutcome on a trade anchors on the recorded entry and never measures the entry bar", () => {
+  // The trigger bar closes at 100. The recorded fill is 99.75, inside the NEXT bar — whose own high
+  // (101) reaches the target before the fill's bar even ends. Measured from the recorded entry with
+  // the entry bar excluded, the target is only touched two bars later; measured the old way (trigger
+  // close, entry bar walked) the same series exits in the entry bar at pnl 1.00.
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100], // trigger bar: close 100
+    [100, 101, 99.5, 100.25], // entry bar: contains the 99.75 fill; its range is never measured
+    [100.25, 100.75, 99.75, 100.5],
+    [100.5, 101, 100.25, 100.75], // target 101 touched here
+  ]);
+  const ctx: SkillContext = {
+    ...ctxFor(series, 0, { side: "long", stop: 98.75, target: 101, qty: 1, maxHoldMinutes: 10, flatMinuteEt: 1019 }),
+    entryMs: T0 + BAR_MS + 30_000,
+    entryPrice: 99.75,
+  };
+  const result = bracketOutcome.compute(ctx);
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.equal(result.values.entryBasis, "recorded");
+  assert.equal(result.values.entryPrice, 99.75);
+  assert.equal(result.values.exitReason, "target");
+  assert.equal(result.values.exitTime, T0 + 4 * BAR_MS);
+  near(result.values.pnlPoints as number, 1.25);
+  near(result.values.mfePoints as number, 1.25);
+  near(result.values.maePoints as number, 0);
+  near(result.values.riskMultiple as number, 1.25);
+  assert.equal(result.values.minutesToExit, 2);
+});
+
+test("bracketOutcome without a recorded entry names the trigger-close basis, and notes it on a trade run", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 100.5, 99.75, 100.25],
+    [100.25, 101, 100, 100.75],
+  ]);
+  const ctx: SkillContext = {
+    ...ctxFor(series, 0, { side: "long", stop: 99, target: 101, qty: 1, maxHoldMinutes: 10, flatMinuteEt: 1019 }),
+    entryMs: T0 + 30_000,
+  };
+  const result = bracketOutcome.compute(ctx);
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  assert.equal(result.values.entryBasis, "trigger-close");
+  assert.equal(result.values.entryPrice, 100);
+  assert.ok(result.notes?.some((note) => /trigger close/.test(note)), JSON.stringify(result.notes));
+});
+
+test("measureBracket reports the anchor it used: a recorded entry price in the bracket, else the trigger close", () => {
+  const series = seriesOf([
+    [100, 100.25, 99.75, 100],
+    [100, 101, 99.5, 100.25],
+    [100.25, 100.75, 99.75, 100.5],
+    [100.5, 101, 100.25, 100.75],
+  ]);
+  const base: Bracket = {
+    side: "long", stop: 98.75, target: 101, qty: 1, stopSlippageTicks: 1, marketSlippageTicks: 1,
+    maxHoldMinutes: 10, flatMinuteEt: 1019,
+  };
+  const recorded = measureBracket(series, 1, { ...base, entryPrice: 99.75 }, SPEC, 300);
+  assert.ok(recorded.ok, JSON.stringify(recorded));
+  if (recorded.ok) {
+    assert.equal(recorded.entryBasis, "recorded");
+    assert.equal(recorded.entryPrice, 99.75);
+    near(recorded.outcome.pnlPoints, 1.25);
+  }
+  const simulated = measureBracket(series, 0, base, SPEC, 300);
+  assert.ok(simulated.ok, JSON.stringify(simulated));
+  if (simulated.ok) {
+    assert.equal(simulated.entryBasis, "trigger-close");
+    assert.equal(simulated.entryPrice, 100);
+  }
+  const badAnchor = measureBracket(series, 0, { ...base, entryPrice: -5 }, SPEC, 300);
+  assert.equal(badAnchor.ok, false);
+  if (!badAnchor.ok) assert.equal(badAnchor.reason, "bad-params");
+});

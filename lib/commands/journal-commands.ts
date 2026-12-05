@@ -38,10 +38,28 @@ import {
 
 export { parseChallengeRecord };
 
+/** Mood writes refuse out-of-range scores by name instead of letting the storage sanitizer clamp
+ * them into [0, 1] (Wave 25-D): a score the client sent is stored as sent or the write fails —
+ * it is never silently rewritten. The check runs on the raw payload, before sanitizeMoodRecords;
+ * the sanitizer's own clamp stays only for legacy rows read back from storage, where dropping a
+ * whole record over one spoke would lose the record. */
+const moodRecordParser: Parser<CollectionRecordTypes["mood_records"]> = (raw) => {
+  if (isObject(raw) && isObject(raw.scores)) {
+    for (const [spoke, value] of Object.entries(raw.scores)) {
+      if (value === null) continue;
+      if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1) {
+        const got = typeof value === "number" ? String(value) : typeof value;
+        return bad(`Mood score for "${spoke}" must be a number between 0 and 1 (got ${got}). Scores are stored as sent or refused, never clamped.`);
+      }
+    }
+  }
+  return oneOfList(sanitizeMoodRecords, "This mood record is missing its trade, source or scores.")(raw);
+};
+
 /** Validation for every collection type. Each entry is the existing sanitizer for that record. */
 const COLLECTION_PARSERS: { [K in CollectionKey]: Parser<CollectionRecordTypes[K]> } = {
   trades: parseTrade,
-  mood_records: oneOfList(sanitizeMoodRecords, "This mood record is missing its trade, source or scores."),
+  mood_records: moodRecordParser,
   mood_candidates: oneOfList(sanitizeCandidates, "This spoke candidate needs a label and trade ids."),
   accounts: accountParser,
   balance_checks: balanceCheckParser,

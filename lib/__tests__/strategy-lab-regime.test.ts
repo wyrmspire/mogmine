@@ -272,6 +272,38 @@ test("adrExtension: fewer than 5 prior sessions is warmup", () => {
   expectSkip(evaluate(adrExtensionSkill, ctxOf(series, indexAt(series, TODAY, 600))), "warmup");
 });
 
+test("adrExtension: the result names its ADR standard, the ADR and the session count (Wave 25-D)", () => {
+  const series = buildSeries([...priorsRange10, extensionToday()]);
+  const result = evaluate(adrExtensionSkill, ctxOf(series, indexAt(series, TODAY, 600)));
+  expectValues(result, { adr: 10, adrSessions: 6 });
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  const note = (result.notes ?? []).join(" ");
+  assert.match(note, /ADR standard \(adrExtension\)/);
+  assert.match(note, /50% of its expected bars/);
+  assert.match(note, /looser than the \/levels ADR standard/);
+});
+
+test("adrExtension: a session at 58% coverage counts toward its ADR, where the /levels standard would withhold", () => {
+  // The most recent prior session is present for 800 of its 1,380 expected bars (58%) with a
+  // 20-point range; the five behind it are complete at 10 points. The skill averages all six
+  // usable sessions: (20 + 5 x 10) / 6. Under the /levels standard the incomplete session would
+  // withhold the ADR bands outright — the doctrines differ, and the skill's output says so.
+  const partial: SessionSpec = { ...flat("2026-11-24", 5015, 20), bars: 800 };
+  const series = buildSeries([...priorsRange10.slice(0, 5), partial, extensionToday()]);
+  const result = evaluate(adrExtensionSkill, ctxOf(series, indexAt(series, TODAY, 600)));
+  expectValues(result, { adr: 70 / 6, adrSessions: 6 });
+});
+
+test("adrExtension: a session under 50% coverage is skipped in favour of older sessions", () => {
+  // 600 of 1,380 bars (43%) with a 100-point range: not usable, so the ADR rests on the six
+  // complete 10-point priors behind it and the wild session moves nothing.
+  const wild: SessionSpec = { ...flat("2026-11-24", 5015, 100), bars: 600 };
+  const series = buildSeries([flat("2026-11-16", 5000, 10), ...priorsRange10.slice(0, 5), wild, extensionToday()]);
+  const result = evaluate(adrExtensionSkill, ctxOf(series, indexAt(series, TODAY, 600)));
+  expectValues(result, { adr: 10, adrSessions: 6 });
+});
+
 // ---------- gapOpen ----------
 
 // Today opens flat at 5004 (or the value given), so no RTH bar touches PDC 5000 unless a designed bar does.
@@ -333,7 +365,8 @@ test("gapOpen: not-known-yet before the 09:30 bar closes, no-level without PDC, 
 test("regime skills: metadata matches the batch-2 contract and every skill is decision-time only", () => {
   assert.deepEqual(REGIME_SKILLS.map((skill) => skill.meta.id), ["rangeRegime", "trendRegime", "adrExtension", "gapOpen"]);
   for (const skill of REGIME_SKILLS) {
-    assert.equal(skill.meta.version, "1.0.0");
+    // adrExtension is 1.1.0 since Wave 25-D (its output grew adr/adrSessions and names its ADR standard).
+    assert.equal(skill.meta.version, skill.meta.id === "adrExtension" ? "1.1.0" : "1.0.0");
     assert.equal(skill.meta.status, "active");
     assert.equal(skill.meta.knownAt, "bar-close");
     assert.equal(skill.meta.needs.baseTimeframe, "1m");

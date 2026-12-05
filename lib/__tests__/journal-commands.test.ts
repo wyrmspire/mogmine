@@ -336,3 +336,51 @@ test("a practice session carrying another owner's user_id is forbidden", async (
   const result = await commands.create("practice_sessions", practiceSession({ user_id: "someone-else" }));
   assert.equal(!result.ok && result.error.code, "forbidden");
 });
+
+// ---------- Wave 25-D: mood scores are stored as sent or refused, never clamped ----------
+
+const moodRecord = (scores: Record<string, number | null>, over: Record<string, unknown> = {}) => ({
+  id: "m-1", trade_id: "t-1", spoke_set_version: 1, scores, evidence: {},
+  source: "user", model: null, captured_at: "2026-11-20T15:05:00Z", created_at: "2026-11-20T15:05:00Z",
+  ...over,
+});
+
+test("a mood score outside 0-1 is refused by name and nothing is written (no silent clamp)", async () => {
+  const commands = createJournalCommands(memoryRepos());
+  const refused = await commands.create("mood_records", moodRecord({ confidence: 7, fomo: 0.5 }));
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.error.code, "invalid");
+  assert.match(refused.error.message, /"confidence" must be a number between 0 and 1 \(got 7\)/);
+  assert.match(refused.error.message, /never clamped/);
+  const listed = await commands.list("mood_records");
+  assert.equal(listed.ok && listed.value.length, 0);
+});
+
+test("a non-numeric mood score is refused by name too", async () => {
+  const commands = createJournalCommands(memoryRepos());
+  const refused = await commands.create("mood_records", moodRecord({ confidence: "high" as unknown as number }));
+  assert.equal(refused.ok, false);
+  if (refused.ok) return;
+  assert.equal(refused.error.code, "invalid");
+  assert.match(refused.error.message, /"confidence" must be a number between 0 and 1 \(got string\)/);
+});
+
+test("mood scores at the bounds, and null for an unscored spoke, are stored exactly as sent", async () => {
+  const commands = createJournalCommands(memoryRepos());
+  const created = await commands.create("mood_records", moodRecord({ confidence: 1, fomo: 0, boredom: null }));
+  assert.equal(created.ok, true, created.ok ? "" : created.error.message);
+  if (!created.ok) return;
+  assert.deepEqual(created.value.record.scores, { confidence: 1, fomo: 0, boredom: null });
+});
+
+test("a mood update carrying an out-of-range score is refused and the stored record is kept", async () => {
+  const commands = createJournalCommands(memoryRepos());
+  const created = await commands.create("mood_records", moodRecord({ confidence: 0.5 }));
+  assert.equal(created.ok, true);
+  const updated = await commands.update("mood_records", "m-1", { scores: { confidence: 8 } });
+  assert.equal(updated.ok, false);
+  if (!updated.ok) assert.match(updated.error.message, /between 0 and 1 \(got 8\)/);
+  const stored = await commands.read("mood_records", "m-1");
+  assert.equal(stored.ok && stored.value.record.scores.confidence, 0.5);
+});
