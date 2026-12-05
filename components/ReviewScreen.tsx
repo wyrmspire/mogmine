@@ -366,7 +366,7 @@ function ReviewHub() {
               {dayChips}
               <p className="eyebrow" id="review-keyboard-hint" style={{ marginBottom: 8 }}>J/K move · Enter open · Esc clear</p>
               <p className="visually-hidden">Keyboard: J or Down moves to the next trade, K or Up to the previous trade, Enter opens the selected trade, and Escape clears focus.</p>
-              <section ref={queueCardRef} tabIndex={-1} className="specular-card queue-card" data-guide="review-queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`} aria-describedby="review-keyboard-hint">
+              <section ref={queueCardRef} tabIndex={-1} className="specular-card queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`} aria-describedby="review-keyboard-hint" data-guide="review-queue-card">
                 <div className="queue-progress" role="progressbar" aria-valuenow={position + 1} aria-valuemin={1} aria-valuemax={ids.length} aria-label={`Review progress, trade ${position + 1} of ${ids.length}`}><i style={{ width: `${(position / ids.length) * 100}%` }} /></div>
                 <div className="queue-head">
                   <span className="row-main">
