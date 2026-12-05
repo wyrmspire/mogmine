@@ -34,7 +34,7 @@ interface DailyRange {
   low: number;
 }
 
-interface SettlementQuote {
+export interface SettlementQuote {
   symbol: "MES" | "MNQ";
   sessionDate: string;
   availableAt: number;

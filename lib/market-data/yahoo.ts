@@ -39,6 +39,31 @@ export class YahooFinanceProvider implements MarketDataProvider {
     return this.getTickerCandles(this.resolveProviderSymbol(symbol), { timeframe, from, to });
   }
 
+  async getTickerDailyCandles(ticker: string, { from, to }: { from: Date; to: Date }): Promise<Candle[]> {
+    const params = new URLSearchParams({ interval: "1d", period1: String(Math.floor(from.getTime() / 1000)), period2: String(Math.floor(to.getTime() / 1000)), events: "history", includePrePost: "true" });
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${params}`;
+    const response = await fetch(url, { headers: { "User-Agent": "Mozilla/5.0 MogMine/1.0", Accept: "application/json" }, next: { revalidate: 300 } });
+    if (!response.ok) {
+      const description = await response.text().catch(() => "");
+      if (isYahooNoData(response.status, description)) return [];
+      throw new Error(`Yahoo Finance returned ${response.status}`);
+    }
+    const payload = await response.json() as YahooChartResponse;
+    const result = payload.chart?.result?.[0];
+    const quote = result?.indicators?.quote?.[0];
+    if (payload.chart?.error) {
+      if (isYahooNoData(200, payload.chart.error.description)) return [];
+      throw new Error(payload.chart.error.description || "Yahoo Finance error");
+    }
+    if (!result?.timestamp || !quote) return [];
+    return result.timestamp.flatMap((timestamp, index): Candle[] => {
+      const open = quote.open?.[index], high = quote.high?.[index], low = quote.low?.[index], close = quote.close?.[index];
+      if (open == null || high == null || low == null || close == null) return [];
+      const time = timestamp * 1000;
+      return time < from.getTime() || time > to.getTime() ? [] : [{ time, open, high, low, close, volume: quote.volume?.[index] ?? 0 }];
+    });
+  }
+
   /** Cleaned bars for an exact Yahoo ticker. The archive top-up uses it to read single contracts (`MESZ26.CME`). */
   async getTickerCandles(ticker: string, { timeframe, from, to }: Omit<MarketDataQuery, "symbol">): Promise<Candle[]> {
     const params = new URLSearchParams({
