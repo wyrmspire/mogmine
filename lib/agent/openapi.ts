@@ -328,9 +328,9 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             "computed: the LV-1 levels (PDH, PDL, RTH open/high/low, 3 PM close, Globex open, ONH, ONL, week high and low, and the " +
             "ADR bands \u2014 ADR High, ADR Low and the inner bands, from the average range of the 14 completed sessions before " +
             "session_date), each with value, formed_at and the coverage of its window. withheld: each level that cannot be stated " +
-            "yet, with a reason (gaps, no-bars, not-loaded, needs-1m, not-yet) and missing_bars; the ADR bands are withheld with " +
+            "yet, with a reason (gaps, no-bars, not-loaded, needs-1m, not-yet, no-settlement) and missing_bars; the ADR bands are withheld with " +
             "window \"prior 14 sessions\" when that history is incomplete, and a withheld level has no value. PDC and the floor " +
-            "pivots are not computed here (no settlement input is loaded). session_so_far: today's RTH high and low up to as_of. planned: the " +
+            "pivots read the prior session\u2019s settlement (Yahoo 1d close, docs/12 D-009); when it cannot be loaded they are withheld with reason no-settlement. session_so_far: today's RTH high and low up to as_of. planned: the " +
             "owner's plan levels for the date as they stood at as_of, with plan_id, plan_name, revision_id (null when the current levels " +
             "were in force) and role (level, zone_low or zone_high). vwap.rth: Session VWAP from 09:30 ET, strict (approximate is always " +
             "false). vwap.globex: VWAP from 18:00 ET, approximate true when small overnight gaps were tolerated (at most 3% of expected " +

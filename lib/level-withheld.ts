@@ -4,7 +4,7 @@
 import { levelLabel } from "./levels.ts";
 import type { ComputedLevelType } from "./levels.ts";
 
-export type WithheldReason = "gaps" | "no-bars" | "not-loaded" | "needs-1m" | "not-yet";
+export type WithheldReason = "gaps" | "no-bars" | "not-loaded" | "needs-1m" | "not-yet" | "no-settlement";
 
 export interface WithheldLevel {
   key: ComputedLevelType;
@@ -89,6 +89,12 @@ export function adrWithheld(coverage: AdrCoverage): WithheldLevel[] {
   return ADR_LEVEL_KEYS.map((key) => ({ key, reason, window: "prior 14 sessions" as const, missingBars }));
 }
 
+export const SETTLEMENT_LEVEL_KEYS: readonly ComputedLevelType[] = ["pdc", "pp", "r1", "s1", "r2", "s2"];
+export function settlementWithheld(missing: readonly ComputedLevelType[], coverage: LevelCoverage, settlementAvailable: boolean): WithheldLevel[] {
+  const why = settlementAvailable ? fromWindow(coverage.previous) : { reason: "no-settlement" as const, missingBars: 0 };
+  return missing.map((key) => ({ key, window: "prior session" as const, ...why }));
+}
+
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
 
 function reasonText(reason: WithheldReason, window: WithheldLevel["window"], missingBars: number) {
@@ -103,6 +109,7 @@ function reasonText(reason: WithheldReason, window: WithheldLevel["window"], mis
     case "not-loaded": return "earlier sessions this week not loaded";
     case "needs-1m": return "needs 1m bars";
     case "not-yet": return "not formed by the entry";
+    case "no-settlement": return `no Yahoo 1d settlement (${window})`;
   }
 }
 

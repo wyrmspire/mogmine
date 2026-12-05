@@ -11,6 +11,7 @@ import { sessionDate } from "../session.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { buildAgentLevels } from "../agent/levels.ts";
+import { defaultSettlementSource } from "../agent/settlement.ts";
 import type { AgentLevelsPayload, LevelsCandleSource } from "../agent/levels.ts";
 import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
@@ -62,7 +63,7 @@ export async function defaultResolveLevels(query: { symbol: string; sessionDate:
     return { bars: loaded.value.bars, provider: loaded.value.provider };
   };
   try {
-    const built = await buildAgentLevels(query, commandsFor(who), source);
+    const built = await buildAgentLevels(query, commandsFor(who), source, undefined, defaultSettlementSource());
     return built.ok ? built.value : null;
   } catch { return null; }
 }
