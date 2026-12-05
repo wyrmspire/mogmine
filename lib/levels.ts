@@ -194,6 +194,27 @@ function extremes(bars: readonly Candle[]) {
 
 const iso = (time: number) => new Date(time).toISOString();
 
+/**
+ * Merge overlapping candle windows into the single series `extractSessionInputsFromCandles` reads.
+ *
+ * Precedence policy — stated here, in exactly one place: when two windows carry a bar for the
+ * same timestamp, the FIRST copy wins. Callers pass their windows in precedence order (earlier
+ * week days, then the prior/today session bars, then ADR history): a window loaded later may
+ * re-deliver a bar an earlier window already supplied, and the session index reads a duplicated
+ * timestamp as corrupt, so the copies must collapse to one — the first one supplied. The agent
+ * levels path (lib/agent/levels.ts) and the client trade chart (lib/chart-levels.ts) both merge
+ * through this helper, so the two surfaces can never feed the extractor different evidence.
+ */
+export function mergeCandleWindows(windows: readonly (readonly Candle[])[]): Candle[] {
+  const byTime = new Map<number, Candle>();
+  for (const window of windows) {
+    for (const bar of window) {
+      if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
+    }
+  }
+  return [...byTime.values()];
+}
+
 /** The caller supplies native candles from the stated MES or MNQ series and timeframe. */
 export function extractSessionInputsFromCandles(options: {
   symbol: "MES" | "MNQ";
