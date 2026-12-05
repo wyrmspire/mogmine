@@ -3,7 +3,7 @@
 // (lib/agent/candles.ts). Never stored, never fails the trade read, and never reads bars past a
 // linked Practice pass's replay cursor.
 import { canonicalSymbol, excursions, specFor, tickDecimals, TIMEFRAME_MINUTES } from "../trades.ts";
-import type { ExcursionCoverage, TradeRecord } from "../trades.ts";
+import type { ExcursionBasis, ExcursionCoverage, TradeRecord } from "../trades.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
 import { defaultCandleLoader, loadAgentCandles, RANGE_CAP_MS } from "./candles.ts";
 import type { CandleLoader, CandleTimeframe } from "./candles.ts";
@@ -20,6 +20,8 @@ export interface TradeExcursionsComputed {
   /** Favourable-positive excursion in points (>= 0; matches TradeDetail and Strategy Lab). */
   mfe_points: number;
   coverage: ExcursionCoverage;
+  /** Seeding behind the values: always `entry` here (seeded from the recorded entry price only). */
+  basis: ExcursionBasis;
   timeframe: CandleTimeframe;
   source: string;
   /** ISO close time of the last bar actually used — the effective measurement cutoff. */
@@ -184,6 +186,7 @@ export async function computeTradeExcursions(
       mae_points: roundPoints((measured.maePrice - trade.entry_price) * sign, symbol),
       mfe_points: roundPoints((measured.mfePrice - trade.entry_price) * sign, symbol),
       coverage,
+      basis: measured.basis,
       timeframe,
       source: loaded.value.provider,
       measured_through: new Date(lastUsedBarCloseMs).toISOString(),

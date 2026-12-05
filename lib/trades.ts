@@ -792,6 +792,15 @@ export function defaultVisibleRange(
 
 export type ExcursionCoverage = "complete" | "partial";
 
+/**
+ * The two excursion seedings in the codebase. `entry`: the range is seeded from the
+ * trade's recorded entry price only (`excursions()`). `all_fills`: the range is seeded
+ * from the trade's fill prices (`observeTrade`'s bar validation). The seed set is part
+ * of the measurement — the same bars can yield different MAE/MFE under each — so the
+ * basis travels with the numbers wherever they are emitted.
+ */
+export type ExcursionBasis = "entry" | "all_fills";
+
 export interface Excursions {
   /** Worst price against the position during the hold. */
   maePrice: number;
@@ -803,6 +812,8 @@ export interface Excursions {
    * Unavailable (no inside bars) is represented by a null return.
    */
   coverage: ExcursionCoverage;
+  /** Which seeding produced these values: `entry` (entry price only) or `all_fills` (every fill price). */
+  basis: ExcursionBasis;
 }
 
 /**
@@ -836,7 +847,7 @@ export function excursions(
   }
   const inside = [...byTime.values()];
   const coverage: ExcursionCoverage = inside.length === expected.length ? "complete" : "partial";
-  return excursionsFromBars(trade.direction, inside, [trade.entry_price], coverage);
+  return excursionsFromBars(trade.direction, inside, [trade.entry_price], coverage, "entry");
 }
 
 function validExcursionBar({ open, high, low, close }: Candle): boolean {
@@ -850,6 +861,7 @@ export function excursionsFromBars(
   inside: Candle[],
   [entryPrice]: readonly number[],
   coverage: ExcursionCoverage,
+  basis: ExcursionBasis,
 ): Excursions | null {
   if (!inside.length || !Number.isFinite(entryPrice)) return null;
   let high = entryPrice;
@@ -860,7 +872,7 @@ export function excursionsFromBars(
   }
 
   if (inside.length === 1) coverage = "partial";
-  return direction === "LONG" ? { maePrice: low, mfePrice: high, coverage } : { maePrice: high, mfePrice: low, coverage };
+  return direction === "LONG" ? { maePrice: low, mfePrice: high, coverage, basis } : { maePrice: high, mfePrice: low, coverage, basis };
 }
 
 /**

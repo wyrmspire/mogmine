@@ -92,7 +92,7 @@ test("a same-bar trade has no excursion and one inside bar gives a partial excur
     entry_price: 100,
     exit_price: 96,
   });
-  assert.deepEqual(excursions(shortHold, candles), { maePrice: 94, mfePrice: 112, coverage: "partial" });
+  assert.deepEqual(excursions(shortHold, candles), { maePrice: 94, mfePrice: 112, coverage: "partial", basis: "entry" });
 });
 
 test("a fill whose price equals the bar open excludes the entry bar whether mid-bar or at :00 (R-POST-1)", () => {

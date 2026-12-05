@@ -8,6 +8,11 @@ import { buildMarks } from "../trade-marks.ts";
 import type { FlagMark, ZoneMark } from "../trade-marks.ts";
 import { calculateExitEfficiency } from "../exit-efficiency.ts";
 import { excursions, isScratch, normalizeTrade, riskMultiple, tradePnl, tradePoints } from "../trades.ts";
+
+/** Excursion values without the basis label: cross-path agreement is a claim about the numbers;
+ *  the basis is pinned separately (entry for `excursions()`, all_fills for `observeTrade`). */
+const excursionValues = (e: { maePrice: number; mfePrice: number; coverage: string } | null) =>
+  e ? { maePrice: e.maePrice, mfePrice: e.mfePrice, coverage: e.coverage } : null;
 import type { Candle, TradeRecord } from "../trades.ts";
 import { buildBackup, parseBackupFile } from "../journal-backup.ts";
 import { dayStats, runningStats } from "../selectors.ts";
@@ -108,8 +113,11 @@ test("BF-2: candle excursions agree across record and ledger paths when executio
     const candles = [bar(entry, 100), bar(entry + minute, 100), bar(entry + 2 * minute, 104), bar(exit, exitPrice)];
     const ledger = deriveTrade(fromLegacy(trade));
     const measured = excursions(trade, candles);
-    assert.deepEqual(measured, { maePrice, mfePrice, coverage: "complete" });
-    assert.deepEqual(observeTrade(ledger, candles).excursions, measured);
+    assert.deepEqual(measured, { maePrice, mfePrice, coverage: "complete", basis: "entry" });
+    const observed = observeTrade(ledger, candles);
+    assert.deepEqual(excursionValues(observed.excursions), excursionValues(measured));
+    assert.equal(measured?.basis, "entry");
+    assert.equal(observed.excursions?.basis, "all_fills");
     assert.equal(observeTrade(ledger, [candles[0], candles[3]]).excursions, null);
     const strip = rStripInputFromTrade(trade, measured);
     assert.deepEqual([strip.exit, strip.maePrice, strip.mfePrice], [exitPrice, maePrice, mfePrice]);
@@ -195,7 +203,7 @@ test("RM-E5 (1): $300 fixed 1R with whole-micro Math.ceil overshoot (8 MES on 8-
   const observed = observeTrade(derived, bars, 1);
   assert.equal(observed.coverage, "complete");
   assert.deepEqual(observed.findings, []);
-  assert.deepEqual(observed.excursions, excursions(trade, bars, 1));
+  assert.deepEqual(excursionValues(observed.excursions), excursionValues(excursions(trade, bars, 1)));
 
   const marks = buildMarks(derived, observed, "1m", "medium", false, { candleTimes: bars.map((b) => b.time) });
   const actualZone = marks.find((m): m is ZoneMark => m.kind === "zone" && m.layer === "actual");
@@ -254,10 +262,10 @@ test("RM-E5 (2): fill matched within ±5m to a 1m bar open excludes that bar's r
   assert.equal(observed.findings.some((f) => f.code === "stop_traded_through"), false);
   assert.equal(observed.findings.filter((f) => f.code === "fill_time_shifted").length, 1);
   // Sequenced MAE/MFE comes strictly from bars after 15:00 (15:01..15:04), never admitting 15:00's [6990, 7010].
-  assert.deepEqual(observed.excursions, { maePrice: 6998, mfePrice: 7004, coverage: "complete" });
+  assert.deepEqual(observed.excursions, { maePrice: 6998, mfePrice: 7004, coverage: "complete", basis: "all_fills" });
 
   // When entry_time equals the matched bar open (15:00), direct excursions() agrees identically.
-  assert.deepEqual(excursions({ ...trade, entry_time: `${DAY}T15:00:00Z` }, bars, 1), observed.excursions);
+  assert.deepEqual(excursionValues(excursions({ ...trade, entry_time: `${DAY}T15:00:00Z` }, bars, 1)), excursionValues(observed.excursions));
 
   const marks = buildMarks(derived, observed, "1m", "medium", false, { candleTimes: bars.map((b) => b.time) });
   const entryFlag = marks.find((m): m is FlagMark => m.kind === "flag" && m.shape === "arrow_up");
@@ -339,7 +347,7 @@ test("RM-E5 (3): timed and untimed stop moves preserve initial risk across every
     [timed, timedDerived, timedObserved, 500, 500 / 30_000],
     [untimed, untimedDerived, untimedObserved, 1_000, 1_000 / 30_000],
   ] as const) {
-    assert.deepEqual(observed.excursions, excursions(trade, bars, 1));
+    assert.deepEqual(excursionValues(observed.excursions), excursionValues(excursions(trade, bars, 1)));
     assert.equal(derived.pnl_cents, cents);
     assert.equal(dayStats([trade]).gross, cents / 100);
     near(runningStats([trade], NOW).overall.totalR, expectedR);
@@ -388,7 +396,7 @@ test("RM-E5 (4): multi-lot partial exits reconcile across all surfaces", async (
   assert.equal(derived.closed_lots.length, 2);
 
   const observed = observeTrade(derived, bars, 1);
-  assert.deepEqual(observed.excursions, excursions(trade, bars, 1));
+  assert.deepEqual(excursionValues(observed.excursions), excursionValues(excursions(trade, bars, 1)));
   const marks = buildMarks(derived, observed, "1m", "medium", false, { candleTimes: bars.map((b) => b.time) });
   const lotZones = marks.filter((m): m is ZoneMark => m.kind === "zone" && m.layer === "actual");
   assert.equal(lotZones.length, 2);
@@ -438,7 +446,7 @@ test("RM-E5 (5): scratch trade within max(0.1R, 2 ticks) agrees across ledger, m
   assert.equal(derived.pnl_cents, 375);
 
   const observed = observeTrade(derived, bars, 1);
-  assert.deepEqual(observed.excursions, excursions(trade, bars, 1));
+  assert.deepEqual(excursionValues(observed.excursions), excursionValues(excursions(trade, bars, 1)));
   const marks = buildMarks(derived, observed, "1m", "medium", false, { candleTimes: bars.map((b) => b.time) });
   assert.ok(marks.some((m) => m.kind === "segment" && m.layer === "actual" && m.tone === "neutral" && m.p0 === 7000 && m.p1 === 7000));
   assert.ok(marks.some((m) => m.kind === "flag" && m.text === "BE" && m.tone === "neutral"));
