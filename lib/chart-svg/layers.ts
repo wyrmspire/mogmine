@@ -264,27 +264,69 @@ const fit = (s: string, px: number, charPx: number) => {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 };
 
+export interface ShelvesLayerResult {
+  /** The shelf bands (wash, hairline edges, labels), painted in the wash pass under the candles. */
+  washSvg: string;
+  /** Off-scale shelf badges, painted in the marks pass alongside the level badges. */
+  badgeSvg: string;
+  /** Shelves wholly outside the price domain, each at its nearer edge's price. */
+  offScale: OffScaleLevel[];
+  dropped: DroppedLabel[];
+  /** Placed badge boxes, so annotation plates step aside from them (as with level badges). */
+  labelRects: ZoneRect[];
+}
+
 /** Translucent horizontal bands with a label and their constituent levels. A shelf with a time
  * extent (Wave 25 F1) fills only its span of the window — the MOC pattern: the zone exists for its
- * hours and does not extend right. Fill, hairline edges and label all follow the same span. */
-export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): string {
+ * hours and does not extend right. Fill, hairline edges and label all follow the same span.
+ *
+ * A shelf wholly outside the price domain (render.ts stretches toward it only within the W15-A
+ * cap) used to draw nothing at all — unlike a level, which keeps its off-scale badge — so a
+ * clustered shelf beyond the action vanished silently, members and all. It now badges at the
+ * plot edge exactly as levels do: arrow + label + price, the price being the shelf's nearer
+ * edge. Badges stack after the level badges on the same side (`badgeSlots` says how many slots
+ * that side already carries) under the same 3-per-side cap; overflow is dropped by name in the
+ * telemetry, never silently. */
+export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[], badgeSlots: { above: number; below: number } = { above: 0, below: 0 }): ShelvesLayerResult {
   const { t } = c;
-  const out = shelves.flatMap((s) => {
+  const bands: string[] = [];
+  const badges: string[] = [];
+  const offScale: OffScaleLevel[] = [];
+  const dropped: DroppedLabel[] = [];
+  const labelRects: ZoneRect[] = [];
+  const slot = { above: badgeSlots.above, below: badgeSlots.below };
+  for (const s of shelves) {
     const from = s.from !== undefined ? Date.parse(s.from) : undefined;
     const to = s.to !== undefined ? Date.parse(s.to) : undefined;
-    if (!extentLive(from, to, c)) return [];
+    if (!extentLive(from, to, c)) continue;
+    // Wholly outside the domain: the shelf's nearer edge sits at or past the plot edge.
+    const direction = c.y(s.low) <= c.top ? "above" as const : c.y(s.high) >= c.bottom ? "below" as const : null;
+    if (direction !== null) {
+      const price = direction === "above" ? s.low : s.high;
+      offScale.push({ label: s.label, price, direction });
+      const i = slot[direction];
+      slot[direction] += 1;
+      if (i >= 3) { dropped.push({ label: s.label, reason: "badge_cap" }); continue; }
+      const up = direction === "above";
+      const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
+      const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
+      const shown = `${s.label} ${formatPrice(price, c.symbol)}`;
+      badges.push(`<g class="off-scale ${direction}"><path d="${tri}" fill="${t.shelf}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(shown)}</text></g>`);
+      labelRects.push({ x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 });
+      continue;
+    }
     const [x0, x1] = spanX(c, from, to);
-    if (x1 - x0 <= 0) return [];
+    if (x1 - x0 <= 0) continue;
     const width = x1 - x0 - 12;
     const y1 = Math.max(c.top, c.y(s.high));
     const y2 = Math.min(c.bottom, c.y(s.low));
-    if (y2 <= y1) return [];
+    if (y2 <= y1) continue;
     const tall = y2 - y1 >= 36;
     const roomy = y2 - y1 >= 16;
     const list = s.constituents.join(" · ");
     const head = `${s.label}${list && !tall ? `  ·  ${list}` : ""}`;
     const labelY = roomy ? y1 + 13 : y1 - 4;
-    return [
+    bands.push(
       `<g class="shelf"><title>${esc(`${s.label}: ${s.constituents.join(", ")}`)}</title>`
       + `<rect x="${fx(x0)}" y="${fx(y1)}" width="${fx(x1 - x0)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
       + `<line x1="${fx(x0)}" y1="${fx(y1)}" x2="${fx(x1)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
@@ -292,9 +334,13 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
       + `<text x="${fx(x0 + 6)}" y="${fx(labelY)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
       + (tall && list ? `<text x="${fx(x0 + 6)}" y="${fx(y1 + 26)}" font-size="9.5" fill="${t.muted}" ${HALO(t)}>${esc(fit(list, width, 5.4))}</text>` : "")
       + `</g>`,
-    ];
-  });
-  return out.length ? `<g class="shelves" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
+    );
+  }
+  return {
+    washSvg: bands.length ? `<g class="shelves" clip-path="url(#mm-plot)">${bands.join("")}</g>` : "",
+    badgeSvg: badges.join(""),
+    offScale, dropped, labelRects,
+  };
 }
 
 /** The position zone washes alone (the stop and target fills), painted in the wash pass under the
