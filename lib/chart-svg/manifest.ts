@@ -27,6 +27,10 @@ export interface ChartRenderManifest {
     mode: "entry" | "chart_end"; as_of: string;
     clustered?: { threshold_points: number; max_objects: number; cut: Array<{ key: string; label: string; price: number; as: "shelf" | "line" }> };
   } | null;
+  /** Indicator state the picture depends on, when a layer computed one. The opening range is
+   * recorded with its completeness so a saved chart never reads as final when it was drawn
+   * from a developing or gappy window. */
+  indicators?: { opening_range: { minutes: 15 | 30; complete: boolean } } | null;
   evidence_refs: RecordRef[];
   sealed: { practice_session_id: string; cursor: string } | null;
   shield: boolean;
@@ -48,6 +52,7 @@ export interface ManifestInput {
   provider: string;
   warmup: ChartRenderManifest["warmup"];
   levels?: ChartRenderManifest["levels"];
+  indicators?: ChartRenderManifest["indicators"];
   evidenceRefs?: RecordRef[];
   sealed?: { practice_session_id: string; cursor: number } | null;
   usedLevels?: boolean;
@@ -71,6 +76,7 @@ export function buildRenderManifest(input: ManifestInput): ChartRenderManifest {
     bars: { count: sorted.length, first: sorted.length ? iso(sorted[0].time) : null, last: sorted.length ? iso(sorted.at(-1)!.time) : null, digest: barsDigest(sorted) },
     warmup: input.warmup,
     levels: input.levels ?? null,
+    ...(input.indicators ? { indicators: input.indicators } : {}),
     evidence_refs: input.evidenceRefs ?? [],
     sealed: input.sealed ? { practice_session_id: input.sealed.practice_session_id, cursor: iso(input.sealed.cursor) } : null,
     shield: doc.shield === true,
