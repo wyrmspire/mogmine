@@ -5,7 +5,7 @@ import { hasRealVolume } from "../volume.ts";
 import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
-import { annotationsLayer, levelsLayer, positionLabelRects, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
+import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx } from "./layers.ts";
 import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
@@ -123,6 +123,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     obstacles: posLabelRects,
     // Annotation collision inputs: the rectangles the position zones will occupy, and each bar's wick span.
     zones: positionZoneRects(xAt, y, right, layers.positions ?? []),
+    bars: [...(options.warmup ?? []), ...bars], timeframe: doc.timeframe,
     barSpanAt: showCandles
       ? (ms) => {
         const i = barIndexAt(bars, ms);
@@ -189,10 +190,16 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   }
   const clipped: string[] = [];
   if (layers.shelves?.length) clipped.push(shelvesLayer(ctx, layers.shelves));
+  clipped.push(indicatorLayers(ctx, layers, layers.levels ?? []));
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
   const legend: Array<[string, string, string]> = [];
   const warm = [...(options.warmup ?? [])].sort((a, b) => a.time - b.time);
-  const series = computeIndicators(warm, bars, layers, hasRealVolume(bars));
+  const series = computeIndicators(warm, bars, layers, hasRealVolume(bars), doc.timeframe);
+  if (layers.vwap_bands && series.vwapBands) {
+    for (const [key, opacity] of [["upper1", "0.65"], ["lower1", "0.65"], ["upper2", "0.3"], ["lower2", "0.3"]] as const) {
+      clipped.push(`<path class="vwap-band" d="${linePath(xs, series.vwapBands.map((point) => point?.[key] ?? null), y)}" fill="none" stroke="${t.vwap}" stroke-width="0.75" stroke-opacity="${opacity}"/>`);
+    }
+  }
   if (series.vwap) {
     clipped.push(`<path class="vwap" d="${linePath(xs, series.vwap, y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
     legend.push(["VWAP", t.vwap, ""]);

@@ -65,6 +65,48 @@ export interface VwapBandPoint extends VwapPoint {
   lower2: number;
 }
 
+export interface EmaPoint { time: number; value: number }
+export interface ValueArea { poc: number; vah: number; val: number }
+export interface OpeningRange { minutes: 15 | 30; high: number; low: number; from: number; to: number }
+
+/** The shared bar-series VWAP core. HLC3 and volume-weighted population variance are intentional. */
+export function vwapBandsSeries(bars: readonly Candle[], barMs: number): VwapBandPoint[] {
+  return sessionVwap(bars, barMs);
+}
+
+/** Generic EMA recipe shared by the SVG renderer and the interactive EMA-200 wrapper. */
+export function emaSeries(bars: readonly Pick<Candle, "time" | "close">[], period: number): Array<EmaPoint | null> {
+  const out: Array<EmaPoint | null> = bars.map(() => null);
+  if (!Number.isInteger(period) || period < 1 || bars.length < period) return out;
+  const alpha = 2 / (period + 1);
+  let ema = bars.slice(0, period).reduce((sum, bar) => sum + bar.close, 0) / period;
+  out[period - 1] = { time: bars[period - 1].time, value: ema };
+  for (let i = period; i < bars.length; i += 1) {
+    ema = bars[i].close * alpha + ema * (1 - alpha);
+    out[i] = { time: bars[i].time, value: ema };
+  }
+  return out;
+}
+
+/** Cumulative VWAP from the first bar in the supplied week window. Caller supplies the Monday-open window. */
+export function weeklyVwap(bars: readonly Candle[], barMs: number): VwapBandPoint[] { return sessionVwap(bars, barMs); }
+
+/** Overnight VWAP is deliberately bounded to Globex open through RTH open; the RTH-open bar is excluded. */
+export function overnightVwap(bars: readonly Candle[], barMs: number, globexOpen: number, rthOpen: number): VwapBandPoint[] {
+  return sessionVwap(bars.filter((bar) => bar.time >= globexOpen && bar.time + barMs <= rthOpen), barMs);
+}
+
+/** OHLCV value-area approximation: each full bar's volume is assigned to its HLC3 tick. */
+export function valueArea(bars: readonly Candle[], tickSize: number): ValueArea | null { return volumeProfile(bars, tickSize); }
+
+/** High/low of the first N minutes after the RTH open. Only complete bars inside the window count. */
+export function openingRange(bars: readonly Candle[], rthOpen: number, barMs: number, minutes: 15 | 30): OpeningRange | null {
+  const to = rthOpen + minutes * MINUTE_MS;
+  const selected = bars.filter((bar) => bar.time >= rthOpen && bar.time + barMs <= to);
+  if (!selected.length) return null;
+  return { minutes, high: Math.max(...selected.map((bar) => bar.high)), low: Math.min(...selected.map((bar) => bar.low)), from: rthOpen, to };
+}
+
 function mergeWindows(windows: readonly Window[]): Window {
   const coverages = windows.map(({ coverage }) => coverage);
   return {
@@ -226,6 +268,11 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   const strictUsable = anchored.coverage.complete && volumesUsable;
   const profile = (strictUsable || (!anchored.coverage.complete && anchored.bars.length > 0)) && volumesUsable && anchored.bars.some(({ volume }) => volume > 0)
     ? volumeProfile(anchored.bars, spec.tickSize) : null;
+  const weekVwap = week.bars.length && volumesUsable ? weeklyVwap(week.bars, barMs) : [];
+  const overnightVwapPoints = overnight.bars.length && volumesUsable
+    ? overnightVwap(overnight.bars, barMs, today.open, today.rthOpen) : [];
+  const openingRange15 = openingRange(anchored.bars, today.rthOpen, barMs, 15);
+  const openingRange30 = openingRange(anchored.bars, today.rthOpen, barMs, 30);
   const lastBar = anchored.bars.at(-1);
   if (profile && lastBar) {
     const formedAt = lastBar.time + barMs;
@@ -243,7 +290,8 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
       overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
       week: { ...week.coverage, partial: !week.coverage.complete },
     },
-    vwap, vwapBands, levels,
+    vwap, vwapBands, weeklyVwap: weekVwap, overnightVwap: overnightVwapPoints,
+    valueArea: profile, openingRange: { fifteen: openingRange15, thirty: openingRange30 }, levels,
   };
 }
 

@@ -7,7 +7,7 @@ import type { JournalCommands } from "../commands/journal-commands.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import { isPracticeAccount } from "../accounts.ts";
-import { sessionDate } from "../session.ts";
+import { equityIndexSessionBounds, sessionDate, sessionWeekMonday } from "../session.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { buildAgentLevels } from "../agent/levels.ts";
@@ -107,17 +107,18 @@ export const levelSessionDate = (asOfMs: number): string => sessionDate(asOfMs -
  * met. Failure is not fatal; the chart then says the warm-up was incomplete.
  */
 export async function loadWarmup(loader: CandleLoader, doc: ChartDocument, from: number, need: WarmupNeed, tokenId: string): Promise<{ bars: Candle[]; complete: boolean; seedAnchor: number | null }> {
-  if (!need.vwap && need.emaBars === 0) return { bars: [], complete: true, seedAnchor: null };
+  if (!need.vwap && !need.weeklyVwap && !need.overnightVwap && !need.valueArea && !need.openingRange && need.emaBars === 0) return { bars: [], complete: true, seedAnchor: null };
   const anchor = need.emaBars > 0 ? seedAnchor(from, doc.timeframe, Math.max(0, ...(doc.layers.ema ?? []))) : undefined;
+  const weekOpen = need.weeklyVwap ? equityIndexSessionBounds(sessionWeekMonday(sessionDate(from))).open : undefined;
   const cap = RANGE_CAP_MS[doc.timeframe];
   let prior: Candle[] = [];
   let end = from;
-  for (let i = 0; i < 4; i += 1) {
+  for (let i = 0; i < (need.weeklyVwap ? 6 : 4); i += 1) {
     const loaded = await loadAgentCandles(loader, { symbol: doc.symbol, timeframe: doc.timeframe, from: end - cap, to: end }, tokenId);
     if (!loaded.ok) break;
     prior = [...loaded.value.bars, ...prior];
     end -= cap;
-    if (need.emaBars === 0 && prior.length > 0) break;
+    if (need.emaBars === 0 && prior.length > 0 && (weekOpen === undefined || prior[0].time <= weekOpen)) break;
     if (need.emaBars > 0 && prior.length >= need.emaBars + 1 && (anchor === undefined || prior[0].time <= anchor)) break;
   }
   return { ...selectWarmup(prior, from, need, anchor), seedAnchor: anchor ?? null };
