@@ -239,7 +239,9 @@ test("tradeLevelReport resolves all four ADR bands when all 14 history sessions 
     assert.equal(actual.price, band.price);
     assert.equal(actual.price_ticks, band.price_ticks);
   }
-  assert.deepEqual(report.withheld, []);
+  assert.deepEqual(report.withheld, ["pdc", "pp", "r1", "s1", "r2", "s2"].map((key) => ({
+    key, reason: "no-settlement", window: "prior session", missingBars: 0,
+  })));
   // tradeLevels forwards adrHistory as well.
   const levels = tradeLevels(trade, prior, today, earlierWeek, history)!;
   assert.deepEqual(
@@ -325,4 +327,68 @@ test("tradeLevelReport deduplicates overlapping history bars without corrupting 
   assert.equal(byKey.pdl, 7370);
   assert.ok(byKey.adr_high !== undefined && byKey.adr_low !== undefined);
   assert.equal(report.withheld.filter((item) => item.key.startsWith("adr_")).length, 0);
+});
+
+// LV-02 on the client path (Wave 24 Lane C): the same settlement the agent resolves, so PDC and
+// the floor pivots resolve in the chart too. The docs/12 worked example of
+// agent-levels-settlement.test.ts, driven through the client report.
+const SETTLEMENT_KEYS = ["pdc", "pp", "r1", "s1", "r2", "s2"] as const;
+
+function settlementFixture(priorGap = false) {
+  const sessionDate = "2026-11-12";
+  const priorDate = previousRegularSessionDate(sessionDate);
+  const priorBounds = equityIndexSessionBounds(priorDate);
+  const todayBounds = equityIndexSessionBounds(sessionDate);
+  const entryMs = todayBounds.rthOpen + minute;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  let priorBars = flat(iso(priorBounds.open), iso(priorBounds.close), 7600);
+  const setBar = (bars: Candle[], time: number, bar: Partial<Candle>) =>
+    bars.map((item) => (item.time === time ? { ...item, ...bar } : item));
+  priorBars = setBar(priorBars, priorBounds.open + 60 * minute, { high: 7671.5 });
+  priorBars = setBar(priorBars, priorBounds.open + 120 * minute, { low: 7547.5 });
+  if (priorGap) priorBars = priorBars.filter((bar) => bar.time !== priorBounds.open + 180 * minute);
+  const quote = {
+    symbol: "MES" as const, sessionDate: priorDate, availableAt: priorBounds.close,
+    price: 7640.5, source: "Yahoo 1d close", isProxy: false,
+  };
+  return {
+    trade: { symbol: "MES", entry_time: iso(entryMs) },
+    prior: { candles: priorBars, baseTimeframe: "1m" as const },
+    today: { candles: flat(iso(todayBounds.open), iso(entryMs), 7600), baseTimeframe: "1m" as const },
+    quote,
+  };
+}
+
+test("client settlement parity: the supplied quote resolves PDC and all five floor pivots", () => {
+  const { trade, prior, today, quote } = settlementFixture();
+  const report = tradeLevelReport(trade, prior, today, undefined, undefined, quote)!;
+  const price = Object.fromEntries(report.levels.map((level) => [level.key, level.price]));
+  assert.equal(price.pdc, 7640.5);
+  assert.equal(price.pp, 7619.75);
+  assert.equal(price.r1, 7692.25);
+  assert.equal(price.s1, 7568.25);
+  assert.equal(price.r2, 7743.75);
+  assert.equal(price.s2, 7495.75);
+  assert.equal(report.withheld.filter((item) => (SETTLEMENT_KEYS as readonly string[]).includes(item.key)).length, 0);
+});
+
+test("client settlement parity: no quote withholds all six levels by name, never a guessed PDC", () => {
+  const { trade, prior, today } = settlementFixture();
+  const report = tradeLevelReport(trade, prior, today)!;
+  const keys = report.levels.map((level) => level.key);
+  for (const key of SETTLEMENT_KEYS) assert.ok(!keys.includes(key), `${key} must not compute without a quote`);
+  const withheld = report.withheld.filter((item) => (SETTLEMENT_KEYS as readonly string[]).includes(item.key));
+  assert.deepEqual(withheld, SETTLEMENT_KEYS.map((key) => ({
+    key, reason: "no-settlement", window: "prior session", missingBars: 0,
+  })));
+});
+
+test("client settlement parity: a gappy prior window still gives PDC but withholds the pivots as gaps", () => {
+  const { trade, prior, today, quote } = settlementFixture(true);
+  const report = tradeLevelReport(trade, prior, today, undefined, undefined, quote)!;
+  assert.equal(report.levels.find((level) => level.key === "pdc")?.price, 7640.5);
+  const pivots = report.withheld.filter((item) => ["pp", "r1", "s1", "r2", "s2"].includes(item.key));
+  assert.deepEqual(pivots.map((item) => [item.key, item.reason]), [
+    ["pp", "gaps"], ["r1", "gaps"], ["s1", "gaps"], ["r2", "gaps"], ["s2", "gaps"],
+  ]);
 });

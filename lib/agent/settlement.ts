@@ -1,19 +1,13 @@
 import { equityIndexSessionBounds } from "../session.ts";
-import type { Candle } from "../trades.ts";
+import { settlementQuoteFromDailyBars } from "../levels.ts";
 import type { SettlementQuote } from "../levels.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 
 /** Supplies the prior session's settlement quote (docs/12 D-009), or null when it cannot be loaded. */
 export type LevelsSettlementSource = (symbol: SettlementQuote["symbol"], priorSessionDate: string) => Promise<SettlementQuote | null>;
 
-const ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-const calendarDate = (ms: number) => ET_DATE.format(ms);
-
-export function settlementQuoteFromDailyBars(bars: readonly Candle[], symbol: SettlementQuote["symbol"], priorSessionDate: string): SettlementQuote | null {
-  const label = calendarDate(equityIndexSessionBounds(priorSessionDate).open);
-  const bar = bars.find((item) => calendarDate(item.time) === label);
-  return bar ? { symbol, sessionDate: priorSessionDate, availableAt: equityIndexSessionBounds(priorSessionDate).close, price: bar.close, source: "Yahoo 1d close", isProxy: false } : null;
-}
+// The LV-02 picker itself lives in lib/levels.ts, shared with the client loader (lib/settlement.ts).
+export { settlementQuoteFromDailyBars };
 
 export function yahooSettlementSource(provider: YahooFinanceProvider): LevelsSettlementSource {
   return async (symbol, priorSessionDate) => {

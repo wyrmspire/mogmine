@@ -6,7 +6,7 @@
 // the trade details usable but renders no chart (docs/08 §4, issues #28, #89).
 import { useSyncExternalStore } from "react";
 import { idbGet, idbSet } from "./idb.ts";
-import { sessionCloseUtc } from "./session.ts";
+import { expectedInsideBarTimes, sessionCloseUtc } from "./session.ts";
 import { candleCacheKey, candleSignature, getTrade, updateTrade } from "./store.ts";
 import { TIMEFRAMES, TIMEFRAME_MINUTES, buildSparkline } from "./trades.ts";
 import type { Candle, Timeframe, TradeRecord } from "./trades.ts";
@@ -374,12 +374,28 @@ export function dayCandleKey(symbol: string, fromMs: number, toMs: number) {
   return `day:${symbol.toUpperCase()}:${fromMs}:${toMs}`;
 }
 
-/** Whether a cached day window can be used without asking the network again. Pure, for tests. */
+/**
+ * Whether a cached day window can be used without asking the network again, by timing alone.
+ * `loadDayCandles` additionally requires a complete set (dayWindowComplete) before a window that
+ * is final only by age is served from the cache. Pure, for tests.
+ */
 export function dayCandlesUsable(stored: DayCandles | undefined, windowEndMs: number, now: number) {
   if (!stored || !Array.isArray(stored.candles) || !stored.candles.length) return false;
   // Final once the window ended long enough ago for Yahoo to publish every bar (R-02).
   if (stored.fetchedAt - windowEndMs >= FRESH_EXIT_MS) return true;
   return now - stored.fetchedAt < MINUTE_MS;
+}
+
+/**
+ * Whether a day window's bars are all there: every bar the session calendar expects inside the
+ * window is present. Judged from the bars themselves, the same way the trade cache is judged, so
+ * a set cached before this check existed is judged too. Pure, for tests.
+ */
+export function dayWindowComplete(candles: readonly Candle[], fromMs: number, toMs: number, baseTimeframe: Timeframe, symbol: string): boolean {
+  const expected = expectedInsideBarTimes(fromMs, toMs, TIMEFRAME_MINUTES[baseTimeframe] * 60_000, symbol);
+  if (!expected.length) return true;
+  const present = new Set(candles.map((bar) => bar.time));
+  return expected.every((time) => present.has(time));
 }
 
 export interface DayCandleDependencies {
@@ -404,7 +420,12 @@ export async function loadDayCandles(symbol: string, fromMs: number, toMs: numbe
   };
   const key = dayCandleKey(symbol, fromMs, toMs);
   const cached = await deps.read(key).catch(() => undefined);
-  if (dayCandlesUsable(cached, toMs, deps.now())) return cached!;
+  if (dayCandlesUsable(cached, toMs, deps.now())) {
+    // Finality also requires completeness: a set fetched while the archive still had gaps must not
+    // stay frozen once the archive is repaired, so an incomplete set is only ever served fresh.
+    const complete = dayWindowComplete(cached!.candles, fromMs, toMs, cached!.baseTimeframe, symbol);
+    if (complete || deps.now() - cached!.fetchedAt < MINUTE_MS) return cached!;
+  }
   try {
     const body = await deps.request(symbol, fromMs, toMs);
     if (!Array.isArray(body.candles) || !body.candles.length || !body.baseTimeframe || !TIMEFRAMES.includes(body.baseTimeframe)) throw new Error("no-bars");
