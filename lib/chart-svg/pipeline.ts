@@ -119,7 +119,7 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   let levels = labelAgentLevels(doc.layers.levels ?? []);
   let levelsInfo: ChartRenderManifest["levels"] = null;
   if (doc.level_keys?.length) {
-    const payload = await (lookups.resolveLevels ?? defaultResolveLevels)({ symbol: doc.symbol, sessionDate: levelSessionDate(asOf), asOfIso: new Date(asOf).toISOString() }, { ...who, loader });
+    const payload = await (lookups.resolveLevels ?? defaultResolveLevels)({ symbol: doc.symbol, sessionDate: levelSessionDate(asOf), asOfIso: new Date(asOf).toISOString() }, { ...who, loader, settlementSource: lookups.settlementSource });
     if (!payload) return fail("unavailable", "Canonical levels could not be computed for this time. Try again, or pass explicit price levels.");
     const reference = levelsMode === "entry" ? (trade ? trade.entry_price : bars[0].close) : bars.at(-1)!.close;
     const resolved = levelsFromPayload(doc.level_keys, payload, reference);
