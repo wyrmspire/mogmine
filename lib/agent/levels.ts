@@ -1,13 +1,17 @@
 // #API-4: GET /api/v1/levels (docs/design-2026-11-24/07-agent-api.md §3.4, B-14). Read scope. Point-in-time session levels
 // (LV-1, with withheld reasons), the owner's planned levels as they stood at `as_of`, and Session VWAP (RTH strict, Globex
-// `globex-tolerant`, D-F). Everything is computed on read from 1m bars (Invariant 6: through lib/agent/candles.ts only).
+// `globex-tolerant`, D-F). Levels are computed from 1m bars, except settlement (PDC + floor pivots), which reads Yahoo's
+// 1d close per docs/12 D-009 (Invariant 6: through adapters only).
 // Nothing is stored: no levels_at_entry snapshot on trades (Q-8). A bar counts only once it has closed by `as_of`.
 import { canonicalSymbol, specFor } from "../trades.ts";
 import type { Candle } from "../trades.ts";
 import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, levelLabel } from "../levels.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { earlierWeekSessionWindows, missingCandleLevels } from "../chart-levels.ts";
-import { adrWithheld, withheldReasons } from "../level-withheld.ts";
+import { adrWithheld, SETTLEMENT_LEVEL_KEYS, settlementWithheld, withheldReasons } from "../level-withheld.ts";
+import { defaultSettlementSource } from "./settlement.ts";
+import type { LevelsSettlementSource } from "./settlement.ts";
+export type { LevelsSettlementSource } from "./settlement.ts";
 import type { LevelCoverage, WithheldLevel } from "../level-withheld.ts";
 import { computeSessionIndicators } from "../session-indicators.ts";
 import { EMA_CALC_VERSION, computeEma200 } from "../ema.ts";
@@ -125,7 +129,7 @@ function windowCoverage(key: ComputedLevelType, coverage: LevelCoverage): Window
   const single = (window: WindowCoverageOut["window"], cov: { expectedBars: number; presentBars: number; complete: boolean }) => ({
     window, expected_bars: cov.expectedBars, present_bars: cov.presentBars, complete: cov.complete,
   });
-  if (key === "pdh" || key === "pdl" || key === "pdc") return single("prior session", coverage.previous);
+  if (key === "pdh" || key === "pdl" || key === "pdc" || key === "pp" || key === "r1" || key === "s1" || key === "r2" || key === "s2") return single("prior session", coverage.previous);
   if (key.startsWith("rth_")) return single("prior RTH", coverage.rth);
   if (key === "globex_open" || key === "onh" || key === "onl") return single("overnight", coverage.overnight);
   if (key.startsWith("adr_")) {
@@ -190,6 +194,7 @@ export async function buildAgentLevels(
   commands: JournalCommands,
   loadCandles: LevelsCandleSource,
   nowMs?: number,
+  settlementSource?: LevelsSettlementSource | null,
 ): Promise<PersistResult<AgentLevelsPayload>> {
   const invalid = (message: string): PersistResult<never> => ({ ok: false, error: { code: "invalid", message } });
   const symbol = canonicalSymbol(query.symbol);
@@ -224,17 +229,21 @@ export async function buildAgentLevels(
     return loadCandles(symbol, bounds.open, bounds.close, "1m").catch(() => null);
   }));
   const historyBars = historyLoads.flatMap((load) => load?.bars ?? []).filter((bar) => bar.time + MINUTE_MS <= asOfMs);
+  const priorDate = previousRegularSessionDate(sessionDate);
+  const settlementQuote = settlementSource ? await settlementSource(symbol, priorDate).catch(() => null) : null;
 
   // The history windows overlap the prior session and the earlier week days, so one bar can arrive twice —
   // and the session index reads a duplicated timestamp as corrupt. The first copy wins.
   const extractBars = [...new Map([...earlierBars, ...bars, ...historyBars].map((bar) => [bar.time, bar])).values()];
   const extracted = extractSessionInputsFromCandles({
     symbol, provider, providerSymbol: spec?.yahooTicker ?? "", sessionDate, candles: extractBars, timeframe: "1m", asOf: asOfMs,
+    ...(settlementQuote ? { settlement: settlementQuote } : {}),
   });
   const levels = computeLevelsFromInputs({ symbol, sessionDate, inputs: extracted.inputs });
   const withheld = [
     ...withheldReasons(missingCandleLevels(levels), extracted.coverage, "1m"),
     ...(levels.some((level) => level.key.startsWith("adr_")) ? [] : adrWithheld(extracted.coverage.adr)),
+    ...settlementWithheld(SETTLEMENT_LEVEL_KEYS.filter((key) => !levels.some((level) => level.key === key)), extracted.coverage, settlementQuote !== null),
   ];
 
   const rthBars = bars.filter((bar) => bar.time >= today.rthOpen && bar.time < today.rthClose);
@@ -405,7 +414,7 @@ export async function handleLevelsRequest(req: Request, options: LevelsRequestOp
 
     let result: PersistResult<AgentLevelsPayload>;
     try {
-      result = await buildAgentLevels(parsed.query, commands, candleSource, now());
+      result = await buildAgentLevels(parsed.query, commands, candleSource, now(), defaultSettlementSource());
     } catch (error) {
       if (!(error instanceof LevelsLoadFailure)) throw error;
       const { code, message, retryAfterSec } = error.failure;
