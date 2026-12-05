@@ -6,7 +6,7 @@ import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
 import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionZonesLayer, positionsLayer, shelvesLayer } from "./layers.ts";
-import type { LayerCtx } from "./layers.ts";
+import type { LayerCtx, ZoneRect } from "./layers.ts";
 import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
 import { emptyReport } from "./telemetry.ts";
@@ -142,18 +142,32 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
 
   const body: string[] = [];
   // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
-  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { linesSvg: "", svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [], labelRects: [] };
+  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { linesSvg: "", svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [], labelRects: [], badgeCandidates: [] };
   report.collisions += levels.displaced;
   report.offScale.push(...levels.offScale);
   report.dropped.push(...levels.dropped);
   // Shelves: bands paint in the wash pass below; a shelf wholly outside the domain badges in the
-  // marks pass, stacked after the level badges on its side (the cap counts both together).
-  const shelves: ReturnType<typeof shelvesLayer> = layers.shelves?.length ? shelvesLayer(ctx, layers.shelves, {
-    above: Math.min(levels.offScale.filter((o) => o.direction === "above").length, 3),
-    below: Math.min(levels.offScale.filter((o) => o.direction === "below").length, 3),
-  }) : { washSvg: "", badgeSvg: "", offScale: [], dropped: [], labelRects: [] };
+  // marks pass (the merged badge stack below).
+  const shelves: ReturnType<typeof shelvesLayer> = layers.shelves?.length ? shelvesLayer(ctx, layers.shelves) : { washSvg: "", badgeCandidates: [], offScale: [], dropped: [] };
   report.offScale.push(...shelves.offScale);
   report.dropped.push(...shelves.dropped);
+  // Off-scale badges: level and shelf candidates share ONE stack per side, ordered by distance
+  // from the domain edge (nearest first; a shelf measures from its nearer edge) under the
+  // 3-per-side cap — distance decides, not class, so a near shelf outranks a far level and the
+  // farthest drawing on a crowded side is the one that drops, by name, in the telemetry.
+  const badgeRects: ZoneRect[] = [];
+  const badgeSvgs: string[] = [];
+  for (const dir of ["above", "below"] as const) {
+    [...levels.badgeCandidates, ...shelves.badgeCandidates]
+      .filter((b) => b.direction === dir)
+      .sort((a, b) => a.distance - b.distance)
+      .forEach((b, i) => {
+        if (i >= 3) { report.dropped.push({ label: b.label, reason: "badge_cap" }); return; }
+        const drawn = b.draw(i);
+        badgeSvgs.push(drawn.svg);
+        badgeRects.push(drawn.rect);
+      });
+  }
   const step$ = niceStep(hi - lo, Math.max(3, Math.floor((candleBottom - top) / 56)));
   const grid: string[] = [];
   for (let p = Math.ceil(lo / step$) * step$; p <= hi; p += step$) {
@@ -233,10 +247,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   body.push(levels.svg);
-  if (shelves.badgeSvg) body.push(`<g class="shelf-badges">${shelves.badgeSvg}</g>`);
+  if (badgeSvgs.length) body.push(`<g class="badges">${badgeSvgs.join("")}</g>`);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
   if (layers.annotations?.length) {
-    const notes = annotationsLayer({ ...ctx, obstacles: [...posLabelRects, ...levels.labelRects, ...shelves.labelRects] }, layers.annotations);
+    const notes = annotationsLayer({ ...ctx, obstacles: [...posLabelRects, ...levels.labelRects, ...badgeRects] }, layers.annotations);
     report.offScaleNotes.push(...notes.offScale);
     report.dropped.push(...notes.dropped);
     body.push(notes.svg);

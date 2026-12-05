@@ -183,38 +183,64 @@ function levelName(l: MergedLevel): string {
   return l.names;
 }
 
+/** One off-scale badge awaiting its stack slot. Levels and shelves both produce these; render.ts
+ * merges them per side into ONE stack ordered by distance from the domain edge (nearest first —
+ * a shelf measures from its nearer edge) under the shared 3-per-side cap: distance decides, not
+ * class. `draw` paints the badge at a slot (0 = nearest the edge) and returns its svg and its
+ * collision box, so annotation plates can step aside from the badges actually placed. */
+export interface BadgeCandidate {
+  label: string;
+  direction: "above" | "below";
+  /** Pixels beyond the domain edge; the price scale is linear, so this orders exactly as price distance. */
+  distance: number;
+  draw: (slot: number) => { svg: string; rect: ZoneRect };
+}
+
+function badgeDistance(c: LayerCtx, direction: "above" | "below", price: number): number {
+  return direction === "above" ? c.top - c.y(price) : c.y(price) - c.bottom;
+}
+
+/** The shared badge drawing: a directional triangle and the label at the plot's left edge. */
+function badgeDraw(c: LayerCtx, direction: "above" | "below", shown: string, color: string): BadgeCandidate["draw"] {
+  const { t } = c;
+  return (slot) => {
+    const up = direction === "above";
+    const by = up ? c.top + 2 + slot * 15 : c.bottom - 15 - slot * 15;
+    const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
+    return {
+      svg: `<g class="off-scale ${direction}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(shown)}</text></g>`,
+      rect: { x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 },
+    };
+  };
+}
+
 /** Level rays, a name above each ray at the right, and price pills in the gutter. Returns the pills' y for the axis.
  * W18: the name labels are placed as one column (see layout.ts) — mutually stacked, and never over
  * a position truth label (ctx.obstacles). A name with no clear spot is dropped and reported; its
- * ray and price pill still draw. The placed name and badge boxes are returned as labelRects so the
+ * ray and price pill still draw. The placed name boxes are returned as labelRects so the
  * annotation layer can resolve against them. The output splits for the paint order: linesSvg
- * carries the rays (lines, painted under the candles); svg carries the names, pills and badges
- * (marks, painted after the candles). */
-export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[] } {
+ * carries the rays (lines, painted under the candles); svg carries the names and pills
+ * (marks, painted after the candles). Off-scale levels return as badgeCandidates, which
+ * render.ts stacks together with the shelf badges (see BadgeCandidate). */
+export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[]; badgeCandidates: BadgeCandidate[] } {
   const { t } = c;
   const merged = mergeLevels(levels, c.symbol);
   // Time-boxed levels whose extent misses the window are not drawn and not badged: they are not
   // off-scale, they are simply not in this window's time (Wave 25 F1).
   const live = merged.filter((l) => extentLive(l.from, l.to, c));
   const visible = live.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
-  const offScale: OffScaleLevel[] = live.filter((l) => !visible.includes(l)).map((l) => ({ label: l.names, price: l.price, direction: c.y(l.price) < c.top ? "above" : "below" }));
+  const off = live.filter((l) => !visible.includes(l));
+  const offScale: OffScaleLevel[] = off.map((l) => ({ label: l.names, price: l.price, direction: c.y(l.price) < c.top ? "above" : "below" }));
   const dropped: DroppedLabel[] = [];
-  // Off-scale levels become directional badges at the plot edge (at most 3 per side); the rest are dropped with a reason.
-  const badges: string[] = [];
-  const labelRects: ZoneRect[] = [];
-  (["above", "below"] as const).forEach((dir) => {
-    offScale.filter((o) => o.direction === dir).forEach((o, i) => {
-      if (i >= 3) { dropped.push({ label: o.label, reason: "badge_cap" }); return; }
-      const up = dir === "above";
-      const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
-      const found = merged.find((m) => m.names === o.label);
-      const color = found?.truth === "annotation" ? t.muted : found ? levelColor(t, found.role, found.names) : t.levels.neutral;
-      const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
-      const shown = `${found ? levelName(found) : o.label} ${formatPrice(o.price, c.symbol)}`;
-      badges.push(`<g class="off-scale ${dir}"><path d="${tri}" fill="${color}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${color}" ${HALO(t)}>${esc(shown)}</text></g>`);
-      labelRects.push({ x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 });
-    });
+  // Off-scale levels become badge candidates; render.ts stacks them with the shelf badges in
+  // one distance-ordered stack per side under the shared cap (see BadgeCandidate).
+  const badgeCandidates: BadgeCandidate[] = off.map((l) => {
+    const direction = c.y(l.price) < c.top ? "above" as const : "below" as const;
+    const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
+    const shown = `${levelName(l)} ${formatPrice(l.price, c.symbol)}`;
+    return { label: l.names, direction, distance: badgeDistance(c, direction, l.price), draw: badgeDraw(c, direction, shown, color) };
   });
+  const labelRects: ZoneRect[] = [];
   // Each level's drawn span: the full plot width, or its time extent clipped to the window.
   const spans = visible.map((l) => spanX(c, l.from, l.to));
   // Name labels: wanted baseline is 4 px above the ray; the box is 8 up / 3 down from the baseline.
@@ -254,8 +280,8 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length + nameDisplaced;
   return {
     linesSvg: rays.length ? `<g class="level-lines" clip-path="url(#mm-plot)">${rays.join("")}</g>` : "",
-    svg: rays.length || badges.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}${badges.join("")}</g>` : "",
-    pillYs: ys, displaced, offScale, dropped, labelRects,
+    svg: rays.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}</g>` : "",
+    pillYs: ys, displaced, offScale, dropped, labelRects, badgeCandidates,
   };
 }
 
@@ -267,13 +293,12 @@ const fit = (s: string, px: number, charPx: number) => {
 export interface ShelvesLayerResult {
   /** The shelf bands (wash, hairline edges, labels), painted in the wash pass under the candles. */
   washSvg: string;
-  /** Off-scale shelf badges, painted in the marks pass alongside the level badges. */
-  badgeSvg: string;
+  /** Off-scale shelf badge candidates; render.ts stacks them with the level badges in one
+   * distance-ordered stack per side under the shared cap (see BadgeCandidate). */
+  badgeCandidates: BadgeCandidate[];
   /** Shelves wholly outside the price domain, each at its nearer edge's price. */
   offScale: OffScaleLevel[];
   dropped: DroppedLabel[];
-  /** Placed badge boxes, so annotation plates step aside from them (as with level badges). */
-  labelRects: ZoneRect[];
 }
 
 /** Translucent horizontal bands with a label and their constituent levels. A shelf with a time
@@ -284,17 +309,15 @@ export interface ShelvesLayerResult {
  * cap) used to draw nothing at all — unlike a level, which keeps its off-scale badge — so a
  * clustered shelf beyond the action vanished silently, members and all. It now badges at the
  * plot edge exactly as levels do: arrow + label + price, the price being the shelf's nearer
- * edge. Badges stack after the level badges on the same side (`badgeSlots` says how many slots
- * that side already carries) under the same 3-per-side cap; overflow is dropped by name in the
- * telemetry, never silently. */
-export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[], badgeSlots: { above: number; below: number } = { above: 0, below: 0 }): ShelvesLayerResult {
+ * edge. The badge is a candidate: render.ts stacks it with the level badges in one
+ * distance-ordered stack per side under the same 3-per-side cap, and overflow is dropped by
+ * name in the telemetry, never silently. */
+export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): ShelvesLayerResult {
   const { t } = c;
   const bands: string[] = [];
-  const badges: string[] = [];
+  const badgeCandidates: BadgeCandidate[] = [];
   const offScale: OffScaleLevel[] = [];
   const dropped: DroppedLabel[] = [];
-  const labelRects: ZoneRect[] = [];
-  const slot = { above: badgeSlots.above, below: badgeSlots.below };
   for (const s of shelves) {
     const from = s.from !== undefined ? Date.parse(s.from) : undefined;
     const to = s.to !== undefined ? Date.parse(s.to) : undefined;
@@ -304,15 +327,8 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[], b
     if (direction !== null) {
       const price = direction === "above" ? s.low : s.high;
       offScale.push({ label: s.label, price, direction });
-      const i = slot[direction];
-      slot[direction] += 1;
-      if (i >= 3) { dropped.push({ label: s.label, reason: "badge_cap" }); continue; }
-      const up = direction === "above";
-      const by = up ? c.top + 2 + i * 15 : c.bottom - 15 - i * 15;
-      const tri = up ? `M${fx(c.left + 8)} ${fx(by + 10)}L${fx(c.left + 13)} ${fx(by + 3)}L${fx(c.left + 18)} ${fx(by + 10)}Z` : `M${fx(c.left + 8)} ${fx(by + 3)}L${fx(c.left + 13)} ${fx(by + 10)}L${fx(c.left + 18)} ${fx(by + 3)}Z`;
       const shown = `${s.label} ${formatPrice(price, c.symbol)}`;
-      badges.push(`<g class="off-scale ${direction}"><path d="${tri}" fill="${t.shelf}"/><text x="${fx(c.left + 23)}" y="${fx(by + 10)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(shown)}</text></g>`);
-      labelRects.push({ x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 });
+      badgeCandidates.push({ label: s.label, direction, distance: badgeDistance(c, direction, price), draw: badgeDraw(c, direction, shown, t.shelf) });
       continue;
     }
     const [x0, x1] = spanX(c, from, to);
@@ -338,8 +354,8 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[], b
   }
   return {
     washSvg: bands.length ? `<g class="shelves" clip-path="url(#mm-plot)">${bands.join("")}</g>` : "",
-    badgeSvg: badges.join(""),
-    offScale, dropped, labelRects,
+    badgeCandidates,
+    offScale, dropped,
   };
 }
 
