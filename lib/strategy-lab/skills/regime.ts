@@ -11,7 +11,13 @@ import type {
 import { roundTo } from "./levels.ts";
 import { intParam, ok, skip, volumeSkill } from "./volume.ts";
 
-/** A prior session counts only with at least this share of its expected 1m bars. */
+/** A prior session counts only with at least this share of its expected 1m bars.
+ * This is the regime skills' own ADR standard, and it is LOOSER than the /levels standard
+ * (docs/12 LV-04 / OD-35): /levels requires 14 prior sessions each complete through its close
+ * and withholds the ADR bands by name otherwise, while these skills accept a session at 50%
+ * coverage, skip unusable sessions in favour of older ones, and need as few as 5. A regime
+ * skill can therefore report an ADR for a session whose ADR bands /levels withholds; the
+ * adrExtension output names this standard on every run so the two never silently disagree. */
 const MIN_SESSION_COVERAGE = 0.5;
 /** adrExtension needs this many usable prior sessions, whatever `sessions` is set to. */
 const OPEN_ADR_MIN_SESSIONS = 5;
@@ -151,6 +157,10 @@ const rangeRegimeSkill: Skill = volumeSkill<RangeParams>(rangeRegimeMeta, parseR
   }
   const adr = meanRange(priors);
   if (!(adr > 0)) return skip("warmup", "ADR is zero over the prior sessions");
+  const adrNote = `ADR standard (adrExtension): mean range of the ${priors.length} most recent usable prior sessions `
+    + "(a session is usable with at least 50% of its expected bars; unusable sessions are skipped in favour of older ones). "
+    + "This is looser than the /levels ADR standard (14 prior sessions, each complete through its close, or the ADR bands "
+    + "are withheld), so this ADR can be present for a session whose ADR bands /levels withholds.";
   const window = todayWindow(cache, i);
   const todayRange = window.high - window.low;
   const ratio = todayRange / adr;
@@ -264,6 +274,8 @@ const ADR_EXTENSION_PARAMS: readonly ParamSpec[] = [
 ];
 
 const ADR_EXTENSION_OUTPUTS: readonly OutputSpec[] = [
+  { key: "adr", type: "number", label: "ADR (mean range of usable prior sessions)", unit: "points" },
+  { key: "adrSessions", type: "number", label: "Prior sessions used" },
   { key: "fromOpenPoints", type: "number", label: "Close minus open anchor", unit: "points" },
   { key: "openExtAdr", type: "number", label: "Extension from open (× ADR)", unit: "ratio", buckets: EXTENSION_BUCKETS },
   { key: "remainingUpAdr", type: "number", label: "Remaining up (× ADR)", unit: "ratio" },
@@ -273,10 +285,10 @@ const ADR_EXTENSION_OUTPUTS: readonly OutputSpec[] = [
 
 const adrExtensionMeta: SkillMeta = {
   id: "adrExtension",
-  version: "1.0.0",
+  version: "1.1.0",
   kind: "feature",
   title: "ADR extension",
-  description: "Distance from the chosen open (session or 09:30 ET RTH) in ADR units, and how much ADR is left up or down from the window's extremes. Needs 5 prior sessions. The RTH anchor is unavailable before 09:30 ET.",
+  description: "Distance from the chosen open (session or 09:30 ET RTH) in ADR units, and how much ADR is left up or down from the window's extremes. ADR standard: the mean range of the most recent usable prior sessions (a session is usable with at least 50% of its expected bars; unusable sessions are skipped for older ones; at least 5 are needed). That standard is looser than the /levels ADR standard (14 complete sessions or the bands are withheld), so this skill can report an ADR where /levels withholds one — every result names the standard and the session count. The RTH anchor is unavailable before 09:30 ET.",
   status: "active",
   params: ADR_EXTENSION_PARAMS,
   outputs: ADR_EXTENSION_OUTPUTS,
@@ -306,6 +318,10 @@ const adrExtensionSkill: Skill = volumeSkill<ExtensionParams>(adrExtensionMeta, 
   }
   const adr = meanRange(priors);
   if (!(adr > 0)) return skip("warmup", "ADR is zero over the prior sessions");
+  const adrNote = `ADR standard (adrExtension): mean range of the ${priors.length} most recent usable prior sessions `
+    + "(a session is usable with at least 50% of its expected bars; unusable sessions are skipped in favour of older ones). "
+    + "This is looser than the /levels ADR standard (14 prior sessions, each complete through its close, or the ADR bands "
+    + "are withheld), so this ADR can be present for a session whose ADR bands /levels withholds.";
 
   let anchorIndex = series.sessionStart[i];
   let high = cache.runHigh[i];
@@ -329,12 +345,14 @@ const adrExtensionSkill: Skill = volumeSkill<ExtensionParams>(adrExtensionMeta, 
   const remainingDown = Math.max(0, (close - (high - adr)) / adr);
   const bucket = openExt < 0.5 ? "inside" : openExt <= 1 ? "full" : "overextended";
   return ok({
+    adr: roundTo(adr, 6),
+    adrSessions: priors.length,
     fromOpenPoints: roundTo(fromOpen, 6),
     openExtAdr: roundTo(openExt, 6),
     remainingUpAdr: roundTo(remainingUp, 6),
     remainingDownAdr: roundTo(remainingDown, 6),
     extensionBucket: bucket,
-  });
+  }, [adrNote]);
 });
 
 // ---------------------------------------------------------------------------------------------
