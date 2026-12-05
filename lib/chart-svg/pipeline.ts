@@ -174,6 +174,7 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
       provider: loaded.value.provider, digest: barsDigest(warmup),
     },
     levels: levelsInfo,
+    ...(report.openingRange ? { indicators: { opening_range: report.openingRange } } : {}),
     evidenceRefs: evidence, sealed: cursor !== null && doc.practice_session_id ? { practice_session_id: doc.practice_session_id, cursor } : null,
     usedLevels: Boolean(doc.level_keys?.length),
   });

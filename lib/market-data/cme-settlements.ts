@@ -1,3 +1,4 @@
+import { offsetSessionDate } from "../session.ts";
 import type { SettlementStore } from "./settlement-store.ts";
 
 export interface CmeSettleRow { contract: string; settle: number }
@@ -68,12 +69,36 @@ export function pickLeadSettlement(rows: CmeSettleRow[], symbol: "MES" | "MNQ", 
   return rows.find((row) => row.contract.toUpperCase() === microLead) ?? rows.find((row) => row.contract.toUpperCase() === lead) ?? null;
 }
 
+const chicagoFormat = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/Chicago",
+  hourCycle: "h23",
+  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+
+function chicagoMidnightUtc(date: string): number {
+  const [year, month, day] = date.split("-").map(Number);
+  const utcGuess = Date.UTC(year, month - 1, day, 0, 0);
+  const parts = Object.fromEntries(chicagoFormat.formatToParts(new Date(utcGuess)).map((part) => [part.type, part.value]));
+  const asIfUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour) % 24, Number(parts.minute));
+  return utcGuess - (asIfUtc - utcGuess);
+}
+
+/**
+ * When a trade date's CME settlement can first be treated as known. CME publishes the day's
+ * settlements in the afternoon Chicago time and the DataMine end-of-day file lands later still,
+ * so availability is stamped as midnight Chicago at the END of the trade date — the first
+ * instant the value is certainly public. (The previous stamp, 06:00 UTC on the trade date, was
+ * midnight Chicago at the START of the trade date: hours before the settlement exists.)
+ */
+export function cmeSettlementPublishedAt(tradeDate: string): string {
+  return new Date(chicagoMidnightUtc(offsetSessionDate(tradeDate, 1))).toISOString();
+}
+
 export async function ingestCmeSettlementFile(store: SettlementStore, content: string, tradeDate: string) {
   const written: Array<{ symbol: "MES=F" | "MNQ=F"; contract: string; settle: number }> = [];
   for (const symbol of ["MES", "MNQ"] as const) {
     const picked = pickLeadSettlement(parseCmeSettlementFile(content), symbol, tradeDate); if (!picked) continue;
-    // DataMine publishes around midnight CT; this fixed UTC timestamp represents that publication in the API contract.
-    await store.putSettlement({ symbol: `${symbol}=F`, sessionDate: tradeDate, contract: picked.contract, settle: picked.settle, source: "cme", statedBy: null, publishedAt: `${tradeDate}T06:00:00.000Z` });
+    await store.putSettlement({ symbol: `${symbol}=F`, sessionDate: tradeDate, contract: picked.contract, settle: picked.settle, source: "cme", statedBy: null, publishedAt: cmeSettlementPublishedAt(tradeDate) });
     written.push({ symbol: `${symbol}=F`, ...picked });
   }
   return written;

@@ -102,16 +102,24 @@ const TRUTH_ORDER: TruthClass[] = ["verified", "plan", "hypothetical", "annotati
  * its bands are NOT drawn here: they come from computeIndicators (one series, one path) in render.ts.
  * This layer draws the session-level constructs the engine returns for the chart session: weekly and
  * overnight VWAP lines, the value area, the opening range, and the settlement zone. */
+export interface IndicatorLayersResult {
+  svg: string;
+  /** The opening range as drawn, when the layer was requested and a range exists. `complete`
+   * false means the picture shows a developing/gappy range, labelled as such in the SVG; the
+   * renderer records it in the telemetry and the pipeline in the manifest, never silently. */
+  openingRange: { minutes: 15 | 30; complete: boolean } | null;
+}
+
 export function indicatorLayers(c: LayerCtx, layers: {
   weekly_vwap?: boolean; overnight_vwap?: boolean; value_area?: boolean;
   opening_range?: 15 | 30; settlement_zone?: boolean; settlement_half_width?: number;
-}, resolvedLevels: readonly ChartLevelInput[] = []): string {
-  if (!layers.weekly_vwap && !layers.overnight_vwap && !layers.value_area && !layers.opening_range && !layers.settlement_zone) return "";
-  if (!c.bars?.length || !c.timeframe || (c.symbol !== "MES" && c.symbol !== "MNQ")) return "";
+}, resolvedLevels: readonly ChartLevelInput[] = []): IndicatorLayersResult {
+  if (!layers.weekly_vwap && !layers.overnight_vwap && !layers.value_area && !layers.opening_range && !layers.settlement_zone) return { svg: "", openingRange: null };
+  if (!c.bars?.length || !c.timeframe || (c.symbol !== "MES" && c.symbol !== "MNQ")) return { svg: "", openingRange: null };
   const barMs = TIMEFRAME_MINUTES[c.timeframe] * 60_000;
   const asOf = Math.max(...c.bars.map((bar) => bar.time)) + barMs;
   const result = computeSessionIndicators(c.bars, { symbol: c.symbol, timeframe: c.timeframe, asOf, anchor: "globex", gapPolicy: "available" });
-  if (!result) return "";
+  if (!result) return { svg: "", openingRange: null };
   // Engine points are timestamped at bar close; place each at the bar it describes.
   const line = (name: string, points: readonly { time: number; value: number }[], color: string, width = 1.1, extra = "") => {
     const d = points.map((p, i) => `${i ? "L" : "M"}${fx(c.xAt(p.time - barMs))} ${fx(c.y(p.value))}`).join("");
@@ -137,16 +145,20 @@ export function indicatorLayers(c: LayerCtx, layers: {
     });
     out.push(`<g class="value-area">${rays.join("")}</g>`);
   }
+  let openingRangeState: IndicatorLayersResult["openingRange"] = null;
   if (layers.opening_range) {
     const range = layers.opening_range === 15 ? result.openingRange.fifteen : result.openingRange.thirty;
-    if (range) out.push(`<g class="opening-range"><rect x="${fx(c.xAt(range.from))}" y="${fx(c.y(range.high))}" width="${fx(c.right - c.xAt(range.from))}" height="${fx(Math.abs(c.y(range.low) - c.y(range.high)))}" fill="${c.t.entry}" fill-opacity="${ZONE_FILL_OPACITY}"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.high))}" x2="${fx(c.right)}" y2="${fx(c.y(range.high))}" stroke="${c.t.entry}" stroke-width="0.75"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.low))}" x2="${fx(c.right)}" y2="${fx(c.y(range.low))}" stroke="${c.t.entry}" stroke-width="0.75"/><text x="${fx(c.right - 4)}" y="${fx(c.y(range.high) - 3)}" text-anchor="end" font-size="8" fill="${c.t.entry}">OR${range.minutes}</text></g>`);
+    if (range) {
+      openingRangeState = { minutes: range.minutes, complete: range.complete };
+      out.push(`<g class="opening-range${range.complete ? "" : " incomplete"}"><rect x="${fx(c.xAt(range.from))}" y="${fx(c.y(range.high))}" width="${fx(c.right - c.xAt(range.from))}" height="${fx(Math.abs(c.y(range.low) - c.y(range.high)))}" fill="${c.t.entry}" fill-opacity="${ZONE_FILL_OPACITY}"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.high))}" x2="${fx(c.right)}" y2="${fx(c.y(range.high))}" stroke="${c.t.entry}" stroke-width="0.75"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.low))}" x2="${fx(c.right)}" y2="${fx(c.y(range.low))}" stroke="${c.t.entry}" stroke-width="0.75"/><text x="${fx(c.right - 4)}" y="${fx(c.y(range.high) - 3)}" text-anchor="end" font-size="8" fill="${c.t.entry}">OR${range.minutes}${range.complete ? "" : " (incomplete)"}</text></g>`);
+    }
   }
   if (layers.settlement_zone) {
     const pdc = resolvedLevels.find((level) => /^PDC(?:\b|\s)/i.test(level.label));
     const half = layers.settlement_half_width ?? 1;
     if (pdc) out.push(`<g class="settlement-zone"><rect x="${fx(c.left)}" y="${fx(c.y(pdc.price + half))}" width="${fx(c.right - c.left)}" height="${fx(Math.abs(c.y(pdc.price - half) - c.y(pdc.price + half)))}" fill="${c.t.settlement}" fill-opacity="${ZONE_FILL_OPACITY}"/><line x1="${fx(c.left)}" y1="${fx(c.y(pdc.price + half))}" x2="${fx(c.right)}" y2="${fx(c.y(pdc.price + half))}" stroke="${c.t.settlement}" stroke-width="0.75"/><line x1="${fx(c.left)}" y1="${fx(c.y(pdc.price - half))}" x2="${fx(c.right)}" y2="${fx(c.y(pdc.price - half))}" stroke="${c.t.settlement}" stroke-width="0.75"/><text x="${fx(c.right - 4)}" y="${fx(c.y(pdc.price) - 3)}" text-anchor="end" font-size="8" fill="${c.t.settlement}">SETTLE</text></g>`);
   }
-  return out.join("");
+  return { svg: out.join(""), openingRange: openingRangeState };
 }
 
 export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass; from?: number; to?: number }

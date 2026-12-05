@@ -3,6 +3,9 @@
 // a missing stop is refused by name (Wave 19 pattern); zero recorded moves is NOT a refusal — the
 // facts are reported against the initial stop and the gap is named; unrecorded moves are never
 // inferred; a move at the exit opens a terminal epoch with nothing measured against it.
+// Wave 27: a gap in the bars breaks a threat run (episodes never join across unobserved
+// minutes), and bars that end before the trade's exit are counted and named as an
+// unmeasured tail instead of being silently absorbed.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executeSkills } from "../strategy-lab/execute.ts";
@@ -308,4 +311,102 @@ test("execute: stopPath runs on a closed trade with its recorded moves, and only
   assert.ok(noStop.ok);
   assert.equal(noStop.results[0].status, "unavailable");
   assert.match(noStop.results[0].unavailable?.detail ?? "", /Missing stop price: stopPath/);
+});
+
+test("a gap in the bars breaks a threat run: threatened bars on the two sides are separate episodes", () => {
+  const series = seriesAt([
+    [0, ENTRY_BAR],
+    [1, [100, 100.25, 99.5, 100]], // 0.5 from the stop: threatened
+    // minutes 2 and 3 are missing — what price did in them is unobserved
+    [4, [100, 100.25, 99.5, 100]], // threatened again
+  ]);
+  const report = reportOf(measureStopPath(series, 0, { side: "long", stop: 99, threatPoints: 2, moves: [] }, SPEC));
+  assert.equal(report.threatenedMinutes, 2);
+  assert.equal(report.threatEpisodes, 2, "the gap cannot join the two threatened bars into one episode");
+  assert.equal(report.epochs[0].longestThreatBars, 1);
+  assert.equal(report.barsUsed, 2);
+  assert.equal(report.barsExpected, 4);
+});
+
+test("a run before a gap keeps its length; the first bar after the gap starts a new episode", () => {
+  const series = seriesAt([
+    [0, ENTRY_BAR],
+    [1, [100, 100.25, 99.5, 100]], // threatened
+    [2, [100, 100.25, 99.75, 100]], // threatened
+    // minute 3 is missing
+    [4, [100, 100.25, 99.5, 100]], // threatened
+    [5, [101.5, 101.75, 101.25, 101.5]], // calm
+  ]);
+  const report = reportOf(measureStopPath(series, 0, { side: "long", stop: 99, threatPoints: 2, moves: [] }, SPEC));
+  assert.equal(report.threatenedMinutes, 3);
+  assert.equal(report.threatEpisodes, 2);
+  assert.equal(report.epochs[0].longestThreatBars, 2);
+  assert.equal(report.barsExpected, 5);
+});
+
+test("bars that end before the trade's exit: the shortfall is counted and named, never absorbed", () => {
+  const series = seriesOf([
+    ENTRY_BAR,
+    [100, 100.5, 99.5, 100.25],
+    [100.25, 101, 100, 100.75],
+    [100.75, 101.25, 100.5, 101],
+    [101, 101.5, 100.75, 101.25],
+  ]); // data reaches T0 + 5 minutes; the exit is at T0 + 10
+  const request: StopPathRequest = {
+    side: "long", stop: 99, threatPoints: 2, moves: [], expectedEndMs: T0 + 10 * BAR_MS,
+  };
+  const report = reportOf(measureStopPath(series, 0, request, SPEC));
+  assert.equal(report.measuredThrough, T0 + 5 * BAR_MS);
+  assert.equal(report.barsMissingAtEnd, 5);
+  assert.equal(report.expectedEndMs, T0 + 10 * BAR_MS);
+  assert.equal(report.barsExpected, report.barsUsed, "the tail is reported separately, not folded into the interior count");
+
+  const ctx = ctxFor(series, 0, { side: "long", stop: 99 }, []);
+  ctx.exitMs = T0 + 10 * BAR_MS;
+  const out = stopPath.compute(ctx);
+  if (!out.ok) assert.fail(out.detail);
+  assert.equal(out.values.barsMissingAtEnd, 5);
+  assert.ok(
+    out.notes?.some((n) => n.includes("5 bars before the trade's exit") && n.includes("whether the stop was touched")),
+    "the unmeasured tail is named in words, with the stop-touch caveat",
+  );
+});
+
+test("data that reaches the exit reports no tail shortfall; no expected end, no inference", () => {
+  const series = seriesOf([
+    ENTRY_BAR,
+    [100, 100.5, 99.5, 100.25],
+    [100.25, 101, 100, 100.75],
+  ]); // measured through T0 + 3 minutes
+  const reached = reportOf(measureStopPath(series, 0, {
+    side: "long", stop: 99, threatPoints: 2, moves: [], expectedEndMs: T0 + 3 * BAR_MS,
+  }, SPEC));
+  assert.equal(reached.barsMissingAtEnd, 0);
+  const unasked = reportOf(measureStopPath(series, 0, { side: "long", stop: 99, threatPoints: 2, moves: [] }, SPEC));
+  assert.equal(unasked.barsMissingAtEnd, 0);
+  assert.equal(unasked.expectedEndMs, null);
+
+  const out = stopPath.compute(ctxFor(series, 0, { side: "long", stop: 99 }, []));
+  if (!out.ok) assert.fail(out.detail);
+  assert.ok(!out.notes?.some((n) => n.includes("tail of the trade")), "no tail note when nothing is missing");
+});
+
+test("execute: a trade whose bars end before its exit reports the unmeasured tail by name", () => {
+  const rows: SourceBar[] = [
+    [100, 100.25, 99.75, 100],
+    [100, 100.5, 99.5, 100.25],
+    [100.25, 100.75, 100, 100.5],
+    [100.5, 100.75, 100, 100.5],
+    [100.5, 101, 100.25, 100.75],
+  ].map(([open, high, low, close], n) => ({ time: T0 + n * BAR_MS, open, high, low, close, volume: 1000 }));
+  const trade: TradeEvidence = {
+    entryMs: T0 + BAR_MS, exitMs: T0 + 10 * BAR_MS, side: "long", stop: 99, target: null,
+    entryPrice: 100, stopMoves: [],
+  };
+  const outcome = executeSkills({ skillRefs: ["stopPath@1"], bars: rows, at: new Date(T0 + BAR_MS).toISOString(), trade, rSizeUsd: 300 });
+  assert.ok(outcome.ok, outcome.ok ? "" : outcome.errors.map((e) => e.message).join("; "));
+  const [run] = outcome.results;
+  assert.equal(run.status, "ok");
+  assert.equal(run.values?.barsMissingAtEnd, 5, "the executor's exit reaches the skill: five bars of the trade are unmeasured");
+  assert.ok(run.notes?.some((n) => n.includes("before the trade's exit")));
 });

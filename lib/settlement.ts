@@ -7,8 +7,10 @@
 // be superseded when a stated settlement is recorded later, so a cached proxy is only a
 // fallback for when the chain cannot be reached — and when the device must pick the daily bar
 // itself (the shared LV-02 picker in lib/levels.ts), the quote is labelled the proxy it is,
-// the way the server source labels its own. A failed load resolves to null: the levels are
-// then withheld by name (lib/chart-levels.ts), never guessed.
+// the way the server source labels its own. Every Yahoo-derived quote this loader returns
+// carries that label — one an older cache wrote without it is repaired on read, never
+// served missing. A failed load resolves to null: the levels are then withheld by name
+// (lib/chart-levels.ts), never guessed.
 import { idbGet, idbSet } from "./idb.ts";
 import { settlementQuoteFromDailyBars } from "./levels.ts";
 import type { SettlementQuote } from "./levels.ts";
@@ -32,6 +34,13 @@ const YAHOO_DAILY_SOURCE = "Yahoo 1d close";
 
 function isProxyQuote(quote: SettlementQuote): boolean {
   return quote.isProxy || quote.source === YAHOO_DAILY_SOURCE;
+}
+
+// The proxy label, applied: a quote already carrying it passes through untouched; one
+// missing it — a cache written before the relabel, a chain answer stamped without it — is
+// repaired into a labelled copy rather than served as authoritative.
+function asProxy(quote: SettlementQuote): SettlementQuote {
+  return quote.isProxy ? quote : { ...quote, isProxy: true };
 }
 
 /** Cache key for one symbol's settlement on one session date. */
@@ -72,11 +81,18 @@ export async function loadSettlementQuote(
   try {
     const chained = await deps.requestQuote(upper, priorSessionDate);
     if (chained) {
-      await deps.write(key, chained).catch(() => undefined);
-      return chained;
+      // The chain's Yahoo leg is a proxy like any other Yahoo-derived quote: if its answer
+      // carries the Yahoo source without the proxy stamp, the stamp is repaired before the
+      // quote is cached or served — never passed on missing (Lane D's discipline).
+      const quote = isProxyQuote(chained) ? asProxy(chained) : chained;
+      await deps.write(key, quote).catch(() => undefined);
+      return quote;
     }
   } catch { /* The chain cannot be reached: the cache and the local pick remain. */ }
-  if (cached) return cached;
+  // The fallback cache is a proxy by construction (an authoritative quote returned above):
+  // serve it with its label repaired, so a quote cached before the relabel existed is never
+  // served as authoritative.
+  if (cached) return asProxy(cached);
   // The same search window the agent source asks (LV-02): 10 days before the label, 4 after.
   const labelMs = equityIndexSessionBounds(priorSessionDate).open;
   try {

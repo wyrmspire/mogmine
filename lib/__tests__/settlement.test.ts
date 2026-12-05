@@ -1,7 +1,8 @@
 // LV-02 on the device (Wave 24 Lane C; chain deferral Wave 27 Lane C): loadSettlementQuote
 // defers to the server chain (trader stated > CME > Yahoo proxy), serves an authoritative
 // cached quote without asking again, and picks the Yahoo daily bar itself only when the
-// chain cannot answer — labelling that pick the proxy it is. It resolves to null — never a
+// chain cannot answer — labelling that pick the proxy it is, and repairing the label on
+// any Yahoo-derived quote an older cache wrote without it. It resolves to null — never a
 // guess — when no source can be had.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -96,6 +97,31 @@ test("the local pick from daily bars is labelled the proxy it is, and the reques
   assert.equal(quote.isProxy, true);
   assert.deepEqual(requestArgs, ["MES", bounds.open - 10 * DAY, bounds.open + 4 * DAY]);
   assert.deepEqual(written, [settlementKey("MES", priorDate), quote]);
+});
+
+test("a legacy cached proxy serves repaired once the chain cannot be reached", async () => {
+  const quote = await loadSettlementQuote("MES", priorDate, {
+    read: async () => legacyCachedProxy,
+    write: neverCalled,
+    request: neverCalled,
+    requestQuote: neverCalled,
+  });
+  // The stored row predates the proxy relabel (isProxy: false under a Yahoo source); the
+  // loader repairs the label on read rather than serving the quote as authoritative.
+  assert.deepEqual(quote, { ...legacyCachedProxy, isProxy: true });
+});
+
+test("a Yahoo quote answered by the chain is cached and served with its label repaired", async () => {
+  let written: [string, unknown] | undefined;
+  const quote = await loadSettlementQuote("MES", priorDate, {
+    read: async () => undefined,
+    write: async (key, value) => { written = [key, value]; },
+    request: neverCalled,
+    // The chain's Yahoo leg, answered without its proxy stamp.
+    requestQuote: async () => legacyCachedProxy,
+  });
+  assert.deepEqual(quote, chainProxyQuote);
+  assert.deepEqual(written, [settlementKey("MES", priorDate), chainProxyQuote]);
 });
 
 test("a failed or label-less load resolves to null and caches nothing", async () => {
