@@ -1,6 +1,11 @@
 // Server only. Daily `MES=F` 1m archive top-up (ROADMAP RM-A2). A TypeScript port of
 // `scripts/databento/forward_fill_yahoo.py`. It writes completed CME sessions only, never touches a session that
 // Databento covers, never deletes, and stops rather than guess when Yahoo's continuous series switches contract.
+// The Yahoo seam: Yahoo's 1m product never publishes the ET day seam for CME equity futures - the 23:59 ET
+// bar is absent and 00:00-00:08 ET arrive with null quotes (MES=F, ES=F and the outrights alike, in every
+// window shape; verified 2026-12-05, notes/handoffs/2026-12-05-w25-b-midnight-block.md). Those minutes can
+// only ever land from Databento or TradingView rows. Reconciliation names them (source_gap_ranges) so a
+// session that is partial only at the seam is never mistaken for an unexplained hole.
 import { fromZonedInput, toZonedInput } from "../time.ts";
 import type { Candle } from "../trades.ts";
 
@@ -62,6 +67,10 @@ export interface TopUpSessionSummary {
   expected_bars: number;
   contract: string;
   missing_ranges: string[];
+  /** Missing ranges inside the Yahoo seam (23:59-00:08 ET): the source never publishes these minutes. */
+  source_gap_ranges: string[];
+  /** Missing ranges anywhere else: a hole no known source behaviour explains. */
+  unexpected_missing_ranges: string[];
   status: "complete" | "partial" | "missing";
   source: ArchiveSource;
   first_ts: string | null;
@@ -90,6 +99,16 @@ export function sessionWindow(sessionDate: string): { start: number; end: number
     start: fromZonedInput(`${addDays(sessionDate, -1)}T17:00`, CHICAGO).getTime(),
     end: fromZonedInput(`${sessionDate}T16:00`, CHICAGO).getTime(),
   };
+}
+
+const NEW_YORK = "America/New_York";
+
+/** The minutes Yahoo's 1m product does not publish at the ET day seam: 23:59 ET and 00:00-00:08 ET. */
+export function isYahooSeamMinute(ms: number): boolean {
+  const wall = toZonedInput(new Date(ms), NEW_YORK);
+  const hour = Number(wall.slice(11, 13));
+  const minute = Number(wall.slice(14, 16));
+  return (hour === 23 && minute === 59) || (hour === 0 && minute <= 8);
 }
 
 function addDays(date: string, days: number): string {
@@ -222,6 +241,8 @@ export function reconcileSessionCoverage(
   for (const barSource of byTime.values()) source = higherSource(source, barSource);
   const expected = expectedSessionMinutes(windowStart, windowEnd);
   const missingRanges = calculateMissingRanges(expected, timestamps);
+  const sourceGapRanges = calculateMissingRanges(expected.filter(isYahooSeamMinute), timestamps);
+  const unexpectedMissingRanges = calculateMissingRanges(expected.filter((ts) => !isYahooSeamMinute(ts)), timestamps);
   const status: "complete" | "partial" | "missing" = missingRanges.length
     ? (timestamps.length > 0 ? "partial" : "missing")
     : "complete";
@@ -229,6 +250,8 @@ export function reconcileSessionCoverage(
     timestamps,
     expected,
     missingRanges,
+    sourceGapRanges,
+    unexpectedMissingRanges,
     status,
     source,
     first_ts: timestamps.length ? new Date(timestamps[0]).toISOString() : null,
@@ -361,6 +384,8 @@ export async function runArchiveTopUp(
         expected_bars: reconciled.expected.length,
         contract: sessionContract,
         missing_ranges: reconciled.missingRanges,
+        source_gap_ranges: reconciled.sourceGapRanges,
+        unexpected_missing_ranges: reconciled.unexpectedMissingRanges,
         status: reconciled.status,
         source: reconciled.source,
         first_ts: reconciled.first_ts,

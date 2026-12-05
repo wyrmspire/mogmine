@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { isAuthorizedCron } from "../market-data/cron-auth.ts";
 import { parseMarketTopUpBody, runMarketTopUp } from "../agent/market-topup.ts";
 import {
-  calculateMissingRanges, matchContract, nextContract, runArchiveTopUp, sessionDateOf, sessionWindow, yahooContractTicker,
-  type ArchiveRow, type ArchiveSource, type FetchBars, type JobResult, type RollRow, type TopUpStore,
+  calculateMissingRanges, isYahooSeamMinute, matchContract, nextContract, reconcileSessionCoverage, runArchiveTopUp,
+  sessionDateOf, sessionWindow, yahooContractTicker,
+  type ArchiveRow, type ArchiveSource, type FetchBars, type JobResult, type RollRow, type StoredSessionBar, type TopUpStore,
 } from "../market-data/top-up.ts";
 import type { Candle } from "../trades.ts";
 
@@ -349,4 +350,65 @@ test("custom TopUpStore omitting readStoredSessionBars keeps working", async () 
   assert.equal(summary.bars, 60);
   assert.equal(coverages[0].received.length, 60);
   assert.equal(coverages[0].source, "yahoo_finance");
+});
+
+test("the Yahoo seam is the ET day seam in both EST and EDT", () => {
+  // EST (December): the seam sits at 04:59Z and 05:00-05:08Z.
+  assert.equal(isYahooSeamMinute(at("2026-12-03T04:59:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-12-03T05:00:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-12-03T05:08:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-12-03T05:09:00Z")), false);
+  assert.equal(isYahooSeamMinute(at("2026-12-03T04:58:00Z")), false);
+  // EDT (July): the seam moves with ET wall time, to 03:59Z and 04:00-04:08Z.
+  assert.equal(isYahooSeamMinute(at("2026-07-01T03:59:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-07-01T04:00:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-07-01T04:08:00Z")), true);
+  assert.equal(isYahooSeamMinute(at("2026-07-01T04:09:00Z")), false);
+  assert.equal(isYahooSeamMinute(at("2026-12-03T15:00:00Z")), false);
+});
+
+const storedExcept = (sessionDate: string, missingStarts: string[], missingCount: number): StoredSessionBar[] => {
+  const missing = new Set(missingStarts.flatMap((iso) =>
+    Array.from({ length: missingCount }, (_, i) => Date.parse(iso) + i * 60_000)));
+  const { start, end } = sessionWindow(sessionDate);
+  const stored: StoredSessionBar[] = [];
+  for (let ts = start; ts < end; ts += 60_000) {
+    if (!missing.has(ts)) stored.push({ ts: new Date(ts).toISOString(), source: "yahoo_finance" });
+  }
+  return stored;
+};
+
+test("reconcile names a seam-only hole as a source gap and keeps the session partial", () => {
+  const { start, end } = sessionWindow("2026-12-03");
+  const result = reconcileSessionCoverage(start, end, storedExcept("2026-12-03", ["2026-12-03T04:59:00Z"], 10), []);
+  assert.equal(result.status, "partial");
+  assert.deepEqual(result.missingRanges, ["2026-12-03T04:59:00.000Z/2026-12-03T05:09:00.000Z"]);
+  assert.deepEqual(result.sourceGapRanges, result.missingRanges);
+  assert.deepEqual(result.unexpectedMissingRanges, []);
+});
+
+test("reconcile separates a non-seam hole from the source gap", () => {
+  const { start, end } = sessionWindow("2026-12-03");
+  const stored = storedExcept("2026-12-03", ["2026-12-03T04:59:00Z"], 10)
+    .filter((bar) => {
+      const ms = Date.parse(bar.ts);
+      return ms < Date.parse("2026-12-03T09:04:00Z") || ms >= Date.parse("2026-12-03T09:08:00Z");
+    });
+  const result = reconcileSessionCoverage(start, end, stored, []);
+  assert.deepEqual(result.sourceGapRanges, ["2026-12-03T04:59:00.000Z/2026-12-03T05:09:00.000Z"]);
+  assert.deepEqual(result.unexpectedMissingRanges, ["2026-12-03T09:04:00.000Z/2026-12-03T09:08:00.000Z"]);
+});
+
+test("a session missing only the Yahoo seam reports source_gap_ranges, not an unexplained hole", async () => {
+  const seamStart = at("2026-12-01T04:59:00Z");
+  const full = bars("2026-11-30T23:00:00Z", 1380, 7000)
+    .filter((bar) => bar.time < seamStart || bar.time >= seamStart + 10 * 60_000);
+  const { store } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
+  const summary = await runArchiveTopUp(store, feed({ "MES=F": full, "MESZ26.CME": full }), NOW);
+  const session = summary.sessions.find((entry) => entry.session_date === "2026-12-01");
+  assert.ok(session);
+  assert.equal(session.status, "partial");
+  assert.deepEqual(session.missing_ranges, ["2026-12-01T04:59:00.000Z/2026-12-01T05:09:00.000Z"]);
+  assert.deepEqual(session.source_gap_ranges, session.missing_ranges);
+  assert.deepEqual(session.unexpected_missing_ranges, []);
 });
