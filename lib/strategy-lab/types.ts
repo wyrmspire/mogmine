@@ -153,6 +153,9 @@ export interface SkillContext {
    * measures anchor on the record; simulation measures use the trigger close instead. */
   entryMs?: number;
   entryPrice?: number;
+  /** The trade's recorded exit time (UTC ms, trade runs only). Reconstruction measures use it
+   * to name supplied data that ends before the exit instead of silently absorbing the shortfall. */
+  exitMs?: number;
 }
 
 export type SkillResult =
