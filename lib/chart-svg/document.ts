@@ -30,6 +30,15 @@ export type TruthClass = (typeof TRUTH_CLASSES)[number];
 /** When canonical levels are resolved: at the trade's entry (what was knowable) or at the end of the chart (hindsight). */
 export const LEVELS_AT = ["entry", "chart_end"] as const;
 export type LevelsAt = (typeof LEVELS_AT)[number];
+/**
+ * Opt-in clustering of the resolved canonical levels into shelves and lines (Wave 25 F2,
+ * lib/chart-svg/cluster.ts). Absent means every resolved level is drawn as a line, as before.
+ * The fields left out take the helper's defaults (5 points, 14 objects).
+ */
+export interface ClusterShelvesRequest {
+  threshold_points?: number;
+  max_objects?: number;
+}
 /** A drawing's optional time extent (Wave 25 F1): ISO UTC instants bounding where the drawing exists.
  * Either side may be omitted (unbounded on that side). No extent = the drawing spans the render window. */
 export interface ChartExtent { from?: string; to?: string }
@@ -70,6 +79,8 @@ export interface ChartDocument {
   /** Canonical levels to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`,
    * each with its optional time extent, carried onto the resolved level). */
   level_keys?: ChartLevelKeyInput[];
+  /** Cluster the resolved canonical levels into shelves + lines instead of drawing every one as a line. */
+  cluster_shelves?: ClusterShelvesRequest;
   /** Default "entry" with a trade_id, otherwise "chart_end". */
   levels_at?: LevelsAt;
   layers: {
@@ -96,7 +107,7 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at"];
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "cluster_shelves"];
 /** Agents may label an item plan, hypothetical or annotation. "verified" is stamped by the server (stored trade, canonical level), never accepted from input. */
 function truthOf(row: Rec, where: string): TruthClass | undefined | { error: string } {
   if (row.truth === undefined) return undefined;
@@ -186,6 +197,21 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   }
   if (raw.levels_at !== undefined && !(LEVELS_AT as readonly unknown[]).includes(raw.levels_at)) return fail('levels_at must be "entry" or "chart_end".');
   if (raw.shield !== undefined && typeof raw.shield !== "boolean") return fail("shield must be true or false.");
+  let clusterShelves: ClusterShelvesRequest | undefined;
+  if (raw.cluster_shelves !== undefined) {
+    if (raw.cluster_shelves === true) {
+      clusterShelves = {};
+    } else if (isRec(raw.cluster_shelves)) {
+      const badField = unknownKey(raw.cluster_shelves, ["threshold_points", "max_objects"], "cluster_shelves");
+      if (badField) return fail(badField);
+      const { threshold_points: tp, max_objects: mo } = raw.cluster_shelves;
+      if (tp !== undefined && (typeof tp !== "number" || !Number.isFinite(tp) || tp <= 0 || tp > 500)) return fail("cluster_shelves.threshold_points must be a number above 0 and at most 500.");
+      if (mo !== undefined && (!Number.isInteger(mo) || (mo as number) < 1 || (mo as number) > CHART_LIMITS.maxItems)) return fail(`cluster_shelves.max_objects must be a whole number from 1 to ${CHART_LIMITS.maxItems}.`);
+      clusterShelves = { ...(tp !== undefined ? { threshold_points: tp as number } : {}), ...(mo !== undefined ? { max_objects: mo as number } : {}) };
+    } else {
+      return fail('cluster_shelves must be true or an object with "threshold_points" and/or "max_objects".');
+    }
+  }
   for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone"] as const) {
     if (layersIn[key] === undefined) continue;
     if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
@@ -322,6 +348,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (raw.practice_session_id !== undefined) value.practice_session_id = raw.practice_session_id as string;
   if (raw.shield === true) value.shield = true;
   if (raw.levels_at !== undefined) value.levels_at = raw.levels_at as LevelsAt;
+  if (clusterShelves) value.cluster_shelves = clusterShelves;
   if (levelKeys.length) value.level_keys = [...new Map(levelKeys.map((e) => [`${e.key}|${e.from ?? ""}|${e.to ?? ""}`, e])).values()];
   return { ok: true, value };
 }

@@ -18,6 +18,7 @@ import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
 import type { SupabaseLike } from "../persistence/supabase-adapter.ts";
 import type { ChartDocument, ChartLevelInput, ChartLevelKeyInput } from "./document.ts";
+import type { ClusterLevelInput } from "./cluster.ts";
 import { seedAnchor, selectWarmup } from "./indicators.ts";
 import type { WarmupNeed } from "./indicators.ts";
 
@@ -71,19 +72,18 @@ export async function defaultResolveLevels(query: { symbol: string; sessionDate:
 }
 
 export type LevelResolution = { ok: true; levels: ChartLevelInput[] } | { ok: false; error: string };
+export type KeyedLevelResolution = { ok: true; levels: ClusterLevelInput[] } | { ok: false; error: string };
 
-/** Turns canonical keys into drawable levels at the chart's time. Unknown or withheld keys say why.
- * A key entry's time extent (Wave 25 F1) rides onto the resolved level, so a canonical level is
- * time-boxed exactly where its explicit { price, label, role } counterpart would be. Plain string
- * keys (older callers) resolve unbounded. */
-export function levelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[], payload: AgentLevelsPayload, referencePrice: number): LevelResolution {
-  const levels: ChartLevelInput[] = [];
+/** Turns canonical keys into keyed levels at the chart's time. Unknown or withheld keys say why.
+ * Entries are plain key strings (older callers) or { key } objects carrying an optional time extent. */
+export function keyedLevelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[], payload: AgentLevelsPayload, referencePrice: number): KeyedLevelResolution {
+  const levels: ClusterLevelInput[] = [];
   for (const entry of keys) {
     const key = typeof entry === "string" ? entry : entry.key;
     const hit = payload.computed.find((c) => c.key === key);
     if (hit) {
       const role: LevelRole = levelRole({ type: key as ComputedLevelType, price: hit.value }, referencePrice);
-      levels.push({ price: hit.value, label: hit.label, role, ...(typeof entry === "string" ? {} : { ...(entry.from ? { from: entry.from } : {}), ...(entry.to ? { to: entry.to } : {}) }) });
+      levels.push({ key, price: hit.value, label: hit.label, role });
       continue;
     }
     const withheld = payload.withheld.find((w) => w.key === key);
@@ -91,6 +91,23 @@ export function levelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[]
     return { ok: false, error: `Unknown level key "${key}". Available at this time: ${payload.computed.map((c) => c.key).join(", ") || "none"}.` };
   }
   return { ok: true, levels };
+}
+
+/** Turns canonical keys into drawable levels at the chart's time. Unknown or withheld keys say why.
+ * A key entry's time extent (Wave 25 F1) rides onto the resolved level, so a canonical level is
+ * time-boxed exactly where its explicit { price, label, role } counterpart would be. Plain string
+ * keys (older callers) resolve unbounded. */
+export function levelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[], payload: AgentLevelsPayload, referencePrice: number): LevelResolution {
+  const resolved = keyedLevelsFromPayload(keys, payload, referencePrice);
+  if (!resolved.ok) return resolved;
+  // keyedLevelsFromPayload resolves exactly one level per key entry, in entry order; re-attach each entry's extent.
+  return {
+    ok: true,
+    levels: resolved.levels.map(({ price, label, role }, i) => {
+      const entry = keys[i];
+      return { price, label, role, ...(typeof entry === "string" ? {} : { ...(entry.from ? { from: entry.from } : {}), ...(entry.to ? { to: entry.to } : {}) }) };
+    }),
+  };
 }
 
 /** Agent-supplied price levels are marked as such so a reader never mistakes them for computed ones. */
