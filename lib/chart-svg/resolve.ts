@@ -31,7 +31,7 @@ export interface ChartLookups {
   /** The environment of the trade's account, to tell an unlinked Practice trade from a Trading one. Null when unknown. */
   loadAccountEnv?: (id: string, who: Lookup) => Promise<AccountEnv | null>;
   /** Canonical levels at `asOfIso` for the chart's session. Null when they cannot be computed. */
-  resolveLevels?: (query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string }) => Promise<AgentLevelsPayload | null>;
+  resolveLevels?: (query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string; settlementSource?: LevelsSettlementSource }) => Promise<AgentLevelsPayload | null>;
   settlementSource?: LevelsSettlementSource;
 }
 
