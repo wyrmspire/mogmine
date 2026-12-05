@@ -98,3 +98,54 @@ test("no settlement from any source leaves provenance.settlement null", async ()
   assert.equal(payload.provenance.settlement, null);
   assert.equal(payload.computed.some((level) => level.key === "pdc"), false);
 });
+
+// ---- Wave 25 Lane C: the production chain carries every consulted source -------------------------
+// The 2026-12-04 shakedown proved a stated value wins and is named, but the losing Yahoo value
+// never reached the payload: alternatives came back empty. These tests pin the assembly at the
+// source: winner by precedence, every other consulted quote riding as an alternative.
+const row = (source: "cme" | "trader_stated" | "yahoo_1d", settle: number) => ({
+  symbol: "MES=F" as const, sessionDate: PRIOR, contract: null, settle, source, statedBy: null, publishedAt: null,
+});
+const storeOf = (rows: ReturnType<typeof row>[]) => ({ getSettlements: async () => rows, putSettlement: async () => {} });
+const yahooQuote = (price: number): SettlementQuote => ({ symbol: "MES", sessionDate: PRIOR, availableAt: priorBounds.close, price, source: "Yahoo 1d close", isProxy: true });
+
+test("production source: stated wins and the live Yahoo value rides as an alternative", async () => {
+  const resolved = await productionSettlementSource(storeOf([row("trader_stated", 7413.25)]), async () => yahooQuote(7415.25))("MES", PRIOR);
+  assert.equal(resolved?.price, 7413.25);
+  assert.equal(resolved?.source, "Trader stated settlement");
+  assert.deepEqual(resolved?.alternatives, [{ source: "Yahoo 1d close", price: 7415.25 }]);
+});
+
+test("production source: CME wins and the live Yahoo value rides as an alternative", async () => {
+  const resolved = await productionSettlementSource(storeOf([row("cme", 7197.25)]), async () => yahooQuote(7199.5))("MES", PRIOR);
+  assert.equal(resolved?.source, "CME settlement");
+  assert.deepEqual(resolved?.alternatives, [{ source: "Yahoo 1d close", price: 7199.5 }]);
+});
+
+test("production source: stated winner carries CME then Yahoo alternatives, in precedence order", async () => {
+  const resolved = await productionSettlementSource(storeOf([row("cme", 7197.25), row("trader_stated", 7190)]), async () => yahooQuote(7199.5))("MES", PRIOR);
+  assert.equal(resolved?.price, 7190);
+  assert.deepEqual(resolved?.alternatives, [
+    { source: "CME settlement", price: 7197.25 },
+    { source: "Yahoo 1d close", price: 7199.5 },
+  ]);
+});
+
+test("production source: a stored yahoo_1d row is the Yahoo quote — the live fallback is not consulted", async () => {
+  const fallback = async (): Promise<SettlementQuote | null> => { throw new Error("fallback must not be consulted"); };
+  const resolved = await productionSettlementSource(storeOf([row("trader_stated", 7413.25), row("yahoo_1d", 7415.25)]), fallback)("MES", PRIOR);
+  assert.equal(resolved?.price, 7413.25);
+  assert.deepEqual(resolved?.alternatives, [{ source: "Yahoo 1d close", price: 7415.25 }]);
+  const yahooOnly = await productionSettlementSource(storeOf([row("yahoo_1d", 7415.25)]), fallback)("MES", PRIOR);
+  assert.equal(yahooOnly?.price, 7415.25);
+  assert.equal(yahooOnly?.source, "Yahoo 1d close");
+  assert.equal(yahooOnly?.isProxy, true);
+  assert.equal(yahooOnly?.alternatives, undefined);
+});
+
+test("production source: a fallback that throws contributes nothing", async () => {
+  const fallback = async (): Promise<SettlementQuote | null> => { throw new Error("yahoo down"); };
+  const resolved = await productionSettlementSource(storeOf([row("trader_stated", 7413.25)]), fallback)("MES", PRIOR);
+  assert.equal(resolved?.price, 7413.25);
+  assert.equal(resolved?.alternatives, undefined);
+});
