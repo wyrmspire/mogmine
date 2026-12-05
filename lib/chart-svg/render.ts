@@ -146,6 +146,14 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   report.collisions += levels.displaced;
   report.offScale.push(...levels.offScale);
   report.dropped.push(...levels.dropped);
+  // Shelves: bands paint in the wash pass below; a shelf wholly outside the domain badges in the
+  // marks pass, stacked after the level badges on its side (the cap counts both together).
+  const shelves: ReturnType<typeof shelvesLayer> = layers.shelves?.length ? shelvesLayer(ctx, layers.shelves, {
+    above: Math.min(levels.offScale.filter((o) => o.direction === "above").length, 3),
+    below: Math.min(levels.offScale.filter((o) => o.direction === "below").length, 3),
+  }) : { washSvg: "", badgeSvg: "", offScale: [], dropped: [], labelRects: [] };
+  report.offScale.push(...shelves.offScale);
+  report.dropped.push(...shelves.dropped);
   const step$ = niceStep(hi - lo, Math.max(3, Math.floor((candleBottom - top) / 56)));
   const grid: string[] = [];
   for (let p = Math.ceil(lo / step$) * step$; p <= hi; p += step$) {
@@ -200,7 +208,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // washes first — shelves, the indicator zones, the position zone fills — then the indicator
   // lines and the level rays, and the candles above all of it. The marks (level names and
   // pills, position lines and labels, annotations) paint after the plot group, below.
-  if (layers.shelves?.length) clipped.push(shelvesLayer(ctx, layers.shelves));
+  if (shelves.washSvg) clipped.push(shelves.washSvg);
   clipped.push(indicatorLayers(ctx, layers, layers.levels ?? []));
   if (layers.positions?.length) clipped.push(positionZonesLayer(ctx, layers.positions));
   if (levels.linesSvg) clipped.push(levels.linesSvg);
@@ -225,9 +233,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   body.push(levels.svg);
+  if (shelves.badgeSvg) body.push(`<g class="shelf-badges">${shelves.badgeSvg}</g>`);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
   if (layers.annotations?.length) {
-    const notes = annotationsLayer({ ...ctx, obstacles: [...posLabelRects, ...levels.labelRects] }, layers.annotations);
+    const notes = annotationsLayer({ ...ctx, obstacles: [...posLabelRects, ...levels.labelRects, ...shelves.labelRects] }, layers.annotations);
     report.offScaleNotes.push(...notes.offScale);
     report.dropped.push(...notes.dropped);
     body.push(notes.svg);
