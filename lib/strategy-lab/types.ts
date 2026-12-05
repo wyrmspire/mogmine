@@ -120,6 +120,9 @@ export type LevelKey =
   | "week_high" | "week_low" | "vwap_globex" | "vwap_rth"
   | "or_high" | "or_low" | "or_mid";
 
+/** One stop move on a trade's record, as the lab sees it: recorded time (UTC ms) and the new stop price. */
+export interface LabStopMove { atMs: number; price: number }
+
 export interface LabLevel {
   key: LevelKey;
   value: number;
@@ -144,6 +147,12 @@ export interface SkillContext {
   /** Contains only levels whose availableAt is no later than the decision time. */
   levels: LevelBook;
   mark?: { price: number; side: "long" | "short" };
+  /** Recorded stop moves of the trade under evaluation (trade runs only), time-sorted. */
+  stopMoves?: readonly LabStopMove[];
+  /** The trade's recorded entry time (UTC ms) and entry price (trade runs only). Reconstruction
+   * measures anchor on the record; simulation measures use the trigger close instead. */
+  entryMs?: number;
+  entryPrice?: number;
 }
 
 export type SkillResult =

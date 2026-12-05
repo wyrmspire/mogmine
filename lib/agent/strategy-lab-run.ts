@@ -1,7 +1,7 @@
 // MM-W12 K: POST /api/v1/strategy-lab/skills/run (read scope; a computation, nothing is written). Runs approved registry
 // skills at a point in time on MES, or against a closed journal trade's entry (trade_id, read through the command layer).
 // The computation is lib/strategy-lab/execute.ts; this file loads the bars and shapes the envelope.
-import { canonicalSymbol } from "../trades.ts";
+import { canonicalSymbol, sanitizeStopMoves } from "../trades.ts";
 import type { TradeRecord } from "../trades.ts";
 import { tradeTarget } from "../chart-svg/trade.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
@@ -76,6 +76,8 @@ function evidenceOf(trade: TradeRecord): TradeEvidence | string {
   return {
     entryMs, exitMs, side: trade.direction === "LONG" ? "long" : "short",
     stop: trade.initial_stop_price ?? trade.stop_loss_price ?? null, target: tradeTarget(trade),
+    stopMoves: sanitizeStopMoves(trade.stop_moves ?? []).map((move) => ({ atMs: Date.parse(move.time), price: move.price })),
+    entryPrice: Number.isFinite(trade.entry_price) ? trade.entry_price : null,
   };
 }
 

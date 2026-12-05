@@ -12,7 +12,7 @@ import { getSkill, SKILLS } from "./registry.ts";
 import type { SkillRegistry } from "./registry.ts";
 import { buildBarSeries } from "./series.ts";
 import { vwapLevelsAt } from "./vwap.ts";
-import type { BarSeries, ParamSpec, SkillContext, SourceBar, Value } from "./types.ts";
+import type { BarSeries, LabStopMove, ParamSpec, SkillContext, SourceBar, Value } from "./types.ts";
 
 const BAR_MS = 60_000;
 /** The decision bar must close within this long before `at`, or the answer would describe stale data. */
@@ -29,6 +29,10 @@ export interface TradeEvidence {
   stop: number | null;
   /** Planned target price, used when a measure declares `target` and the caller gave none. */
   target: number | null;
+  /** Recorded stop moves (time-sorted), for measures that read the stop path. */
+  stopMoves?: readonly LabStopMove[];
+  /** The trade's recorded entry price, for measures that reconstruct the recorded trade. */
+  entryPrice?: number | null;
 }
 
 export interface ExecuteInput {
@@ -189,6 +193,11 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
       series, i, params: effective, spec: { ...SPEC },
       rSizeUsd: input.rSizeUsd ?? 0,
       levels: withLevels(levelBookAt(index, i), vwapLevelsAt(series, i)),
+      ...(trade ? {
+        stopMoves: trade.stopMoves ?? [],
+        entryMs: trade.entryMs,
+        ...(trade.entryPrice != null ? { entryPrice: trade.entryPrice } : {}),
+      } : {}),
     };
     try {
       const pre = skill.preflight(ctx);
