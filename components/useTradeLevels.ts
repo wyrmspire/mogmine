@@ -1,14 +1,15 @@
 "use client";
 
 // LV-2 / PS-3: the levels drawn on a trade chart (docs/24 §3, §5). Computed levels need the day-mode
-// bars of the prior session and this session up to entry (`loadDayCandles`, R-02 rules). Planned levels
-// come from the day's planning sessions for the same instrument, as they stood at entry.
+// bars of the prior session, this session up to entry, earlier sessions of the week, and the 14 prior
+// sessions for ADR (`loadDayCandles`, R-02 rules; LV-04). Planned levels come from the day's planning
+// sessions for the same instrument, as they stood at entry.
 // VW-1: this session's window runs from 18:00 ET to the close or now, so session VWAP can read it too.
 // IN-3: the 200 EMA on the displayed timeframe reads earlier sessions too (`priorSessionsForEma`), for 700 bars of warm-up.
 import { useEffect, useMemo, useState } from "react";
 import { loadDayCandles } from "@/lib/candles";
 import type { DayCandles } from "@/lib/candles";
-import { levelLines, levelsSummary, plannedLineSources, tradeLevelReport, tradeLevelWindows } from "@/lib/chart-levels";
+import { adrHistorySessionWindows, levelLines, levelsSummary, plannedLineSources, tradeLevelReport, tradeLevelWindows } from "@/lib/chart-levels";
 import type { LevelLine, WithheldLevel } from "@/lib/chart-levels";
 import { EMA_MIN_BARS, computeEma200, emaUnavailable } from "@/lib/ema";
 import type { Ema200Result } from "@/lib/ema";
@@ -78,16 +79,18 @@ export function useTradeLevels(trade: TradeRecord, enabled: boolean, sessionWant
       let withheld: readonly WithheldLevel[] = [];
       let session: DayCandles | null = null;
       try {
-        const [prior, today, earlierWeek] = await Promise.all([
+        const [prior, today, earlierWeek, adrHistory] = await Promise.all([
           loadDayCandles(trade.symbol, windows.prior.from, windows.prior.to),
           windows.today ? loadDayCandles(trade.symbol, bounds.open, Math.min(bounds.close, nowMinute)).catch(() => null) : null,
           // Earlier week days (Mon to the day before prior) for week_high / week_low. A failed day is null: that level is withheld.
           Promise.all(windows.earlierWeek.map((w) => loadDayCandles(trade.symbol, w.from, w.to).catch(() => null))),
+          // Prior 14 regular sessions for ADR (LV-04). A failed day is null: ADR is withheld by name rather than failing the read.
+          Promise.all(adrHistorySessionWindows(windows.sessionDate).map((w) => loadDayCandles(trade.symbol, w.from, w.to).catch(() => null))),
         ]);
         session = today;
         // Levels cut at entry (the as-of rule): bars after entry never reach the level calculation.
         const todayAtEntry = today && { candles: today.candles.filter(({ time }) => time < entryMs), baseTimeframe: today.baseTimeframe };
-        const report = tradeLevelReport(trade, prior, todayAtEntry, earlierWeek);
+        const report = tradeLevelReport(trade, prior, todayAtEntry, earlierWeek, adrHistory);
         levels = report?.levels ?? [];
         withheld = report?.withheld ?? [];
       } catch { /* no bars: no computed levels */ }

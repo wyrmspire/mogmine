@@ -20,32 +20,40 @@ const priorBars = [
 ];
 const todayBars = flat("2026-11-18T23:00:00Z", "2026-11-19T15:50:00Z", 7400);
 
-test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH, PDL, ONH, ONL; the week was never loaded", () => {
+test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH, PDL, ONH, ONL; the week and ADR history were never loaded", () => {
   // Yahoo leaves overnight minutes out (OD-55): three in the prior session's evening, two this morning.
   const prior = without(priorBars, "2026-11-18T02:13:00Z", "2026-11-18T02:14:00Z", "2026-11-18T07:41:00Z");
   const today = without(todayBars, "2026-11-19T03:02:00Z", "2026-11-19T09:30:00Z");
   const report = tradeLevelReport(trade, { candles: prior, baseTimeframe: "1m" }, { candles: today, baseTimeframe: "1m" })!;
   const drawn = report.levels.map((level) => level.key).sort();
   assert.deepEqual(drawn, ["globex_open", "rth_close", "rth_high", "rth_low", "rth_open"]);
+  const adrMissing = report.withheld[6].missingBars;
   assert.deepEqual(report.withheld.map((level) => [level.key, level.reason, level.missingBars]), [
     ["pdh", "gaps", 3], ["pdl", "gaps", 3], ["onh", "gaps", 2], ["onl", "gaps", 2],
     ["week_high", "not-loaded", report.withheld[4].missingBars], ["week_low", "not-loaded", report.withheld[5].missingBars],
+    ["adr_high", "gaps", adrMissing], ["adr_low", "gaps", adrMissing],
+    ["adr_inner_high", "gaps", adrMissing], ["adr_inner_low", "gaps", adrMissing],
   ]);
   assert.equal(withheldText(report.withheld),
-    "PDH, PDL: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded");
+    `PDH, PDL: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded · ADR High, ADR Low, ADR inner high, ADR inner low: ${adrMissing} bars missing across the prior 14 sessions`);
 });
 
-test("whole windows still draw every candle level except the unloaded week", () => {
+test("whole windows still draw every candle level except the unloaded week and ADR history", () => {
   const report = tradeLevelReport(trade, { candles: priorBars, baseTimeframe: "1m" }, { candles: todayBars, baseTimeframe: "1m" })!;
-  assert.deepEqual(report.withheld.map((level) => level.key), ["week_high", "week_low"]);
+  assert.deepEqual(report.withheld.map((level) => level.key), ["week_high", "week_low", "adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]);
 });
 
-test("a Tuesday trade has the whole week loaded (Monday is the prior session)", () => {
+test("a Tuesday trade has the whole week loaded (Monday is the prior session); without ADR history only ADR is withheld", () => {
   const tuesday = { symbol: "MES", entry_time: "2026-11-17T15:50:00Z" };
   const prior = flat("2026-11-15T23:00:00Z", "2026-11-16T22:00:00Z", 7380);
   const today = flat("2026-11-16T23:00:00Z", "2026-11-17T15:50:00Z", 7400);
   const report = tradeLevelReport(tuesday, { candles: prior, baseTimeframe: "1m" }, { candles: today, baseTimeframe: "1m" })!;
-  assert.deepEqual(report.withheld, []);
+  assert.deepEqual(report.withheld.map((level) => [level.key, level.reason, level.window]), [
+    ["adr_high", "gaps", "prior 14 sessions"],
+    ["adr_low", "gaps", "prior 14 sessions"],
+    ["adr_inner_high", "gaps", "prior 14 sessions"],
+    ["adr_inner_low", "gaps", "prior 14 sessions"],
+  ]);
 });
 
 test("5m day bars cannot give the 3 PM close: it needs the final 1m bar", () => {
