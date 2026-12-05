@@ -84,10 +84,13 @@ test("scale: a shelf span stretches the domain when its far edge is within the c
   assert.ok(near(nearShelf.report.scaleHigh, 7290 + 0.06 * 140), `scaleHigh ${nearShelf.report.scaleHigh}`);
   assert.ok(near(nearShelf.report.scaleLow, 7150 - 0.06 * 140), `scaleLow ${nearShelf.report.scaleLow}`);
   assert.match(nearShelf.svg, /<g class="shelf">/);
-  // Far edge 7400 is 155 above: no stretch, not even to the near edge — the shelf stays out of the picture.
+  // Far edge 7400 is 155 above: no stretch, not even to the near edge — no band draws, but the
+  // shelf no longer vanishes: it badges at the top edge at its nearer (low) edge, like a level.
   const farShelf = render(doc({ shelves: [{ low: 7300, high: 7400, label: "Shelf far", constituents: ["PDH"] }] }));
   assert.ok(near(farShelf.report.scaleHigh, 7250.7), `scaleHigh ${farShelf.report.scaleHigh}`);
   assert.doesNotMatch(farShelf.svg, /<g class="shelf">/);
+  assert.match(farShelf.svg, /<g class="off-scale above">/);
+  assert.deepEqual(farShelf.report.offScale, [{ label: "Shelf far", price: 7300, direction: "above" }]);
 });
 
 test("scale: repeat renders of a stretched chart are byte-identical", () => {
