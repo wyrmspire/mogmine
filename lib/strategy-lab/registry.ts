@@ -3,6 +3,7 @@ import { CONTEXT_SKILLS } from "./skills/context.ts";
 import { EMA_PROFILE_SKILLS } from "./skills/ema-profile.ts";
 import { levelMap, structureStop } from "./skills/levels.ts";
 import { MEASURE_SKILLS } from "./skills/measure.ts";
+import { STOP_PATH_SKILLS } from "./skills/stop-path.ts";
 import { MTF_SKILLS } from "./skills/mtf.ts";
 import { REGIME_SKILLS } from "./skills/regime.ts";
 import { VOLUME_SKILLS } from "./skills/volume-flow.ts";
@@ -31,7 +32,7 @@ export function createSkillRegistry(skills: readonly Skill[]): SkillRegistry {
   return Object.freeze(entries);
 }
 
-/** Canonical registry: MVP S1–S9 (clock/mtf/levels/context), V1–V5 (volume), M1–M3 (measures), and batch-2 regime and EMA/profile skills (§9). */
+/** Canonical registry: MVP S1–S9 (clock/mtf/levels/context), V1–V5 (volume), M1–M3 (measures), and batch-2 regime and EMA/profile skills (§9). stopPath (M4) joins the measures in Wave 22. */
 export const SKILLS: SkillRegistry = createSkillRegistry([
   sessionClockSkill,
   ...MTF_SKILLS,
@@ -42,6 +43,7 @@ export const SKILLS: SkillRegistry = createSkillRegistry([
   ...REGIME_SKILLS,
   ...EMA_PROFILE_SKILLS,
   ...MEASURE_SKILLS,
+  ...STOP_PATH_SKILLS,
 ]);
 
 export function getSkill(ref: string, registry: SkillRegistry = SKILLS): Skill | undefined {

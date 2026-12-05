@@ -11,7 +11,7 @@ export const SKILLS_RUN_OPENAPI_PATHS: Record<string, unknown> = {
         "Discover skills with GET /strategy-lab/skills, then run them by id@major. Point in time: { symbol: \"MES\", timeframe?: \"1m\", at, skills, params? }. " +
         "Trade: { trade_id, skills, params? } (the owner's closed MES trade; its entry time is `at`). No lookahead: only 1m bars whose span ended by `at` " +
         "are visible, and each result states inputs.data_cutoff and bars_used. Feature and label skills (known_at bar-close) run in both modes. " +
-        "After-entry measures (bracketOutcome, levelReach, forwardReturn; known_at after-entry) run only with trade_id, may read bars up to the trade's exit, " +
+        "After-entry measures (bracketOutcome, levelReach, forwardReturn, stopPath; known_at after-entry) run only with trade_id, may read bars up to the trade's exit, " +
         "are marked hindsight, and default side, stop and target from the trade. params is keyed by skill ref and must use the skill's declared parameters; " +
         "unknown skills, undeclared or invalid parameters and measures without a trade are refused with 422. A skill that cannot be computed returns " +
         "status unavailable with a reason, not an error. " +

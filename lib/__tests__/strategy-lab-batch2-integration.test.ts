@@ -140,10 +140,10 @@ const EMA_PROFILE_RECIPE = {
 
 // ---- Registry ---------------------------------------------------------------------------------------------------
 
-test("listSkills returns all 23 skills, sorted, with valid metadata", () => {
+test("listSkills returns all 24 skills, sorted, with valid metadata", () => {
   const metas = listSkills();
-  assert.equal(metas.length, 23);
-  assert.equal(Object.keys(SKILLS).length, 23);
+  assert.equal(metas.length, 24);
+  assert.equal(Object.keys(SKILLS).length, 24);
 
   const ids = metas.map((m) => `${m.id}@${m.version}`);
   const sorted = [...ids].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
