@@ -18,6 +18,7 @@ import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
 import type { SupabaseLike } from "../persistence/supabase-adapter.ts";
 import type { ChartDocument, ChartLevelInput } from "./document.ts";
+import type { ClusterLevelInput } from "./cluster.ts";
 import { seedAnchor, selectWarmup } from "./indicators.ts";
 import type { WarmupNeed } from "./indicators.ts";
 
@@ -71,15 +72,16 @@ export async function defaultResolveLevels(query: { symbol: string; sessionDate:
 }
 
 export type LevelResolution = { ok: true; levels: ChartLevelInput[] } | { ok: false; error: string };
+export type KeyedLevelResolution = { ok: true; levels: ClusterLevelInput[] } | { ok: false; error: string };
 
-/** Turns canonical keys into drawable levels at the chart's time. Unknown or withheld keys say why. */
-export function levelsFromPayload(keys: readonly string[], payload: AgentLevelsPayload, referencePrice: number): LevelResolution {
-  const levels: ChartLevelInput[] = [];
+/** Turns canonical keys into keyed levels at the chart's time. Unknown or withheld keys say why. */
+export function keyedLevelsFromPayload(keys: readonly string[], payload: AgentLevelsPayload, referencePrice: number): KeyedLevelResolution {
+  const levels: ClusterLevelInput[] = [];
   for (const key of keys) {
     const hit = payload.computed.find((c) => c.key === key);
     if (hit) {
       const role: LevelRole = levelRole({ type: key as ComputedLevelType, price: hit.value }, referencePrice);
-      levels.push({ price: hit.value, label: hit.label, role });
+      levels.push({ key, price: hit.value, label: hit.label, role });
       continue;
     }
     const withheld = payload.withheld.find((w) => w.key === key);
@@ -87,6 +89,13 @@ export function levelsFromPayload(keys: readonly string[], payload: AgentLevelsP
     return { ok: false, error: `Unknown level key "${key}". Available at this time: ${payload.computed.map((c) => c.key).join(", ") || "none"}.` };
   }
   return { ok: true, levels };
+}
+
+/** Turns canonical keys into drawable levels at the chart's time. Unknown or withheld keys say why. */
+export function levelsFromPayload(keys: readonly string[], payload: AgentLevelsPayload, referencePrice: number): LevelResolution {
+  const resolved = keyedLevelsFromPayload(keys, payload, referencePrice);
+  if (!resolved.ok) return resolved;
+  return { ok: true, levels: resolved.levels.map(({ price, label, role }) => ({ price, label, role })) };
 }
 
 /** Agent-supplied price levels are marked as such so a reader never mistakes them for computed ones. */

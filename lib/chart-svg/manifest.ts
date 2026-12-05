@@ -21,8 +21,12 @@ export interface ChartRenderManifest {
   bars: { count: number; first: string | null; last: string | null; digest: string };
   /** Warm-up provenance (W14): the extra history the indicators were seeded from. Optional fields are filled by the pipeline. */
   warmup: { bars: number; complete: boolean; from?: string | null; to?: string | null; seed_anchor?: string | null; provider?: string; digest?: string };
-  /** When canonical levels were resolved, and for which mode. */
-  levels?: { mode: "entry" | "chart_end"; as_of: string } | null;
+  /** When canonical levels were resolved, and for which mode. When they were clustered into
+   * shelves (Wave 25 F2), the knobs used and every level the budget cut — never silent. */
+  levels?: {
+    mode: "entry" | "chart_end"; as_of: string;
+    clustered?: { threshold_points: number; max_objects: number; cut: Array<{ key: string; label: string; price: number; as: "shelf" | "line" }> };
+  } | null;
   evidence_refs: RecordRef[];
   sealed: { practice_session_id: string; cursor: string } | null;
   shield: boolean;

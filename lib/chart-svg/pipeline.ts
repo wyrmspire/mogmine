@@ -12,7 +12,9 @@ import { warmupNeed } from "./indicators.ts";
 import { barsDigest, buildRenderManifest } from "./manifest.ts";
 import type { ChartRenderManifest } from "./manifest.ts";
 import { renderChartSvg } from "./render.ts";
-import { defaultLoadAccountEnv, defaultLoadPractice, defaultLoadTrade, defaultResolveLevels, labelAgentLevels, levelSessionDate, levelsFromPayload, loadWarmup, markCanonicalLevels } from "./resolve.ts";
+import { defaultLoadAccountEnv, defaultLoadPractice, defaultLoadTrade, defaultResolveLevels, keyedLevelsFromPayload, labelAgentLevels, levelSessionDate, levelsFromPayload, loadWarmup, markCanonicalLevels, HINDSIGHT_SUFFIX } from "./resolve.ts";
+import { clusterShelves, DEFAULT_CLUSTER_MAX_OBJECTS, DEFAULT_CLUSTER_THRESHOLD_POINTS } from "./cluster.ts";
+import type { ChartShelfInput } from "./document.ts";
 import type { ChartLookups, Lookup } from "./resolve.ts";
 import { sealDocument, shieldDocument } from "./seal.ts";
 import { buildTelemetry, emptyReport } from "./telemetry.ts";
@@ -117,17 +119,46 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   const chartEndAsOf = cursor !== null ? Math.min(cursor, Date.parse(doc.to)) : Date.parse(doc.to);
   const asOf = levelsMode === "entry" ? Math.min(trade ? Date.parse(trade.entry_time) : Date.parse(doc.from), chartEndAsOf) : chartEndAsOf;
   let levels = labelAgentLevels(doc.layers.levels ?? []);
+  let shelves: ChartShelfInput[] = doc.layers.shelves ?? [];
   let levelsInfo: ChartRenderManifest["levels"] = null;
   if (doc.level_keys?.length) {
     const payload = await (lookups.resolveLevels ?? defaultResolveLevels)({ symbol: doc.symbol, sessionDate: levelSessionDate(asOf), asOfIso: new Date(asOf).toISOString() }, { ...who, loader, settlementSource: lookups.settlementSource });
     if (!payload) return fail("unavailable", "Canonical levels could not be computed for this time. Try again, or pass explicit price levels.");
     const reference = levelsMode === "entry" ? (trade ? trade.entry_price : bars[0].close) : bars.at(-1)!.close;
-    const resolved = levelsFromPayload(doc.level_keys, payload, reference);
-    if (!resolved.ok) return fail("invalid", resolved.error);
-    levels = [...markCanonicalLevels(resolved.levels, levelsMode === "chart_end"), ...levels];
-    levelsInfo = { mode: levelsMode, as_of: new Date(asOf).toISOString() };
+    if (doc.cluster_shelves) {
+      // Wave 25 F2 (opt-in): the resolved canonical levels are clustered into shelves + lines
+      // around the same reference their roles were read against. Agent-supplied price levels
+      // and shelves pass through unclustered, exactly as without the flag.
+      const keyed = keyedLevelsFromPayload(doc.level_keys, payload, reference);
+      if (!keyed.ok) return fail("invalid", keyed.error);
+      const clustered = clusterShelves(keyed.levels, {
+        center: reference,
+        thresholdPoints: doc.cluster_shelves.threshold_points,
+        maxObjects: doc.cluster_shelves.max_objects,
+      });
+      levels = [...markCanonicalLevels(clustered.lines, levelsMode === "chart_end"), ...levels];
+      // A shelf is a canonical drawing too: chart-end resolution marks its label as hindsight,
+      // exactly as markCanonicalLevels marks the lines (constituents keep their clean names).
+      const clusteredShelves = levelsMode === "chart_end"
+        ? clustered.shelves.map((shelf) => ({ ...shelf, label: `${shelf.label}${HINDSIGHT_SUFFIX}` }))
+        : clustered.shelves;
+      shelves = [...shelves, ...clusteredShelves];
+      levelsInfo = {
+        mode: levelsMode, as_of: new Date(asOf).toISOString(),
+        clustered: {
+          threshold_points: doc.cluster_shelves.threshold_points ?? DEFAULT_CLUSTER_THRESHOLD_POINTS,
+          max_objects: doc.cluster_shelves.max_objects ?? DEFAULT_CLUSTER_MAX_OBJECTS,
+          cut: clustered.cut,
+        },
+      };
+    } else {
+      const resolved = levelsFromPayload(doc.level_keys, payload, reference);
+      if (!resolved.ok) return fail("invalid", resolved.error);
+      levels = [...markCanonicalLevels(resolved.levels, levelsMode === "chart_end"), ...levels];
+      levelsInfo = { mode: levelsMode, as_of: new Date(asOf).toISOString() };
+    }
   }
-  doc = { ...doc, levels_at: levelsMode, layers: { ...doc.layers, ...(levels.length ? { levels } : {}) } };
+  doc = { ...doc, levels_at: levelsMode, layers: { ...doc.layers, ...(levels.length ? { levels } : {}), ...(shelves.length ? { shelves } : {}) } };
   doc = shieldDocument(doc);
 
   // 5. Render, then describe the render.
