@@ -69,7 +69,7 @@ export function PracticeWorkspaceHome({
 
   return (
     <section className="space-y-3 break-words">
-      <header className="specular-card card-pad space-y-3">
+      <header className="specular-card card-pad space-y-3" data-guide="practice-campaign">
         <p className="eyebrow">Active Practice campaign</p>
         <h1>{account.name}</h1>
         <div className="stat-row">
@@ -91,7 +91,7 @@ export function PracticeWorkspaceHome({
       {listedPasses.length === 0 ? (
         <p className="specular-card card-pad muted">{sessions.length ? "No sessions to resume." : "No historical sessions yet."}</p>
       ) : (
-        <ul className="space-y-3">
+        <ul className="space-y-3" data-guide="practice-passes">
           {listedPasses.map((session) => {
             const summary = computePassSummary(session, account, trades, rOpts);
             return (
@@ -114,11 +114,11 @@ export function PracticeWorkspaceHome({
         </ul>
       )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-secondary" disabled={!store.saved} onClick={() => onNewSession(account.id)}>+ New historical session</button>
+        <button type="button" className="btn-secondary" disabled={!store.saved} onClick={() => onNewSession(account.id)} data-guide="practice-new-session">+ New historical session</button>
         <button type="button" className="btn-ghost" onClick={onOpenCampaigns}>Open campaign directory</button>
       </div>
       {unlinked.length > 0 && (
-        <section className="specular-card card-pad space-y-2">
+        <section className="specular-card card-pad space-y-2" data-guide="practice-unlinked">
           <h2>Unlinked practice trades</h2>
           <p className="muted text-sm">{unlinked.length} {unlinked.length === 1 ? "trade" : "trades"} on this account {unlinked.length === 1 ? "isn't" : "aren't"} in any pass, so {unlinked.length === 1 ? "it doesn't" : "they don't"} count toward pass reps.</p>
           <ul className="space-y-2">

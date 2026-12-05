@@ -13,7 +13,7 @@ export function PlaybookEvidenceStrip({ evidence }: { evidence: ThreeTierPlayboo
   };
 
   return (
-    <div className="playbook-evidence-strip" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 16 }}>
+    <div className="playbook-evidence-strip" data-guide="playbook-evidence" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12, marginTop: 16 }}>
       {/* Lab Tier */}
       <div className="specular-card evidence-tier lab-tier" style={{ padding: 12, borderRadius: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>

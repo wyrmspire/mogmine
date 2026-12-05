@@ -308,7 +308,7 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         </div>
       )}
 
-      <section className="day-review-trades" data-slot="review-cards" aria-label="Trades this day">
+      <section className="day-review-trades" data-slot="review-cards" aria-label="Trades this day" data-guide="day-trades">
         <ReviewCardStyles />
         {candidates.length === 0 && <p className="day-review-empty">No trades logged for this session. A day without trades is still a review — write what you saw.</p>}
         {candidates.length > 0 && !hasLinkedCards && <p className="day-review-empty">No trades linked to this review yet. Check any trade below to include it.</p>}
@@ -340,7 +340,7 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         </ul>
       </section>
 
-      <section className="day-review-plans" aria-label="Plans today">
+      <section className="day-review-plans" aria-label="Plans today" data-guide="day-plans">
         <div className="day-review-plans-head">
           <h2>Session plans</h2>
           {!passId && <Link href={`/?date=${date}`}>Open day →</Link>}
@@ -378,7 +378,7 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         />
       ))}
 
-      <section className="day-review-lesson">
+      <section className="day-review-lesson" data-guide="day-lesson">
         <label>
           <span>{passId ? "Lesson for the next pass" : "Lesson for tomorrow"}</span>
           <textarea
@@ -393,7 +393,7 @@ function DayReview({ scope, persistence, scopedPlans, scopedTrades }: ScopedRevi
         <small className="num">{saveState === "idle" ? "Commentary only · no prices or R · " : `${saveText} · `}{lessonDraft.length}/{DAILY_REVIEW_LIMITS.lesson}</small>
       </section>
 
-      <div className="day-review-actions">
+      <div className="day-review-actions" data-guide="day-done">
         <button type="button" className="btn-primary" style={{ minHeight: 44 }} aria-pressed={done} onClick={toggleDone}>
           {passId ? (done ? "✓ Pass reviewed" : "Complete pass review") : (done ? "✓ Done for the day" : "Done for the day")}
         </button>

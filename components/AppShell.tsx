@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{save.text}</span>
           </span>
           <button type="button" className="icon-button" style={{ minHeight: 44, minWidth: 44 }} aria-pressed={prefs.shield} aria-label={prefs.shield ? "Shield mode on: dollars hidden. Tap to show dollars." : "Shield mode off. Tap to hide dollars."} title="Shield mode: hide dollars and size" onClick={() => setPrefs({ shield: !prefs.shield })}>{icons.shield}</button>
-          <button type="button" className="icon-button topbar-add-desktop" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade">＋</button>
+          <button type="button" className="icon-button topbar-add-desktop" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade" data-guide="add-trade">＋</button>
           <AgentKeysLink />
           <SignOutButton />
         </div>
@@ -121,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <nav className="dock" aria-label="Bottom dock navigation">
         {nav.slice(0, 2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{badgeForItem(item)}</Link>)}
-        <button type="button" className="dock-add" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade"><span className="plus" aria-hidden="true">＋</span></button>
+        <button type="button" className="dock-add" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade" data-guide="add-trade"><span className="plus" aria-hidden="true">＋</span></button>
         {nav.slice(2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{badgeForItem(item)}</Link>)}
       </nav>
 

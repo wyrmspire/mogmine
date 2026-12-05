@@ -334,7 +334,7 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
             </div>
           </div>
 
-          <fieldset className="price-ladder" aria-label="Prices">
+          <fieldset className="price-ladder" aria-label="Prices" data-guide="trade-prices">
             <PriceRow id="entry-price" label="Entry" value={draft.entryPrice} placeholder="6844.25" step={step} error={showPrice("entryPrice")} onChange={(value) => change({ entryPrice: value })} onStep={(ticks) => stepPrice("entryPrice", ticks)} />
             {!isOpenDraft && !partials.legged && <PriceRow id="exit-price" label="Exit" value={draft.exitPrice} placeholder="6849.00" step={step} error={showPrice("exitPrice")} onChange={(value) => change({ exitPrice: value })} onStep={(ticks) => stepPrice("exitPrice", ticks)} />}
             <PriceRow id="stop-price" label="Stop" optional value={draft.stopPrice} placeholder={draft.direction === "LONG" ? "below entry" : "above entry"} step={step} error={showPrice("stopPrice")} onChange={(value) => change({ stopPrice: value })} onStep={(ticks) => stepPrice("stopPrice", ticks)} />
@@ -441,7 +441,7 @@ function WorkspaceTradeSheet({ workspace }: { workspace: WorkspaceId }) {
             </label>
             <p className="notes-hint">Commentary only — prices, stop, risk and R are saved above.</p>
           </div>
-          <button className="btn-primary btn-block" type="submit" disabled={!accounts.hydrated || !destination || retryMismatch} style={{ marginTop: 14 }}>{isOpenDraft ? "Save open trade and open chart" : "Save trade and open chart"}</button>
+          <button className="btn-primary btn-block" type="submit" data-guide="trade-save" disabled={!accounts.hydrated || !destination || retryMismatch} style={{ marginTop: 14 }}>{isOpenDraft ? "Save open trade and open chart" : "Save trade and open chart"}</button>
         </form>
       </section>
     </div>

@@ -119,7 +119,7 @@ export function DrillScreen() {
       <div className="page drill-page">
         <div className="page-head"><div><span className="eyebrow">Drills</span><h1>Take it?</h1><p>Judge your own older trades from the chart at entry. The result shows after you answer.</p></div></div>
         <DrillStatusBanners online={online} saved={saved} quarantinedCount={journal.quarantined.length} onRetry={retryBars} />
-        <div className="specular-card card-pad drill-decks">
+        <div className="specular-card card-pad drill-decks" data-guide="drill-decks">
           <button type="button" className="btn-primary" disabled={!warm.trade_ids.length} onClick={() => start(warm, "Warm-up")} aria-label={`Start Warm-up drill, ${warm.trade_ids.length} ${warm.trade_ids.length === 1 ? "trade" : "trades"}`}>
             Warm-up · {warm.trade_ids.length} {warm.trade_ids.length === 1 ? "trade" : "trades"}
           </button>
@@ -230,7 +230,7 @@ function DrillCard({ trade, stored, answer, showPlaybook, zone, privacy, onAnswe
         {showPlaybook && <span>{playbookName(trade.playbook_id)}</span>}
         <span className="muted">{answer ? "Revealed" : "Sealed at entry"}</span>
       </div>
-      <div className="chart-frame drill-chart">
+      <div className="chart-frame drill-chart" data-guide="drill-chart">
         {answer
           ? <TradeChart trade={trade} bars={stored.candles} timeframe={timeframe} marks={marks} zone={zone} privacy={privacy} />
           : frontBars.length
@@ -239,7 +239,7 @@ function DrillCard({ trade, stored, answer, showPlaybook, zone, privacy, onAnswe
       </div>
       <div className="card-pad">
         {!answer ? (
-          <div className="drill-answers" role="group" aria-label="Would you take this trade?">
+          <div className="drill-answers" role="group" aria-label="Would you take this trade?" data-guide="drill-answers">
             {ANSWERS.map(([value, label]) => (
               <button
                 key={value}
@@ -254,7 +254,7 @@ function DrillCard({ trade, stored, answer, showPlaybook, zone, privacy, onAnswe
             ))}
           </div>
         ) : (
-          <div className="drill-reveal" role="status" aria-live="polite">
+          <div className="drill-reveal" role="status" aria-live="polite" data-guide="drill-reveal">
             <p className="num">
               <b>{formatR(r)}</b>
               {process && <span> · rules {process === "clean" ? "followed (clean)" : "broken"}</span>}
@@ -370,7 +370,7 @@ function drillAccuracy(records: readonly DrillRecord[], trades: readonly TradeRe
 function ScoreCard({ score, accuracy }: { score: ReturnType<typeof takeVsPass>; accuracy: { accurate: number; graded: number } }) {
   const answered = score.take.n + score.smaller.n + score.pass.n + score.noR;
   return (
-    <div className="specular-card card-pad drill-score num" role="region" aria-label="Drill score summary">
+    <div className="specular-card card-pad drill-score num" role="region" aria-label="Drill score summary" data-guide="drill-score">
       <span className="eyebrow">Your read</span>
       {score.ready ? (
         <p>Take it: {formatR(score.take.avgR)} avg (n {score.take.n}) · Pass: {formatR(score.pass.avgR)} avg (n {score.pass.n})</p>
