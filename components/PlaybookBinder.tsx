@@ -38,7 +38,7 @@ function tileStatsText(card: PlaybookCardData, summary: SummaryStats | undefined
 
 export function PlaybookModeTabs({ active }: { active: "binder" | "lab" }) {
   return (
-    <nav className="lab-mode" aria-label="Playbook views">
+    <nav className="lab-mode" aria-label="Playbook views" data-guide="playbook-views">
       <Link href="/playbooks" aria-current={active === "binder" ? "page" : undefined} style={{ minHeight: 44 }}>Binder</Link>
       <Link href="/playbooks/lab" aria-current={active === "lab" ? "page" : undefined} style={{ minHeight: 44 }}>Lab</Link>
     </nav>
@@ -118,10 +118,10 @@ export function PlaybookBinder() {
       <PlaybookModeTabs active="binder" />
       <div className="page-head">
         <div><span className="eyebrow">Binder</span><h1>Playbooks</h1><p>Each setup, its best example and how it has gone.</p></div>
-        <Link className="btn-secondary" href="/tune#playbooks" aria-label="Edit playbooks in Tune" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>Edit playbooks</Link>
+        <Link className="btn-secondary" href="/tune#playbooks" aria-label="Edit playbooks in Tune" data-guide="playbook-edit" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>Edit playbooks</Link>
       </div>
       {view.cards.length ? (
-        <ul className="binder-grid">
+        <ul className="binder-grid" data-guide="playbook-grid">
           {view.cards.map((card) => {
             const tileStats = tileStatsText(card, summaryByPlaybook.get(card.playbook_id), prefs.shield);
             return (

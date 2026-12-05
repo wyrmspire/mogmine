@@ -55,8 +55,8 @@ export function MemoryScreen() {
     if (await persist(result.value)) setMode(null);
   }
 
-  const section = (title: string, list: MemoryEntry[], empty: string) => (
-    <section className="memory-group" aria-label={title}>
+  const section = (title: string, list: MemoryEntry[], empty: string, anchor?: string) => (
+    <section className="memory-group" aria-label={title} data-guide={anchor}>
       <h2>{title} <span className="muted">({list.length})</span></h2>
       {list.length === 0 ? <p className="muted">{empty}</p> : list.map((entry) => <MemoryCard key={entry.id} entry={entry} onAction={act} />)}
     </section>
@@ -66,7 +66,7 @@ export function MemoryScreen() {
     <div className="page">
       <div className="page-head">
         <div><span className="eyebrow">Memory</span><h1>What your agent and you remember</h1></div>
-        <button type="button" className="btn-primary" onClick={() => { setError(null); setMode({ type: "add" }); }}>Add a memory</button>
+        <button type="button" className="btn-primary" onClick={() => { setError(null); setMode({ type: "add" }); }} data-guide="memory-add">Add a memory</button>
       </div>
       <p className="muted">Your agent can only propose. Nothing becomes a lasting rule until it is confirmed, and you can reject or replace anything.</p>
       {activeGoals.length > 0 && <p className="muted">Active goals: {activeGoals.map((goal) => goal.title).join(" · ")}</p>}
@@ -81,7 +81,7 @@ export function MemoryScreen() {
         </section>
       )}
       {error && !mode && <p className="memory-error" role="alert">{error}</p>}
-      <div className="memory-filters">
+      <div className="memory-filters" data-guide="memory-filters">
         <label className="muted" htmlFor="memory-filter-kind">Kind</label>
         <select id="memory-filter-kind" value={filter.kind} onChange={(event) => setFilter({ ...filter, kind: event.target.value as MemoryKind | "all" })}>
           <option value="all">All kinds</option>
@@ -93,8 +93,8 @@ export function MemoryScreen() {
         </select>
       </div>
       {!memories.hydrated ? <p className="muted">Loading memory…</p> : <>
-        {section("Needs review", groups.review, "Nothing is waiting for you.")}
-        {section("Confirmed", groups.confirmed, "No confirmed memories yet.")}
+        {section("Needs review", groups.review, "Nothing is waiting for you.", "memory-needs-review")}
+        {section("Confirmed", groups.confirmed, "No confirmed memories yet.", "memory-confirmed")}
         {groups.closed.length > 0 && (
           <details className="memory-group">
             <summary>Superseded and rejected ({groups.closed.length})</summary>

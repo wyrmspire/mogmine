@@ -40,7 +40,7 @@ export function WeekNotes({ goal, goals, reviews, week }: { goal: Goal | undefin
     showToast(stored ? `Focus set for ${next.period}.` : "Could not create next week's focus.");
   };
   const savedAt = saved?.updated_at ?? goal?.review?.saved_at;
-  return <section className="card card-pad dev-notes" aria-label="Review notes">
+  return <section className="card card-pad dev-notes" aria-label="Review notes" data-guide="week-notes">
     <div className="card-head"><h3>Review notes</h3>{savedAt && <span>{legacyOnly ? "Earlier notes, saved " : "Saved "}{new Date(savedAt).toLocaleString()}</span>}</div>
     {!goal && <p className="dev-muted">No focus was set for this week. Your notes still save on their own.</p>}
     {FIELDS.map(({ key, label, rows, max }) => <label className="field" key={key}><span>{label}</span>

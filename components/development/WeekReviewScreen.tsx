@@ -26,7 +26,7 @@ export function WeekReviewScreen({ week }: { week: string }) {
     <div className="page-head">
       <div>
         <span className="eyebrow">Weekly review</span>
-        <div className="dev-week-nav">
+        <div className="dev-week-nav" data-guide="week-nav">
           <Link className="btn-secondary dev-step" href={`/development/week/${shiftWeekId(week, -1)}`} aria-label="Previous week">‹</Link>
           <h1 className="num">{week}</h1>
           {week < nowWeek ? <Link className="btn-secondary dev-step" href={`/development/week/${shiftWeekId(week, 1)}`} aria-label="Next week">›</Link>
@@ -41,7 +41,7 @@ export function WeekReviewScreen({ week }: { week: string }) {
       {monthGoal && <p className="dev-muted">Serves this month: {monthGoal.title}</p>}
     </GoalSlot>
     <h2 className="dev-section">The week, day by day</h2>
-    <div className="dev-days" role="list">{shown.map((day) => <div role="listitem" key={day.date}><WeekDayPanel day={day} today={today} /></div>)}</div>
+    <div className="dev-days" role="list" data-guide="week-days">{shown.map((day) => <div role="listitem" key={day.date}><WeekDayPanel day={day} today={today} /></div>)}</div>
     <WeekNotes key={`${week}-${weekGoal?.id ?? "none"}`} goal={weekGoal} goals={goals} reviews={weekReviews} week={week} />
   </div>;
 }

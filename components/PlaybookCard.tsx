@@ -89,7 +89,7 @@ export function PlaybookCard({ data, example, shield, zone }: {
   const failed = current?.failed ?? false;
 
   return (
-    <article className="specular-card playbook-card" aria-label={`${data.name} playbook card, viewing ${side} side`}>
+    <article className="specular-card playbook-card" data-guide="playbook-card" aria-label={`${data.name} playbook card, viewing ${side} side`}>
       <header className="playbook-card-head">
         <span className="eyebrow">Playbook</span>
         <h2>{data.name}</h2>

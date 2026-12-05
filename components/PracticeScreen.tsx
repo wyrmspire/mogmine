@@ -94,7 +94,7 @@ function NewPassForm({ zone, onCreate, onCancel }: {
     onCreate({ title: title.trim() || `Replay ${date}`, market_date: date, cursor_time: cursor.toISOString() });
   };
   return (
-    <form className="card card-pad" onSubmit={submit} style={{ display: "grid", gap: 12 }} aria-labelledby="new-pass-title">
+    <form className="card card-pad" onSubmit={submit} style={{ display: "grid", gap: 12 }} aria-labelledby="new-pass-title" data-guide="practice-new-pass">
       <h2 id="new-pass-title" style={{ margin: 0 }}>New historical session</h2>
       <label className="field"><span>Title</span><input value={title} maxLength={200} placeholder={`Replay ${date}`} onChange={(event) => setTitle(event.target.value)} /></label>
       <label className="field"><span>Market date</span><input type="date" value={date} required onChange={(event) => setDate(event.target.value)} /></label>

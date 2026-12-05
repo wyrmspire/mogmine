@@ -108,7 +108,7 @@ function DaysStrip({ focusDate }: { focusDate: string }) {
   const [today] = useState(() => sessionDate(Date.now()));
   const days = useMemo(() => recentTradingDays(today), [today]);
   return (
-    <nav className="review-days" aria-label="Last 14 trading days">
+    <nav className="review-days" aria-label="Last 14 trading days" data-guide="review-days">
       <ol className="review-days-track">
         {days.map((date) => {
           const status = dayStatus(reviews, date);
@@ -366,7 +366,7 @@ function ReviewHub() {
               {dayChips}
               <p className="eyebrow" id="review-keyboard-hint" style={{ marginBottom: 8 }}>J/K move · Enter open · Esc clear</p>
               <p className="visually-hidden">Keyboard: J or Down moves to the next trade, K or Up to the previous trade, Enter opens the selected trade, and Escape clears focus.</p>
-              <section ref={queueCardRef} tabIndex={-1} className="specular-card queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`} aria-describedby="review-keyboard-hint">
+              <section ref={queueCardRef} tabIndex={-1} className="specular-card queue-card" aria-label={`Trade ${position + 1} of ${ids.length}`} aria-describedby="review-keyboard-hint" data-guide="review-queue-card">
                 <div className="queue-progress" role="progressbar" aria-valuenow={position + 1} aria-valuemin={1} aria-valuemax={ids.length} aria-label={`Review progress, trade ${position + 1} of ${ids.length}`}><i style={{ width: `${(position / ids.length) * 100}%` }} /></div>
                 <div className="queue-head">
                   <span className="row-main">
@@ -404,7 +404,7 @@ function ReviewHub() {
                 <ReviewChart key={trade.id} trade={trade} sealed={sealed} zone={prefs.timeZone} privacy={prefs.shield} />
 
                 {sealed ? (
-                  <div className="blind-ask">
+                  <div className="blind-ask" data-guide="review-take-again">
                     <h3>Take it again?</h3>
                     <p>Judge the entry before you see how it ended. The result stays hidden until you answer.</p>
                     <SealedMood trade={trade} />
@@ -421,14 +421,14 @@ function ReviewHub() {
                 <div className="queue-foot">
                   <button type="button" className="btn-ghost" style={{ minHeight: 44, minWidth: 44 }} onClick={advance} aria-label="Skip trade">Skip</button>
                   <Link className="btn-secondary" style={{ minHeight: 44, minWidth: 44, display: "inline-flex", alignItems: "center", justifyContent: "center" }} href={`/trades/${trade.id}`} onClick={() => rememberList({ ids, label: "Review queue", href: "/review" })}>{sealed ? "Chart later" : "Full chart"}</Link>
-                  <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} disabled={sealed} onClick={finish} aria-label="Mark trade reviewed">Reviewed ✓</button>
+                  <button type="button" className="btn-primary" style={{ minHeight: 44, minWidth: 44 }} disabled={sealed} onClick={finish} aria-label="Mark trade reviewed" data-guide="review-finish">Reviewed ✓</button>
                 </div>
               </section>
 
               <div className="card card-pad" style={{ marginTop: 14 }}>
                 <div className="toggle-row">
                   <span>Blind review<small>Hide the result until you have judged the entry. Works best on trades older than a week.</small></span>
-                  <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.blindReview} aria-label="Blind review" onClick={() => setPrefs({ blindReview: !prefs.blindReview })}><span className="switch" data-checked={prefs.blindReview} aria-hidden="true" /></button>
+                  <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.blindReview} aria-label="Blind review" data-guide="review-blind" onClick={() => setPrefs({ blindReview: !prefs.blindReview })}><span className="switch" data-checked={prefs.blindReview} aria-hidden="true" /></button>
                 </div>
               </div>
             </>

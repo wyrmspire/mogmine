@@ -17,7 +17,7 @@ export function GoalSlot({ goal, horizon, period, parentGoalId, heading, emptyTe
 }) {
   const [creating, setCreating] = useState(false);
   if (goal) return <GoalCard goal={goal} data={data} accounts={accounts} playbooks={playbooks} heading={heading}>{children}</GoalCard>;
-  return <section className="card card-pad dev-goal" aria-label={heading}>
+  return <section className="card card-pad dev-goal" aria-label={heading} data-guide={horizon === "month" ? "dev-month-goal" : "dev-week-goal"}>
     <div className="card-head"><h3>{heading}</h3></div>
     {creating
       ? <GoalEditor initial={initial ?? emptyDraft()} accounts={accounts} playbooks={playbooks} saveLabel="Set it" onCancel={() => setCreating(false)}

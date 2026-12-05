@@ -419,7 +419,7 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
         <div className="trade-list">{list.map((item) => <TradeRow key={item.id} trade={item} zone={zone} shield={prefs.shield} current={item.id === trade.id} />)}</div>
       </aside>
 
-      <section className="detail-main">
+      <section className="detail-main" data-guide="trade-chart">
         <div className="trade-header" data-process={processRead(trade) ?? undefined} onPointerDown={(event) => { swipeStart.current = { x: event.clientX, y: event.clientY }; }} onPointerUp={onSwipeEnd} onPointerCancel={() => { swipeStart.current = null; }}>
           <Link className="nav-button" href={backHref} aria-label={`Back to ${listLabel}`}>←</Link>
           <div className="head-main">
@@ -584,7 +584,7 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
           {!open && (
             <div className="exit-reason-detail-row">
               <span className="exit-reason-label">HOW DID IT END?</span>
-              <div className="chip-row" role="group" aria-label="How did it end?">
+              <div className="chip-row" role="group" aria-label="How did it end?" data-guide="trade-exit-reason">
                 {EXIT_REASONS.map((reason) => {
                   const selected = trade.exit_reason === reason.value;
                   return (
@@ -648,7 +648,7 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
         </div>
         {!trade.is_sample && <AccountSelect className="field account-pick" value={trade.account_id} onChange={(id) => updateTrade(trade.id, { account_id: id })} />}
         <MoodCard trade={trade} onEdit={() => setMoodOpen(true)} />
-        <div className="review-actions">
+        <div className="review-actions" data-guide="trade-review-actions">
           <button type="button" className="icon-button" aria-pressed={trade.flagged} aria-label={trade.flagged ? "Flagged for the weekly review. Tap to unflag." : "Flag for the weekly review"} title="Flag for the weekly review" onClick={() => updateTrade(trade.id, { flagged: !trade.flagged })}><span aria-hidden="true">⚑</span></button>
           {trade.review_status === "reviewed"
             ? <button type="button" className="btn-secondary" onClick={() => updateTrade(trade.id, { review_status: "new" })}>Reviewed ✓ · Reopen</button>

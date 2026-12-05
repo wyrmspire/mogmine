@@ -23,11 +23,11 @@ export function DevelopmentScreen() {
       emptyText={monthGoal ? "Pick this week's focus. It serves the month's objective." : "Pick this week's focus."} data={data} accounts={accounts} playbooks={playbooks}>
       {weekGoal?.review && <p className="dev-muted">Weekly review saved. Next focus: {weekGoal.review.next_focus || "not set"}.</p>}
     </GoalSlot>
-    <div className="dev-enter card card-pad">
+    <div className="dev-enter card card-pad" data-guide="dev-weekly-review">
       <div><h3>Weekly review</h3><p className="dev-muted">Sit down with the whole week: every day side by side, then decide next week.</p></div>
       <Link className="btn-primary" href={`/development/week/${week}`}>Enter this week</Link>
     </div>
-    <h2 className="dev-section">History</h2>
+    <h2 className="dev-section" data-guide="dev-history">History</h2>
     <GoalHistory goals={goals} currentMonth={month} currentWeek={week} data={data} />
   </div>;
 }
