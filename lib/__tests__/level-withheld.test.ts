@@ -37,7 +37,7 @@ test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH, PDL, ONH, ONL; the
     ["s1", "no-settlement", 0], ["r2", "no-settlement", 0], ["s2", "no-settlement", 0],
   ]);
   assert.equal(withheldText(report.withheld),
-    `PDH, PDL: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded · ADR High, ADR Low, ADR inner high, ADR inner low: ${adrMissing} bars missing across the prior 14 sessions · PDC, PP, R1, S1, R2, S2: no Yahoo 1d settlement (prior session)`);
+    `PDH, PDL: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded · ADR High, ADR Low, ADR inner high, ADR inner low: ${adrMissing} bars missing across the prior 14 sessions · PDC, PP, R1, S1, R2, S2: no settlement from any source (prior session)`);
 });
 
 test("whole windows still draw every candle level except the unloaded week, ADR history and settlement", () => {
