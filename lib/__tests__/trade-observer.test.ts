@@ -94,7 +94,7 @@ for (const { name, candles, findings, excursions } of golden) {
     const result = observeTrade(derived, bars(candles).reverse());
     assert.deepEqual(result.findings, findings);
     assert.deepEqual(result.excursions,
-      excursions ? { maePrice: excursions[0], mfePrice: excursions[1], coverage: "partial" } : null);
+      excursions ? { maePrice: excursions[0], mfePrice: excursions[1], coverage: "partial", basis: "all_fills" } : null);
     assert.equal(result.coverage, name === "ex-nottaken" ? "missing" : "partial");
     assert.equal(result.hindsight.last_stop_touch, null);
     const empty = observeTrade(derived, []);
@@ -154,7 +154,7 @@ test("a bar during a flat gap after a full exit cannot prove a later position cr
   ]));
   assert.deepEqual(result.findings, []);
   // The 15:46 entry bar is excluded, leaving one inside bar (15:47).
-  assert.deepEqual(result.excursions, { maePrice: 7597, mfePrice: 7601, coverage: "partial" });
+  assert.deepEqual(result.excursions, { maePrice: 7597, mfePrice: 7601, coverage: "partial", basis: "all_fills" });
 });
 
 test("an open trade uses completed bars and keeps its newest bar and excursions provisional", () => {
@@ -379,7 +379,7 @@ test("an exact bar-open entry is excluded from the hold (R-POST-1) and an exact 
   assert.equal(result.coverage, "complete");
   assert.deepEqual(result.findings, []);
   // The entry and exit bars are outside the hold. Only the 15:35 bar contributes.
-  assert.deepEqual(result.excursions, { maePrice: 7598, mfePrice: 7603, coverage: "partial" });
+  assert.deepEqual(result.excursions, { maePrice: 7598, mfePrice: 7603, coverage: "partial", basis: "all_fills" });
 });
 
 test("a short uses lows for its target and MFE and highs for its stop and MAE", () => {
@@ -395,7 +395,7 @@ test("a short uses lows for its target and MFE and highs for its stop and MAE", 
   const result = observeTrade(deriveTrade(doc), bars([
     ["15:34", 7599, 7601], ["15:35", 7595, 7606], ["15:36", 7589, 7601], ["15:41", 7600, 7605],
   ]));
-  assert.deepEqual(result.excursions, { maePrice: 7606, mfePrice: 7589, coverage: "partial" });
+  assert.deepEqual(result.excursions, { maePrice: 7606, mfePrice: 7589, coverage: "partial", basis: "all_fills" });
   assert.deepEqual(result.findings, [
     finding("stop_traded_through", "15:35", 7605, 0),
     finding("target_traded_through", "15:36", 7590, "t1"),

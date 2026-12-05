@@ -110,9 +110,9 @@ test("zero inside bars give null and one gives a partial excursion after excludi
 
   // Exit at 15:32:00: only the 15:31 bar is inside.
   const one = observeTrade(deriveTrade(tradeDoc("short", 7410, { t: "2026-11-23T15:30:00Z", price: 7400 }, { t: "2026-11-23T15:32:00Z", price: 7401 })), candles);
-  assert.deepEqual(one.excursions, { maePrice: 7402, mfePrice: 7396, coverage: "partial" });
+  assert.deepEqual(one.excursions, { maePrice: 7402, mfePrice: 7396, coverage: "partial", basis: "all_fills" });
   assert.deepEqual(stopFindings(one.findings), []);
-  assert.deepEqual(excursions({ direction: "SHORT", entry_time: "2026-11-23T15:30:00Z", exit_time: "2026-11-23T15:32:00Z", entry_price: 7400, exit_price: 7401, symbol: "MES" }, candles), one.excursions);
+  assert.deepEqual(excursions({ direction: "SHORT", entry_time: "2026-11-23T15:30:00Z", exit_time: "2026-11-23T15:32:00Z", entry_price: 7400, exit_price: 7401, symbol: "MES" }, candles), { ...one.excursions, basis: "entry" });
 });
 
 test("FB-1 + SM-1: a shifted entry's matched bar is excluded, and the stated minute's bar is an inside bar and checked", () => {

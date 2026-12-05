@@ -283,8 +283,8 @@ test("MOGMINE-BLUEPRINT §6: 11-step end-to-end trading-day lifecycle", async ()
   assert.equal(closedDerived.initial_risk_cents, 7_500);
   assert.equal(closedDerived.r_multiple, 4); // stop-width multiple != Account Result R (1.0)
   assert.equal(stopAtExit(closedDerived)?.price, 7002.5);
-  assert.deepEqual(closedObserved.excursions, directExcursions);
-  assert.deepEqual(directExcursions, { maePrice: 6997, mfePrice: 7019, coverage: "complete" });
+  assert.deepEqual(closedObserved.excursions, { ...directExcursions, basis: "all_fills" });
+  assert.deepEqual(directExcursions, { maePrice: 6997, mfePrice: 7019, coverage: "complete", basis: "entry" });
   assert.equal(riskCents(closedTrade), 7_500);
   assert.equal(riskR(closedTrade, 30_000), 0.25);
   assert.equal(resultR(closedTrade, 30_000), 1);

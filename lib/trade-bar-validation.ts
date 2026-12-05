@@ -432,7 +432,7 @@ export function observeTrade(derived: DerivedTrade, candles: Candle[], barMinute
   if (closed) {
     const fillPrices = fills.filter((fill) => isWholeQuantity(fill.qty)).map((fill) => fill.price);
     result.excursions = excursionsFromBars(direction, inside, fillPrices,
-      inside.length === expected.length ? "complete" : "partial");
+      inside.length === expected.length ? "complete" : "partial", "all_fills");
 
     const sessionClose = sessionCloseUtc(exit);
     const sessionBars = bars.filter((bar) => bar.time > exit && bar.time + barMs <= sessionClose

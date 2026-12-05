@@ -39,6 +39,7 @@ test("weekday intra-session expected bars and excursions are unchanged", () => {
   const held = trade(entry, exit);
   assert.equal(validateTradeAgainstBars(held, candles).coverage, "complete");
   assert.equal(excursions(held, candles)?.coverage, "complete");
+  assert.equal(excursions(held, candles)?.basis, "entry");
 });
 
 test("regular MES hours follow New York across both DST offsets", () => {
@@ -107,7 +108,7 @@ test("one valid fully in-hold candle yields partial extrema; no inside candles y
   const held = trade(start + 10_000, start + 2 * minute + 20_000);
   const middle = bar(start + minute, 104, 96);
   const measured = excursions(held, [middle]);
-  assert.deepEqual(measured, { maePrice: 96, mfePrice: 104, coverage: "partial" });
+  assert.deepEqual(measured, { maePrice: 96, mfePrice: 104, coverage: "partial", basis: "entry" });
   assert.equal(excursions(held, [{ ...middle, high: NaN }]), null);
   assert.equal(validateTradeAgainstBars(held, [middle]).coverage, "partial");
   assert.equal(excursions(held, []), null);
@@ -123,6 +124,6 @@ test("MES overnight short uses available fully in-hold bars without fabricating 
   assert.ok(isClosed(held));
   const candles = [bar(entry + minute, 100, 96), bar(entry + 2 * minute, 100, 97)];
   const measured = excursions(held, candles);
-  assert.deepEqual(measured, { maePrice: 100, mfePrice: 96, coverage: "partial" });
+  assert.deepEqual(measured, { maePrice: 100, mfePrice: 96, coverage: "partial", basis: "entry" });
   assert.equal(validateTradeAgainstBars(held, candles).coverage, "partial");
 });
