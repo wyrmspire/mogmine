@@ -41,6 +41,7 @@ export interface SettlementQuote {
   price: number;
   source: string;
   isProxy: boolean;
+  alternatives?: Array<{ source: string; price: number }>;
 }
 
 const ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });

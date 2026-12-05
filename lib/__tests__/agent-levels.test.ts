@@ -176,7 +176,7 @@ test("provenance names the provider, the 1m timeframe and both calculation versi
   const payload = await levelsAt("2026-11-25T15:30:00.000Z");
   assert.deepEqual(payload.provenance, {
     provider: "yahoo_finance", timeframe: "1m", levels_calc_version: "lv-1", indicators_calc_version: "session-indicators-v1",
-    as_of: "2026-11-25T15:30:00.000Z", session_date: SESSION,
+    as_of: "2026-11-25T15:30:00.000Z", session_date: SESSION, settlement: null,
   });
   assert.equal(payload.symbol, "MES");
 });

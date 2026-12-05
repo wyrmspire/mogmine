@@ -248,6 +248,15 @@ export const MarketTopUpInputSchema: OpenApiSchema = {
   not: forbidFields(["open", "high", "low", "close", "volume", "bars", "candles", "price"]),
 };
 
+export const RecordSettlementInputSchema: OpenApiSchema = {
+  ...strictObj({
+    symbol: { type: "string", enum: ["MES", "MNQ"] },
+    session_date: { type: "string", format: "date" },
+    price: { type: "number", exclusiveMinimum: 0, multipleOf: 0.25 },
+  }, ["symbol", "session_date", "price"]),
+  description: "Trader-stated CME settlement for a real session date. Price must be on the 0.25 tick.",
+};
+
 export const TradingViewBarInputSchema: OpenApiSchema = {
   ...strictObj({
     confirmed: { const: true },
@@ -440,6 +449,7 @@ export const AGENT_COMPONENT_SCHEMAS: Record<string, OpenApiSchema> = {
   PlaybookInput: PlaybookInputSchema,
   TradeCheckInput: TradeCheckInputSchema,
   MarketTopUpInput: MarketTopUpInputSchema,
+  RecordSettlementInput: RecordSettlementInputSchema,
   TradingViewBarInput: TradingViewBarInputSchema,
   TradingViewAck: TradingViewAckSchema,
   TradingViewError: TradingViewErrorSchema,

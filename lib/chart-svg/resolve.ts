@@ -12,6 +12,7 @@ import type { Candle, TradeRecord } from "../trades.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { buildAgentLevels } from "../agent/levels.ts";
 import { defaultSettlementSource } from "../agent/settlement.ts";
+import type { LevelsSettlementSource } from "../agent/settlement.ts";
 import type { AgentLevelsPayload, LevelsCandleSource } from "../agent/levels.ts";
 import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
@@ -31,6 +32,7 @@ export interface ChartLookups {
   loadAccountEnv?: (id: string, who: Lookup) => Promise<AccountEnv | null>;
   /** Canonical levels at `asOfIso` for the chart's session. Null when they cannot be computed. */
   resolveLevels?: (query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string }) => Promise<AgentLevelsPayload | null>;
+  settlementSource?: LevelsSettlementSource;
 }
 
 function commandsFor(who: Lookup): JournalCommands {
@@ -56,14 +58,14 @@ export async function defaultLoadAccountEnv(id: string, who: Lookup): Promise<Ac
   } catch { return null; }
 }
 
-export async function defaultResolveLevels(query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string }): Promise<AgentLevelsPayload | null> {
+export async function defaultResolveLevels(query: { symbol: string; sessionDate: string; asOfIso: string }, who: Lookup & { loader: CandleLoader; tokenId: string; settlementSource?: LevelsSettlementSource }): Promise<AgentLevelsPayload | null> {
   const source: LevelsCandleSource = async (symbol, from, to, tf) => {
     const loaded = await loadAgentCandles(who.loader, { symbol, timeframe: tf, from, to }, who.tokenId);
     if (!loaded.ok) throw new Error(loaded.message);
     return { bars: loaded.value.bars, provider: loaded.value.provider };
   };
   try {
-    const built = await buildAgentLevels(query, commandsFor(who), source, undefined, defaultSettlementSource());
+    const built = await buildAgentLevels(query, commandsFor(who), source, undefined, who.settlementSource ?? defaultSettlementSource());
     return built.ok ? built.value : null;
   } catch { return null; }
 }
