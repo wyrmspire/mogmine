@@ -106,7 +106,7 @@ test("control: no shelves, no shelf badge — the plain render is unchanged", ()
   assert.deepEqual(report.offScale, []);
 });
 
-test("a shelf badge stacks after the level badges on its side instead of overwriting one", () => {
+test("the badge stack is distance-ordered: a nearer shelf outranks a farther level", () => {
   const { shelves } = clusterShelves(NOV23_CHAIN, { center: 7200 });
   const { svg, report } = render(doc({
     levels: [{ price: 6980, label: "PDL", role: "support" }],
@@ -114,10 +114,11 @@ test("a shelf badge stacks after the level badges on its side instead of overwri
   }));
   assert.equal(svg.match(/<g class="off-scale below">/g)?.length, 2);
   assert.deepEqual(report.offScale.map((o) => o.label), ["PDL", "ONL / ADR inner low / S1"]);
-  // Both badges anchor at the left edge (x = left + 23 = 31); the shelf's sits one slot higher
-  // (smaller y) than the level's, so the two texts never share a row.
+  // Both badges anchor at the left edge (x = left + 23 = 31). The shelf's nearer edge (6992)
+  // sits closer to the domain than PDL (6980), so the shelf takes the slot nearest the edge
+  // (larger y, hugging the bottom) and the level stacks above it: distance decides, not class.
   const yOf = (label: string) => Number(svg.match(new RegExp(`<text x="31" y="([\\d.]+)"[^>]*>${label}`))?.[1]);
-  assert.ok(yOf("ONL") < yOf("PDL"), `shelf badge y ${yOf("ONL")} vs level badge y ${yOf("PDL")}`);
+  assert.ok(yOf("ONL") > yOf("PDL"), `shelf badge y ${yOf("ONL")} vs level badge y ${yOf("PDL")}`);
 });
 
 test("the 3-per-side badge cap counts levels and shelves together; overflow drops by name", () => {
@@ -131,7 +132,29 @@ test("the 3-per-side badge cap counts levels and shelves together; overflow drop
     shelves,
   }));
   assert.equal(svg.match(/<g class="off-scale below">/g)?.length, 3);
-  // The shelf is still reported off-scale, and its missing badge is a named drop, not silence.
+  // Distance order: the shelf (nearer edge 6992) is nearest, then L1 (6990) and L2 (6980);
+  // L3 (6970) is farthest, so L3 is the badge the cap drops \u2014 by name, not silence.
+  assert.match(svg, />ONL \/ ADR inner low \/ S1 6992\.00</);
   assert.deepEqual(report.offScale.map((o) => o.label), ["L1", "L2", "L3", "ONL / ADR inner low / S1"]);
-  assert.deepEqual(report.dropped, [{ label: "ONL / ADR inner low / S1", reason: "badge_cap" }]);
+  assert.deepEqual(report.dropped, [{ label: "L3", reason: "badge_cap" }]);
+});
+
+test("nov 23 shape: the clustered shelf badges and the farthest level (PDL) is the cap drop", () => {
+  // The production miss (build 287614d): below the domain sat the clustered shelf at
+  // 6991.25\u20136992 plus three levels from the real session \u2014 RTH close 6943.75, ADR Low
+  // 6927.75, PDL 6898. Class-first ordering badged the three levels and dropped the shelf even
+  // though the shelf was nearest; distance ordering badges the shelf and drops PDL, the farthest.
+  const { shelves } = clusterShelves(NOV23_CHAIN, { center: 7200 });
+  const { svg, report } = render(doc({
+    levels: [
+      { price: 6943.75, label: "RTH close", role: "neutral" },
+      { price: 6927.75, label: "ADR Low", role: "adr" },
+      { price: 6898, label: "PDL", role: "support" },
+    ],
+    shelves,
+  }));
+  assert.equal(svg.match(/<g class="off-scale below">/g)?.length, 3);
+  assert.match(svg, />ONL \/ ADR inner low \/ S1 6992\.00</);
+  assert.doesNotMatch(svg, />PDL 6898\.00</);
+  assert.deepEqual(report.dropped, [{ label: "PDL", reason: "badge_cap" }]);
 });
