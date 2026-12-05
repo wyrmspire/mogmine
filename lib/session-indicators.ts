@@ -67,7 +67,13 @@ export interface VwapBandPoint extends VwapPoint {
 
 export interface EmaPoint { time: number; value: number }
 export interface ValueArea { poc: number; vah: number; val: number }
-export interface OpeningRange { minutes: 15 | 30; high: number; low: number; from: number; to: number }
+export interface OpeningRange {
+  minutes: 15 | 30; high: number; low: number; from: number; to: number;
+  /** True only when every expected bar of the window is present, the first bar at the open and
+   * the last ending at the window close. False marks a developing range (window still open at
+   * the caller's as-of) or a gappy one (bars missing) - consumers must not present it as final. */
+  complete: boolean;
+}
 
 /** The shared bar-series VWAP core. HLC3 and volume-weighted population variance are intentional. */
 export function vwapBandsSeries(bars: readonly Candle[], barMs: number): VwapBandPoint[] {
@@ -99,12 +105,18 @@ export function overnightVwap(bars: readonly Candle[], barMs: number, globexOpen
 /** OHLCV value-area approximation: each full bar's volume is assigned to its HLC3 tick. */
 export function valueArea(bars: readonly Candle[], tickSize: number): ValueArea | null { return volumeProfile(bars, tickSize); }
 
-/** High/low of the first N minutes after the RTH open. Only complete bars inside the window count. */
+/** High/low of the first N minutes after the RTH open. Only complete bars inside the window count.
+ * The result carries its completeness: the window is complete when the expected bar count is
+ * present, the first bar opens at the RTH open and the last ends at the window close. */
 export function openingRange(bars: readonly Candle[], rthOpen: number, barMs: number, minutes: 15 | 30): OpeningRange | null {
   const to = rthOpen + minutes * MINUTE_MS;
   const selected = bars.filter((bar) => bar.time >= rthOpen && bar.time + barMs <= to);
   if (!selected.length) return null;
-  return { minutes, high: Math.max(...selected.map((bar) => bar.high)), low: Math.min(...selected.map((bar) => bar.low)), from: rthOpen, to };
+  const expected = (minutes * MINUTE_MS) / barMs;
+  const complete = Number.isInteger(expected) && selected.length === expected
+    && Math.min(...selected.map((bar) => bar.time)) === rthOpen
+    && Math.max(...selected.map((bar) => bar.time + barMs)) === to;
+  return { minutes, high: Math.max(...selected.map((bar) => bar.high)), low: Math.min(...selected.map((bar) => bar.low)), from: rthOpen, to, complete };
 }
 
 function mergeWindows(windows: readonly Window[]): Window {

@@ -223,7 +223,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // lines and the level rays, and the candles above all of it. The marks (level names and
   // pills, position lines and labels, annotations) paint after the plot group, below.
   if (shelves.washSvg) clipped.push(shelves.washSvg);
-  clipped.push(indicatorLayers(ctx, layers, layers.levels ?? []));
+  const indicators = indicatorLayers(ctx, layers, layers.levels ?? []);
+  clipped.push(indicators.svg);
+  if (indicators.openingRange) report.openingRange = indicators.openingRange;
   if (layers.positions?.length) clipped.push(positionZonesLayer(ctx, layers.positions));
   if (levels.linesSvg) clipped.push(levels.linesSvg);
   const legend: Array<[string, string, string]> = [];
