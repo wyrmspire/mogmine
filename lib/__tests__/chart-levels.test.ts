@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { levelColorSlot, levelLines, levelRole, missingCandleLevels, stackLabels, tradeLevelWindows, tradeLevels } from "../chart-levels.ts";
-import { computeLevelsFromInputs } from "../levels.ts";
+import {
+  adrHistorySessionWindows, levelColorSlot, levelLines, levelRole, missingCandleLevels,
+  planLevelsAsOf, plannedLineSources, stackLabels, tradeLevelReport, tradeLevelWindows, tradeLevels,
+} from "../chart-levels.ts";
+import type { LevelCandles } from "../chart-levels.ts";
+import { adrHistoryDates, computeAdrBands, computeLevelsFromInputs } from "../levels.ts";
+import { equityIndexSessionBounds, previousRegularSessionDate } from "../session.ts";
 import type { Candle } from "../trades.ts";
 import fixture from "../../fixtures/levelsets/MES-2026-11-12.json" with { type: "json" };
-import { planLevelsAsOf, plannedLineSources } from "../chart-levels.ts";
 import { createPlannedLevel, newPlanningSession } from "../plans.ts";
 import type { PlanningSession } from "../plans.ts";
 import { sanitizePlanningSession } from "../plans-store.ts";
@@ -180,4 +184,145 @@ test("levelColorSlot: colour carries role, ADR reads its name, settlement leaves
   assert.equal(levelColorSlot("adr", "PDH / ADR High"), "resistance", "a merged name still reads");
   assert.equal(levelColorSlot("adr", "ADR"), "neutral", "a name that reads neither way is not guessed");
   assert.equal(levelColorSlot("adr", "ADR High / ADR Low"), "neutral", "both ways is a guess too far");
+});
+
+// W23-C: client-chart 14-session ADR history loading (LV-04, OD-35).
+
+function rangedSession(from: number, to: number, low: number, high: number): LevelCandles {
+  const mid = (low + high) / 2;
+  const candles: Candle[] = Array.from(
+    { length: (to - from) / minute },
+    (_, i) => ({ time: from + i * minute, open: mid, high: mid, low: mid, close: mid, volume: 1 }),
+  );
+  candles[0] = { ...candles[0], low };
+  candles[1] = { ...candles[1], high };
+  return { candles, baseTimeframe: "1m" };
+}
+
+test("adrHistorySessionWindows returns 14 regular sessions, most recent first, matching equityIndexSessionBounds", () => {
+  const sessionDate = "2026-11-19";
+  const windows = adrHistorySessionWindows(sessionDate);
+  assert.equal(windows.length, 14);
+  assert.equal(windows[0].sessionDate, previousRegularSessionDate(sessionDate));
+  assert.deepEqual(windows.map((w) => w.sessionDate), adrHistoryDates(sessionDate));
+  for (const w of windows) {
+    const bounds = equityIndexSessionBounds(w.sessionDate);
+    assert.deepEqual({ from: w.from, to: w.to }, { from: bounds.open, to: bounds.close });
+  }
+  // Across the November DST change (Mon Nov 2 -> prior regular session is Fri Oct 30).
+  const dstWindows = adrHistorySessionWindows("2026-11-02");
+  assert.equal(dstWindows.length, 14);
+  assert.equal(dstWindows[0].sessionDate, "2026-10-30");
+  assert.equal(dstWindows[0].from, equityIndexSessionBounds("2026-10-30").open);
+  assert.equal(dstWindows[0].to, equityIndexSessionBounds("2026-10-30").close);
+});
+
+test("tradeLevelReport resolves all four ADR bands when all 14 history sessions are complete", () => {
+  const trade = { symbol: "MES", entry_time: "2026-11-19T15:00:00Z" };
+  const windows = tradeLevelWindows(trade.entry_time);
+  const historyWindows = adrHistorySessionWindows(windows.sessionDate);
+  // Session i has range 40 + 2*i points (40, 42, ..., 66) -> average range = 53 points.
+  const history = historyWindows.map((w, i) => rangedSession(w.from, w.to, 7400 - i, 7440 + i));
+  const avgRange = historyWindows.reduce((sum, _, i) => sum + (40 + 2 * i), 0) / historyWindows.length;
+  const prior = history[0];
+  const earlierWeek = windows.earlierWeek.map((w) => history[historyWindows.findIndex((h) => h.sessionDate === w.sessionDate)]);
+  const globexOpen = 7420;
+  const today: LevelCandles = {
+    candles: flat(new Date(windows.today!.from).toISOString(), new Date(windows.today!.to).toISOString(), globexOpen),
+    baseTimeframe: "1m",
+  };
+  const report = tradeLevelReport(trade, prior, today, earlierWeek, history)!;
+  const expected = computeAdrBands(globexOpen, avgRange, "MES");
+  for (const band of expected) {
+    const actual = report.levels.find((level) => level.key === band.key);
+    assert.ok(actual, `expected ${band.key} to resolve`);
+    assert.equal(actual.price, band.price);
+    assert.equal(actual.price_ticks, band.price_ticks);
+  }
+  assert.deepEqual(report.withheld, []);
+  // tradeLevels forwards adrHistory as well.
+  const levels = tradeLevels(trade, prior, today, earlierWeek, history)!;
+  assert.deepEqual(
+    levels.filter((level) => level.key.startsWith("adr_")).map((level) => [level.key, level.price]),
+    expected.map((band) => [band.key, band.price]),
+  );
+});
+
+test("tradeLevelReport withholds ADR bands with reason gaps or no-bars when history is incomplete or empty", () => {
+  const trade = { symbol: "MES", entry_time: "2026-11-19T15:00:00Z" };
+  const windows = tradeLevelWindows(trade.entry_time);
+  const historyWindows = adrHistorySessionWindows(windows.sessionDate);
+  const fullHistory = historyWindows.map((w) => rangedSession(w.from, w.to, 7380, 7420));
+  const prior = fullHistory[0];
+  const today: LevelCandles = {
+    candles: flat(new Date(windows.today!.from).toISOString(), new Date(windows.today!.to).toISOString(), 7400),
+    baseTimeframe: "1m",
+  };
+
+  // One session missing entirely (null).
+  const withMissing = fullHistory.map((day, i) => (i === 5 ? null : day));
+  const missingReport = tradeLevelReport(trade, prior, today, undefined, withMissing)!;
+  assert.equal(missingReport.levels.filter((level) => level.key.startsWith("adr_")).length, 0);
+  const missingAdr = missingReport.withheld.filter((item) => item.key.startsWith("adr_"));
+  assert.deepEqual(missingAdr.map((item) => [item.key, item.reason, item.window, item.missingBars]), [
+    ["adr_high", "gaps", "prior 14 sessions", 1380],
+    ["adr_low", "gaps", "prior 14 sessions", 1380],
+    ["adr_inner_high", "gaps", "prior 14 sessions", 1380],
+    ["adr_inner_low", "gaps", "prior 14 sessions", 1380],
+  ]);
+
+  // One session with a single missing bar (gap).
+  const withGap = fullHistory.map((day, i) => (i === 7 ? { ...day, candles: day.candles.slice(1) } : day));
+  const gapReport = tradeLevelReport(trade, prior, today, undefined, withGap)!;
+  assert.equal(gapReport.levels.filter((level) => level.key.startsWith("adr_")).length, 0);
+  const gapAdr = gapReport.withheld.filter((item) => item.key.startsWith("adr_"));
+  assert.deepEqual(gapAdr.map((item) => [item.key, item.reason, item.window, item.missingBars]), [
+    ["adr_high", "gaps", "prior 14 sessions", 1],
+    ["adr_low", "gaps", "prior 14 sessions", 1],
+    ["adr_inner_high", "gaps", "prior 14 sessions", 1],
+    ["adr_inner_low", "gaps", "prior 14 sessions", 1],
+  ]);
+
+  // A history session on another timeframe (5m while prior is 1m) is dropped; PDH/PDL still compute.
+  const mixedHistory = fullHistory.map((day, i) => (
+    i === 4 ? { candles: day.candles.filter((_, idx) => idx % 5 === 0), baseTimeframe: "5m" as const } : day
+  ));
+  const mixedReport = tradeLevelReport(trade, prior, today, undefined, mixedHistory)!;
+  assert.ok(mixedReport.levels.some((level) => level.key === "pdh"));
+  assert.ok(mixedReport.levels.some((level) => level.key === "pdl"));
+  assert.equal(mixedReport.levels.filter((level) => level.key.startsWith("adr_")).length, 0);
+  assert.ok(mixedReport.withheld.filter((item) => item.key.startsWith("adr_")).every(
+    (item) => item.reason === "gaps" && item.window === "prior 14 sessions" && item.missingBars === 1380,
+  ));
+
+  // No history bars exist at all -> reason "no-bars".
+  const emptyReport = tradeLevelReport(trade, { candles: [], baseTimeframe: "1m" }, null, undefined, [])!;
+  assert.equal(emptyReport.levels.filter((level) => level.key.startsWith("adr_")).length, 0);
+  const emptyAdr = emptyReport.withheld.filter((item) => item.key.startsWith("adr_"));
+  assert.deepEqual(emptyAdr.map((item) => [item.key, item.reason, item.window, item.missingBars]), [
+    ["adr_high", "no-bars", "prior 14 sessions", 14 * 1380],
+    ["adr_low", "no-bars", "prior 14 sessions", 14 * 1380],
+    ["adr_inner_high", "no-bars", "prior 14 sessions", 14 * 1380],
+    ["adr_inner_low", "no-bars", "prior 14 sessions", 14 * 1380],
+  ]);
+});
+
+test("tradeLevelReport deduplicates overlapping history bars without corrupting prior-day levels (first copy wins)", () => {
+  const trade = { symbol: "MES", entry_time: "2026-11-19T15:00:00Z" };
+  const windows = tradeLevelWindows(trade.entry_time);
+  const historyWindows = adrHistorySessionWindows(windows.sessionDate);
+  const history = historyWindows.map((w) => rangedSession(w.from, w.to, 7380, 7420));
+  // Prior session carries distinct extremes; history[0] overlaps the same timestamps verbatim (and with a conflicting high).
+  const prior = rangedSession(windows.prior.from, windows.prior.to, 7370, 7430);
+  const today: LevelCandles = {
+    candles: flat(new Date(windows.today!.from).toISOString(), new Date(windows.today!.to).toISOString(), 7400),
+    baseTimeframe: "1m",
+  };
+  const report = tradeLevelReport(trade, prior, today, undefined, history)!;
+  const byKey = Object.fromEntries(report.levels.map((level) => [level.key, level.price]));
+  // Prior copy wins over the overlapping history[0] bars, and no duplicate timestamp corrupts the index.
+  assert.equal(byKey.pdh, 7430);
+  assert.equal(byKey.pdl, 7370);
+  assert.ok(byKey.adr_high !== undefined && byKey.adr_low !== undefined);
+  assert.equal(report.withheld.filter((item) => item.key.startsWith("adr_")).length, 0);
 });
