@@ -87,6 +87,7 @@ export function StateScreen() {
         <span>{number(loose.unreviewed_trades)} unreviewed trades · {number(loose.untagged_trades)} untagged trades</span>
         <span>{number(loose.open_practice_passes)} open Practice passes · {number(loose.unfinished_reviews)} unfinished reviews</span>
         <span>{number(loose.plans_without_trades)} plans without trades · {number(loose.unresolved_links)} unresolved links</span>
+        <span className="muted">These read each record’s own flags — not marked reviewed, no tags. The nav bubbles count what is waiting instead: past sessions no daily review covers, trades with no playbook. Different measures, so the numbers differ.</span>
       </div></section>
     </section>
   );
