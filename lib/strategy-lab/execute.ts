@@ -196,6 +196,7 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
       ...(trade ? {
         stopMoves: trade.stopMoves ?? [],
         entryMs: trade.entryMs,
+        exitMs: trade.exitMs,
         ...(trade.entryPrice != null ? { entryPrice: trade.entryPrice } : {}),
       } : {}),
     };

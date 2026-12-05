@@ -37,6 +37,10 @@ export interface StopPathRequest {
   entryMs?: number;
   /** The trade's recorded entry price. Absent, the trigger close anchors the measurement. */
   entryPrice?: number | null;
+  /** The trade's recorded exit time (UTC ms): the close the measurement is expected to reach.
+   * Used only to name a trailing shortfall when the supplied bars end early; it never extends
+   * or truncates the measurement itself. Absent, no end is expected and none is inferred. */
+  expectedEndMs?: number;
 }
 
 export interface StopPathEpoch {
@@ -79,6 +83,12 @@ export interface StopPathReport {
   barsUsed: number;
   /** Bars present plus bars missing inside the measured window (same-session gaps only). */
   barsExpected: number;
+  /** Bars missing between the last bar measured and the expected end, when one was supplied:
+   * the supplied bars ended that many bars before the trade's exit. Zero when the data reaches
+   * the expected end, or when no expected end was supplied. */
+  barsMissingAtEnd: number;
+  /** The expected end supplied with the request (UTC ms), else null. */
+  expectedEndMs: number | null;
   /** Close time (UTC ms) of the last bar measured. */
   measuredThrough: number;
 }
@@ -161,8 +171,13 @@ export function measureStopPath(
     if (series.time[k] <= entryBarOpen) continue; // the entry bar itself is never measured
     while (epochAt + 1 < epochs.length && epochs[epochAt + 1].fromMs <= series.time[k]) epochAt += 1;
     const epoch = epochs[epochAt];
-    if (prevSession !== null && series.sessionDate[k] === prevSession && series.time[k] - prevOpen > BAR_MS) {
-      missing += (series.time[k] - prevOpen) / BAR_MS - 1;
+    if (prevSession !== null && series.time[k] - prevOpen > BAR_MS) {
+      // A gap in the bars: what price did inside it is unobserved, so a threat run cannot be
+      // carried across it — the threatened bars on the two sides are separate episodes, never
+      // one joined run. The missing count stays same-session only (a session break is a
+      // scheduled close, not lost data), but the run break applies to any unobserved interval.
+      if (series.sessionDate[k] === prevSession) missing += (series.time[k] - prevOpen) / BAR_MS - 1;
+      epoch.run = 0;
     }
     prevOpen = series.time[k];
     prevSession = series.sessionDate[k];
@@ -195,6 +210,17 @@ export function measureStopPath(
   }
   if (barsUsed === 0) return fail("coverage", "No bars after the entry bar in the data supplied: the stop path cannot be measured.");
 
+  const measuredThrough = lastOpen + BAR_MS;
+  let barsMissingAtEnd = 0;
+  if (request.expectedEndMs !== undefined && Number.isFinite(request.expectedEndMs)) {
+    // The last bar that could have closed by the expected end closes on the minute boundary
+    // at or before it; every whole bar slot after the last measured bar is unmeasured tail.
+    const expectedThrough = Math.floor(request.expectedEndMs / BAR_MS) * BAR_MS;
+    if (expectedThrough > measuredThrough) {
+      barsMissingAtEnd = Math.round((expectedThrough - measuredThrough) / BAR_MS);
+    }
+  }
+
   const last = epochs[epochs.length - 1];
   return {
     ok: true,
@@ -221,7 +247,11 @@ export function measureStopPath(
       maePoints: maeTicks * tick,
       barsUsed,
       barsExpected: barsUsed + missing,
-      measuredThrough: lastOpen + BAR_MS,
+      barsMissingAtEnd,
+      expectedEndMs: request.expectedEndMs !== undefined && Number.isFinite(request.expectedEndMs)
+        ? request.expectedEndMs
+        : null,
+      measuredThrough,
     },
   };
 }
@@ -265,7 +295,7 @@ const STOP_PATH_PARAMS: readonly ParamSpec[] = [
 
 const stopPathMeta: SkillMeta = {
   id: "stopPath",
-  version: "1.0.0",
+  version: "1.1.0",
   kind: "measure",
   title: "Stop path (M4)",
   description:
@@ -292,6 +322,7 @@ const stopPathMeta: SkillMeta = {
     { key: "maePoints", type: "number", label: "MAE (points)", unit: "points" },
     { key: "barsUsed", type: "number", label: "Bars measured" },
     { key: "barsExpected", type: "number", label: "Bars expected in the measured window" },
+    { key: "barsMissingAtEnd", type: "number", label: "Bars missing at the end of the window (before the exit)" },
     { key: "measuredThrough", type: "number", label: "Measured through (UTC ms)" },
   ],
   needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
@@ -348,6 +379,14 @@ function reportNotes(report: StopPathReport, threatPoints: number): string[] {
       + `measured over the ${report.barsUsed} bars present.`,
     );
   }
+  if (report.barsMissingAtEnd > 0 && report.expectedEndMs !== null) {
+    notes.push(
+      `The bars supplied end at ${iso(report.measuredThrough)}, ${report.barsMissingAtEnd} `
+      + `bar${report.barsMissingAtEnd === 1 ? "" : "s"} before the trade's exit at ${iso(report.expectedEndMs)}: `
+      + "the tail of the trade is unmeasured, and every figure above — including whether the stop "
+      + "was touched — covers the bars present only.",
+    );
+  }
   return notes;
 }
 
@@ -367,7 +406,7 @@ function parseRequest(ctx: SkillContext): { ok: true; request: StopPathRequest }
     ok: true,
     request: {
       side, stop: stopParsed.stop, threatPoints, moves: ctx.stopMoves,
-      entryMs: ctx.entryMs, entryPrice: ctx.entryPrice,
+      entryMs: ctx.entryMs, entryPrice: ctx.entryPrice, expectedEndMs: ctx.exitMs,
     },
   };
 }
@@ -404,6 +443,7 @@ export const stopPath: Skill = {
         maePoints: report.maePoints,
         barsUsed: report.barsUsed,
         barsExpected: report.barsExpected,
+        barsMissingAtEnd: report.barsMissingAtEnd,
         measuredThrough: report.measuredThrough,
       },
       notes: reportNotes(report, parsed.request.threatPoints),
