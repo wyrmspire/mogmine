@@ -1,5 +1,5 @@
 import { equityIndexSessionBounds } from "../session.ts";
-import type { Candle } from "../trades.ts";
+import { settlementQuoteFromDailyBars } from "../levels.ts";
 import type { SettlementQuote } from "../levels.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 
@@ -12,14 +12,10 @@ export const SETTLEMENT_SOURCE_LABELS = {
   yahoo: "Yahoo 1d close",
 } as const;
 
-const ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
-const calendarDate = (ms: number) => ET_DATE.format(ms);
-
-export function settlementQuoteFromDailyBars(bars: readonly Candle[], symbol: SettlementQuote["symbol"], priorSessionDate: string): SettlementQuote | null {
-  const label = calendarDate(equityIndexSessionBounds(priorSessionDate).open);
-  const bar = bars.find((item) => calendarDate(item.time) === label);
-  return bar ? { symbol, sessionDate: priorSessionDate, availableAt: equityIndexSessionBounds(priorSessionDate).close, price: bar.close, source: SETTLEMENT_SOURCE_LABELS.yahoo, isProxy: true } : null;
-}
+// The LV-02 picker itself lives in lib/levels.ts, shared with the client loader (lib/settlement.ts).
+// It returns the raw daily-bar quote; each SOURCE owns its provenance — the Yahoo source below
+// relabels its quotes as the proxy they are (Wave 24-B demotion).
+export { settlementQuoteFromDailyBars };
 
 export function chainSettlementSources(...sources: LevelsSettlementSource[]): LevelsSettlementSource {
   return async (symbol, priorSessionDate) => {
@@ -59,7 +55,8 @@ export function yahooSettlementSource(provider: YahooFinanceProvider): LevelsSet
   return async (symbol, priorSessionDate) => {
     const labelMs = equityIndexSessionBounds(priorSessionDate).open;
     const bars = await provider.getTickerDailyCandles(provider.resolveProviderSymbol(symbol), { from: new Date(labelMs - 10 * 86_400_000), to: new Date(labelMs + 4 * 86_400_000) });
-    return settlementQuoteFromDailyBars(bars, symbol, priorSessionDate);
+    const quote = settlementQuoteFromDailyBars(bars, symbol, priorSessionDate);
+    return quote ? { ...quote, source: SETTLEMENT_SOURCE_LABELS.yahoo, isProxy: true } : null;
   };
 }
 

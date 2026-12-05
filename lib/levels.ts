@@ -44,6 +44,21 @@ export interface SettlementQuote {
   alternatives?: Array<{ source: string; price: number }>;
 }
 
+const ET_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
+const calendarDate = (ms: number) => ET_DATE.format(ms);
+
+/**
+ * The LV-02 settlement pick from daily bars: Yahoo labels a session's daily bar by the calendar
+ * date of its Globex open, so the prior session's quote is the close of the bar carrying that
+ * label (docs/12 D-009). Pure; shared by the agent source (lib/agent/settlement.ts) and the
+ * client loader (lib/settlement.ts), so both surfaces read the same bar the same way.
+ */
+export function settlementQuoteFromDailyBars(bars: readonly Candle[], symbol: SettlementQuote["symbol"], priorSessionDate: string): SettlementQuote | null {
+  const label = calendarDate(equityIndexSessionBounds(priorSessionDate).open);
+  const bar = bars.find((item) => calendarDate(item.time) === label);
+  return bar ? { symbol, sessionDate: priorSessionDate, availableAt: equityIndexSessionBounds(priorSessionDate).close, price: bar.close, source: "Yahoo 1d close", isProxy: false } : null;
+}
+
 interface LevelSetInputs {
   prior_session: {
     session_date: string;
@@ -194,6 +209,27 @@ function extremes(bars: readonly Candle[]) {
 }
 
 const iso = (time: number) => new Date(time).toISOString();
+
+/**
+ * Merge overlapping candle windows into the single series `extractSessionInputsFromCandles` reads.
+ *
+ * Precedence policy — stated here, in exactly one place: when two windows carry a bar for the
+ * same timestamp, the FIRST copy wins. Callers pass their windows in precedence order (earlier
+ * week days, then the prior/today session bars, then ADR history): a window loaded later may
+ * re-deliver a bar an earlier window already supplied, and the session index reads a duplicated
+ * timestamp as corrupt, so the copies must collapse to one — the first one supplied. The agent
+ * levels path (lib/agent/levels.ts) and the client trade chart (lib/chart-levels.ts) both merge
+ * through this helper, so the two surfaces can never feed the extractor different evidence.
+ */
+export function mergeCandleWindows(windows: readonly (readonly Candle[])[]): Candle[] {
+  const byTime = new Map<number, Candle>();
+  for (const window of windows) {
+    for (const bar of window) {
+      if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
+    }
+  }
+  return [...byTime.values()];
+}
 
 /** The caller supplies native candles from the stated MES or MNQ series and timeframe. */
 export function extractSessionInputsFromCandles(options: {

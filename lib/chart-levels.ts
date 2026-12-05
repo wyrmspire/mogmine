@@ -1,13 +1,13 @@
 // LV-2 (docs/24 §5, docs/12 §5): turn LV-1 levels into the lines the chart paints. Pure, no I/O.
-import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles } from "./levels.ts";
-import type { ComputedLevel, ComputedLevelType } from "./levels.ts";
+import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, mergeCandleWindows } from "./levels.ts";
+import type { ComputedLevel, ComputedLevelType, SettlementQuote } from "./levels.ts";
 import { planStateAsOf } from "./plans.ts";
 import type { PlanningSession } from "./plans.ts";
 import { equityIndexSessionBounds, offsetSessionDate, previousRegularSessionDate, sessionDate, sessionWeekMonday } from "./session.ts";
 import { formatPrice } from "./format.ts";
 import { specFor } from "./trades.ts";
 import type { Candle, Timeframe } from "./trades.ts";
-import { adrWithheld, withheldReasons } from "./level-withheld.ts";
+import { adrWithheld, SETTLEMENT_LEVEL_KEYS, settlementWithheld, withheldReasons } from "./level-withheld.ts";
 import type { WithheldLevel } from "./level-withheld.ts";
 export { stackLabels } from "./label-stack.ts";
 export { withheldText } from "./level-withheld.ts";
@@ -177,8 +177,9 @@ export function tradeLevels(
   today: LevelCandles | null,
   earlierWeek?: readonly (LevelCandles | null)[],
   adrHistory?: readonly (LevelCandles | null)[],
+  settlement?: SettlementQuote | null,
 ): ComputedLevel[] | null {
-  const report = tradeLevelReport(trade, prior, today, earlierWeek, adrHistory);
+  const report = tradeLevelReport(trade, prior, today, earlierWeek, adrHistory, settlement);
   return report?.levels.length ? report.levels : null;
 }
 
@@ -189,6 +190,7 @@ export function tradeLevelReport(
   today: LevelCandles | null,
   earlierWeek?: readonly (LevelCandles | null)[],
   adrHistory?: readonly (LevelCandles | null)[],
+  settlement?: SettlementQuote | null,
 ): { levels: ComputedLevel[]; withheld: WithheldLevel[] } | null {
   const symbol = trade.symbol.toUpperCase();
   if (symbol !== "MES" && symbol !== "MNQ") return null;
@@ -199,29 +201,30 @@ export function tradeLevelReport(
   const matchingHistory = (adrHistory ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
   const windows = tradeLevelWindows(trade.entry_time);
   // History windows overlap the prior session and earlier week days, so one bar can arrive twice —
-  // and the session index reads a duplicated timestamp as corrupt. First copy wins.
-  const byTime = new Map<number, Candle>();
-  for (const bar of [
-    ...matchingEarlier.flatMap((day) => day.candles),
-    ...prior.candles,
-    ...(today?.candles ?? []),
-    ...matchingHistory.flatMap((day) => day.candles),
-  ]) {
-    if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
-  }
+  // and the session index reads a duplicated timestamp as corrupt. Merge precedence: mergeCandleWindows (lib/levels.ts).
+  const merged = mergeCandleWindows([
+    matchingEarlier.flatMap((day) => day.candles),
+    prior.candles,
+    today?.candles ?? [],
+    matchingHistory.flatMap((day) => day.candles),
+  ]);
   const inputs = extractSessionInputsFromCandles({
     symbol,
     provider: "yahoo_finance",
     providerSymbol: specFor(symbol)?.yahooTicker ?? "",
     sessionDate: windows.sessionDate,
-    candles: [...byTime.values()],
+    candles: merged,
     timeframe: prior.baseTimeframe,
     asOf: windows.asOf,
+    ...(settlement ? { settlement } : {}),
   });
   const levels = computeLevelsFromInputs({ symbol, sessionDate: windows.sessionDate, inputs: inputs.inputs });
   const withheld = [
     ...withheldReasons(missingCandleLevels(levels), inputs.coverage, prior.baseTimeframe),
     ...(levels.some((level) => level.key.startsWith("adr_")) ? [] : adrWithheld(inputs.coverage.adr)),
+    // Settlement levels are named when they cannot compute, the same as on the agent path:
+    // no quote at all is `no-settlement`; a quote with a gappy prior window withholds by window.
+    ...settlementWithheld(SETTLEMENT_LEVEL_KEYS.filter((key) => !levels.some((level) => level.key === key)), inputs.coverage, settlement != null),
   ];
   return { levels, withheld };
 }

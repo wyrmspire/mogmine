@@ -5,7 +5,7 @@
 // Nothing is stored: no levels_at_entry snapshot on trades (Q-8). A bar counts only once it has closed by `as_of`.
 import { canonicalSymbol, specFor } from "../trades.ts";
 import type { Candle } from "../trades.ts";
-import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, levelLabel } from "../levels.ts";
+import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, levelLabel, mergeCandleWindows } from "../levels.ts";
 import type { ComputedLevelType } from "../levels.ts";
 import { earlierWeekSessionWindows, missingCandleLevels } from "../chart-levels.ts";
 import { adrWithheld, SETTLEMENT_LEVEL_KEYS, settlementWithheld, withheldReasons } from "../level-withheld.ts";
@@ -234,8 +234,8 @@ export async function buildAgentLevels(
   const settlementQuote = settlementSource ? await settlementSource(symbol, priorDate).catch(() => null) : null;
 
   // The history windows overlap the prior session and the earlier week days, so one bar can arrive twice —
-  // and the session index reads a duplicated timestamp as corrupt. The first copy wins.
-  const extractBars = [...new Map([...earlierBars, ...bars, ...historyBars].map((bar) => [bar.time, bar])).values()];
+  // and the session index reads a duplicated timestamp as corrupt. Merge precedence: mergeCandleWindows (lib/levels.ts).
+  const extractBars = mergeCandleWindows([earlierBars, bars, historyBars]);
   const extracted = extractSessionInputsFromCandles({
     symbol, provider, providerSymbol: spec?.yahooTicker ?? "", sessionDate, candles: extractBars, timeframe: "1m", asOf: asOfMs,
     ...(settlementQuote ? { settlement: settlementQuote } : {}),

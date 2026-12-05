@@ -68,7 +68,7 @@ test("tradeLevelWindows carries the earlier week windows of the trade's session"
   assert.deepEqual(windows.earlierWeek.map((w) => w.sessionDate), [MON, TUE]);
 });
 
-test("a Thursday trade with Mon-Wed and Thu-to-entry bars emits week_high and week_low, only unloaded ADR withheld", () => {
+test("a Thursday trade with Mon-Wed and Thu-to-entry bars emits week_high and week_low, only unloaded ADR and settlement withheld", () => {
   const { trade, prior, today, earlier } = thursdayLoad();
   // Monday holds the week's highest bar (7600) and Tuesday the lowest (7300).
   const monBounds = equityIndexSessionBounds(MON);
@@ -82,7 +82,7 @@ test("a Thursday trade with Mon-Wed and Thu-to-entry bars emits week_high and we
   assert.equal(high?.price, 7600);
   assert.equal(low?.price, 7300);
   assert.equal(report.withheld.filter((item) => item.reason === "not-loaded").length, 0);
-  assert.deepEqual(report.withheld.map((item) => item.key), ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]);
+  assert.deepEqual(report.withheld.map((item) => item.key), ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low", "pdc", "pp", "r1", "s1", "r2", "s2"]);
 });
 
 test("a missing Monday leaves PDH, PDL, ONH and ONL computed and week levels not-loaded", () => {
