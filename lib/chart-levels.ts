@@ -1,5 +1,5 @@
 // LV-2 (docs/24 §5, docs/12 §5): turn LV-1 levels into the lines the chart paints. Pure, no I/O.
-import { computeLevelsFromInputs, extractSessionInputsFromCandles } from "./levels.ts";
+import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles } from "./levels.ts";
 import type { ComputedLevel, ComputedLevelType } from "./levels.ts";
 import { planStateAsOf } from "./plans.ts";
 import type { PlanningSession } from "./plans.ts";
@@ -7,7 +7,7 @@ import { equityIndexSessionBounds, offsetSessionDate, previousRegularSessionDate
 import { formatPrice } from "./format.ts";
 import { specFor } from "./trades.ts";
 import type { Candle, Timeframe } from "./trades.ts";
-import { withheldReasons } from "./level-withheld.ts";
+import { adrWithheld, withheldReasons } from "./level-withheld.ts";
 import type { WithheldLevel } from "./level-withheld.ts";
 export { stackLabels } from "./label-stack.ts";
 export { withheldText } from "./level-withheld.ts";
@@ -137,6 +137,17 @@ export function earlierWeekSessionWindows(sessionDateStr: string): Array<{ sessi
 }
 
 /**
+ * The 14 completed regular sessions before `sessionDateStr`, most recent first (docs/12 LV-04).
+ * Feeds ADR history on the client trade chart.
+ */
+export function adrHistorySessionWindows(sessionDateStr: string): Array<{ sessionDate: string; from: number; to: number }> {
+  return adrHistoryDates(sessionDateStr).map((date) => {
+    const bounds = equityIndexSessionBounds(date);
+    return { sessionDate: date, from: bounds.open, to: bounds.close };
+  });
+}
+
+/**
  * The day-mode windows the levels need for a trade: the whole prior session, the trade's session up to
  * entry, and the earlier sessions of its week. Levels are computed as of the entry, never later (no look-ahead, B-14).
  */
@@ -165,36 +176,54 @@ export function tradeLevels(
   prior: LevelCandles,
   today: LevelCandles | null,
   earlierWeek?: readonly (LevelCandles | null)[],
+  adrHistory?: readonly (LevelCandles | null)[],
 ): ComputedLevel[] | null {
-  const report = tradeLevelReport(trade, prior, today, earlierWeek);
+  const report = tradeLevelReport(trade, prior, today, earlierWeek, adrHistory);
   return report?.levels.length ? report.levels : null;
 }
 
-/** The levels and, for each candle level withheld, why (OD-55). Null for another instrument or mixed timeframes. */
+/** The levels and, for each candle or ADR level withheld, why (OD-55, LV-04). Null for another instrument or mixed timeframes. */
 export function tradeLevelReport(
   trade: { symbol: string; entry_time: string },
   prior: LevelCandles,
   today: LevelCandles | null,
   earlierWeek?: readonly (LevelCandles | null)[],
+  adrHistory?: readonly (LevelCandles | null)[],
 ): { levels: ComputedLevel[]; withheld: WithheldLevel[] } | null {
   const symbol = trade.symbol.toUpperCase();
   if (symbol !== "MES" && symbol !== "MNQ") return null;
   // Both windows must be one native series and timeframe. Mixing 1m and 5m would mis-read coverage.
   if (today && today.baseTimeframe !== prior.baseTimeframe) return null;
-  // Earlier week days on another timeframe are dropped: they stay not-loaded (withheld), and PDH/PDL/ONH/ONL still compute.
+  // Earlier week and ADR history days on another timeframe are dropped: they stay missing/withheld, and PDH/PDL/ONH/ONL still compute.
   const matchingEarlier = (earlierWeek ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
+  const matchingHistory = (adrHistory ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
   const windows = tradeLevelWindows(trade.entry_time);
+  // History windows overlap the prior session and earlier week days, so one bar can arrive twice —
+  // and the session index reads a duplicated timestamp as corrupt. First copy wins.
+  const byTime = new Map<number, Candle>();
+  for (const bar of [
+    ...matchingEarlier.flatMap((day) => day.candles),
+    ...prior.candles,
+    ...(today?.candles ?? []),
+    ...matchingHistory.flatMap((day) => day.candles),
+  ]) {
+    if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
+  }
   const inputs = extractSessionInputsFromCandles({
     symbol,
     provider: "yahoo_finance",
     providerSymbol: specFor(symbol)?.yahooTicker ?? "",
     sessionDate: windows.sessionDate,
-    candles: [...matchingEarlier.flatMap((day) => day.candles), ...prior.candles, ...(today?.candles ?? [])],
+    candles: [...byTime.values()],
     timeframe: prior.baseTimeframe,
     asOf: windows.asOf,
   });
   const levels = computeLevelsFromInputs({ symbol, sessionDate: windows.sessionDate, inputs: inputs.inputs });
-  return { levels, withheld: withheldReasons(missingCandleLevels(levels), inputs.coverage, prior.baseTimeframe) };
+  const withheld = [
+    ...withheldReasons(missingCandleLevels(levels), inputs.coverage, prior.baseTimeframe),
+    ...(levels.some((level) => level.key.startsWith("adr_")) ? [] : adrWithheld(inputs.coverage.adr)),
+  ];
+  return { levels, withheld };
 }
 
 /** A planning session's levels as they stood at `asOf` (PS-3, B-14). Empty when the plan did not exist yet. */
