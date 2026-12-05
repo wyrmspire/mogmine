@@ -1,5 +1,7 @@
 import { accountEnvironment } from "./accounts.ts";
 import { chicagoDate, tradeActivityDay } from "./activity-time.ts";
+import { computeAttentionCounts, type AttentionCounts } from "./attention-counts.ts";
+import type { MemoryEntry } from "./memory.ts";
 import { sessionDate } from "./session.ts";
 
 export type StateVisibility = "server" | "device" | "server+device";
@@ -38,14 +40,20 @@ export interface MogMineStateSnapshot {
     sync: StateSection<{ last_sync: string | null }>;
   };
   loose_ends: { unreviewed_trades: number | null; untagged_trades: number | null; open_practice_passes: number | null; unfinished_reviews: number | null; plans_without_trades: number | null; unresolved_links: number | null };
+  /** Wave 25 Lane E: the nav-badge counts (lib/attention-counts.ts). Definitions differ from loose_ends on
+   * purpose: unreviewed here means no daily review covers the trade's session, untagged means no playbook. */
+  attention: AttentionCounts;
 }
 
 export interface StateBuilderInput {
   owner_user_id: string; email?: string | null; key?: { token_id: string; scopes: readonly string[] } | null; nowMs?: number;
   accounts?: readonly { id: string; r_size_cents?: number | null; environment?: string; mode?: string }[];
-  trades?: readonly { id: string; account_id: string | null; status: string; review_status?: string; quick_tags?: readonly string[]; entry_time: string; exit_time?: string | null; recorded_at?: string | null; pnl_cents?: number | null; practice_session_id?: string | null }[];
-  plans?: readonly { id: string; session_date: string; account_id?: string | null; practice_session_id?: string | null }[];
-  reviews?: readonly { id: string; session_date: string; practice_session_id?: string | null; status?: string }[];
+  trades?: readonly { id: string; account_id: string | null; status: string; review_status?: string; quick_tags?: readonly string[]; entry_time: string; exit_time?: string | null; recorded_at?: string | null; pnl_cents?: number | null; practice_session_id?: string | null; playbook_id?: string | null; is_sample?: boolean }[];
+  plans?: readonly { id: string; session_date: string; account_id?: string | null; practice_session_id?: string | null; archived?: boolean }[];
+  reviews?: readonly { id: string; session_date: string; account_id?: string | null; practice_session_id?: string | null; status?: string }[];
+  memories?: readonly Pick<MemoryEntry, "status" | "kind" | "evidence" | "confirmed_by" | "archived">[] | null;
+  /** Active system-warning signals (archive status + diagnostics), counted by the caller; null when unknown. */
+  attention_warnings?: number | null;
   practice_sessions?: readonly { id: string; status: string; updated_at: string; started_at?: string; trade_ids?: readonly string[]; review_id?: string | null; plan_id?: string | null }[];
   lab_projects?: readonly { updated_at: string; status: string; pinned_run_ids?: readonly string[] }[];
   prefs?: { riskBudgetUsd: number; writeAccountByWorkspace?: { trading?: string | null }; vwapAnchor: string; vwapBands: string; ema200: boolean; levelLabels: string; timeZone: string } | null;
@@ -88,6 +96,15 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
     + (pass.plan_id && !planIds.has(pass.plan_id) ? 1 : 0)
     + (pass.review_id && !reviewIds.has(pass.review_id) ? 1 : 0), 0) ?? null;
 
+  const attention = computeAttentionCounts({
+    memories: input.memories ?? null,
+    trades: input.trades ?? null,
+    plans: input.plans ?? null,
+    dailyReviews: input.reviews ?? null,
+    systemWarnings: input.attention_warnings ?? null,
+    currentSessionDate: date,
+  });
+
   return {
     version: "mogmine.state.v1", as_of: new Date(now).toISOString(),
     identity: { owner_user_id: input.owner_user_id, email: input.email ?? null, fingerprint: fingerprint(input.owner_user_id), key: input.key ? { token_id: input.key.token_id, scopes: [...input.key.scopes] } : null },
@@ -118,5 +135,6 @@ export function buildMogMineStateSnapshot(input: StateBuilderInput): MogMineStat
       plans_without_trades: input.plans ? input.plans.filter((plan) => !linkedPlanIds.has(plan.id) && !input.trades?.some((trade) => trade.account_id === plan.account_id && sessionDate(trade.entry_time) === plan.session_date)).length : null,
       unresolved_links: unresolvedLinks,
     },
+    attention,
   };
 }

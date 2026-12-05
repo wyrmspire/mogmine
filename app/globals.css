@@ -213,10 +213,13 @@ h1, h2, h3, p { margin: 0; }
   width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center;
   background: var(--text-primary); color: var(--on-bright); font-size: 1.5rem; font-weight: 500; line-height: 1;
 }
+/* Attention bubble (Wave 25 Lane E): the one loud element in the nav — the risk-slot red,
+   white count, phone-badge style. Zero or unknown counts render no bubble at all. */
 .badge {
   position: absolute; top: 3px; left: calc(50% + 6px); min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px;
-  display: grid; place-items: center; background: var(--text-primary); color: var(--on-bright); font: 800 0.6875rem/1 var(--font-mono);
+  display: grid; place-items: center; background: var(--risk-crimson); color: #fff; font: 800 0.6875rem/1 var(--font-mono);
 }
+.seg-tab .badge { top: -7px; left: auto; right: -7px; }
 
 .banner {
   margin: 10px 12px 0; padding: 9px 12px; border-radius: 12px; font-size: 0.75rem;
