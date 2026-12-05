@@ -41,6 +41,7 @@ export interface SettlementQuote {
   price: number;
   source: string;
   isProxy: boolean;
+  alternatives?: Array<{ source: string; price: number }>;
 }
 
 interface LevelSetInputs {

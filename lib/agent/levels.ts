@@ -9,7 +9,7 @@ import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandl
 import type { ComputedLevelType } from "../levels.ts";
 import { earlierWeekSessionWindows, missingCandleLevels } from "../chart-levels.ts";
 import { adrWithheld, SETTLEMENT_LEVEL_KEYS, settlementWithheld, withheldReasons } from "../level-withheld.ts";
-import { defaultSettlementSource } from "./settlement.ts";
+import { defaultSettlementSource, settlementProvenance } from "./settlement.ts";
 import type { LevelsSettlementSource } from "./settlement.ts";
 export type { LevelsSettlementSource } from "./settlement.ts";
 import type { LevelCoverage, WithheldLevel } from "../level-withheld.ts";
@@ -109,6 +109,7 @@ export interface AgentLevelsPayload {
     indicators_calc_version: typeof INDICATORS_CALC_VERSION;
     as_of: string;
     session_date: string;
+    settlement: ReturnType<typeof settlementProvenance>;
   };
 }
 
@@ -320,6 +321,7 @@ export async function buildAgentLevels(
         indicators_calc_version: INDICATORS_CALC_VERSION,
         as_of: new Date(asOfMs).toISOString(),
         session_date: sessionDate,
+        settlement: settlementProvenance(settlementQuote),
       },
     },
   };
@@ -356,6 +358,7 @@ export interface LevelsRequestOptions {
   /** Tests inject a command layer. Omitted: the owner's real journal, read through the Supabase adapter. */
   commands?: JournalCommands;
   now?: () => number;
+  settlementSource?: LevelsSettlementSource;
 }
 
 /** Per key, per instance (best effort). Separate from the candles limiter, as in lib/agent/candles.ts. */
@@ -414,7 +417,7 @@ export async function handleLevelsRequest(req: Request, options: LevelsRequestOp
 
     let result: PersistResult<AgentLevelsPayload>;
     try {
-      result = await buildAgentLevels(parsed.query, commands, candleSource, now(), defaultSettlementSource());
+      result = await buildAgentLevels(parsed.query, commands, candleSource, now(), options.settlementSource ?? defaultSettlementSource());
     } catch (error) {
       if (!(error instanceof LevelsLoadFailure)) throw error;
       const { code, message, retryAfterSec } = error.failure;

@@ -41,7 +41,7 @@ The owner's chart conventions: `15m` for the markup, `1m` for trade review, exte
 | **Globex session** for `session_date` D | 17:00 on the prior trading day → 16:00 on D | B-20: the evening belongs to the next day's session. Sunday 17:00 opens Monday. |
 | **Overnight (ON)** | 17:00 prior day → 08:30 on D | The part of the Globex session before RTH. |
 | **RTH** | 08:30 → 15:00 on D | Equity-index futures cash-session hours. |
-| **Settlement** | The CME daily settlement for D | Not the last bar. Wed Nov 11: the 3 PM bar closed at 7642.75 and the settlement was 7640.50. Under `D-009` it comes from Yahoo's `1d` close, which matched the CME settlement on Nov 10 (7544.25) and Nov 11 (7640.50). Keep checking it. |
+| **Settlement** | The CME daily settlement for D | Not the last bar. Wed Nov 11: the 3 PM bar closed at 7642.75 and the settlement was 7640.50. Under `D-009` it comes from Yahoo's `1d` close, which matched the CME settlement on Nov 10 (7544.25) and Nov 11 (7640.50). Keep checking it. Sourcing is now trader-stated → CME (DataMine Settlements file) → Yahoo 1d close (labeled proxy), per Wave 24 Lane B; the definition of settlement is unchanged. |
 | **Week** | Globex sessions Monday → Friday | Used by `week_high` / `week_low`. |
 
 - **LV-01 — Holidays and short days use the exchange calendar** (B-21). A holiday with no RTH session has no `rth_*` levels, and the engine must not fail on it.

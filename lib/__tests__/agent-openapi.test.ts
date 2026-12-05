@@ -61,7 +61,7 @@ test("spec: bearer auth is declared and applied to every operation by default", 
 });
 
 test("spec: the (path, method) pairs are exactly the methods the route files export", () => {
-  assert.equal(ROUTE_PAIRS.length, 32, "sanity: the v1 surface has thirty-two operations");
+  assert.equal(ROUTE_PAIRS.length, 33, "sanity: the v1 surface has thirty-three operations");
   const specPairs = opsOf().map(([method, route]) => `${method} ${route}`).sort();
   assert.deepEqual(specPairs, ROUTE_PAIRS);
 });
@@ -69,7 +69,7 @@ test("spec: the (path, method) pairs are exactly the methods the route files exp
 test("spec: operationIds are unique camelCase and exactly the agreed set", () => {
   const ids = opsOf().map(([, , op]) => op.operationId as string);
   assert.equal(new Set(ids).size, ids.length);
-  assert.deepEqual([...ids].sort(), ["archiveRecord", "checkTrade", "confirmAttachmentUpload", "confirmPlanAttachmentUpload", "createAttachmentUpload", "createPlanAttachmentUpload", "createRecord", "deleteAttachment", "deleteRecord", "discardAttachmentUpload", "getBriefing", "getCandles", "getGuide", "getLevels", "getMe", "getPlanAttachment", "getRecord", "getReviewQueue", "getSession", "getSingleton", "getState", "getStrategyLabSkills", "getVocabulary", "ingestTradingViewBar", "listAttachments", "listRecords", "postStrategyLabContext", "putSingleton", "renderChart", "runStrategyLabSkills", "topUpMarketArchive", "updateRecord"]);
+  assert.deepEqual([...ids].sort(), ["archiveRecord", "checkTrade", "confirmAttachmentUpload", "confirmPlanAttachmentUpload", "createAttachmentUpload", "createPlanAttachmentUpload", "createRecord", "deleteAttachment", "deleteRecord", "discardAttachmentUpload", "getBriefing", "getCandles", "getGuide", "getLevels", "getMe", "getPlanAttachment", "getRecord", "getReviewQueue", "getSession", "getSingleton", "getState", "getStrategyLabSkills", "getVocabulary", "ingestTradingViewBar", "listAttachments", "listRecords", "postStrategyLabContext", "putSingleton", "recordMarketSettlement", "renderChart", "runStrategyLabSkills", "topUpMarketArchive", "updateRecord"]);
 });
 
 test("spec: path enums come from the registry constants (type excludes candles, key lists the singletons)", () => {

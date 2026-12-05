@@ -109,7 +109,7 @@ function reasonText(reason: WithheldReason, window: WithheldLevel["window"], mis
     case "not-loaded": return "earlier sessions this week not loaded";
     case "needs-1m": return "needs 1m bars";
     case "not-yet": return "not formed by the entry";
-    case "no-settlement": return `no Yahoo 1d settlement (${window})`;
+    case "no-settlement": return `no settlement from any source (${window})`;
   }
 }
 

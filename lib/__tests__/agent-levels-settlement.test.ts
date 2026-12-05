@@ -22,7 +22,7 @@ function sourceOf(bars: readonly Candle[]): LevelsCandleSource {
   return async (_symbol, from, to) => ({ bars: bars.filter((bar) => bar.time >= from && bar.time < to), provider: "yahoo_finance" });
 }
 function quote(price = 7640.5) {
-  return { symbol: "MES" as const, sessionDate: priorDate, availableAt: prior.close, price, source: "Yahoo 1d close", isProxy: false };
+  return { symbol: "MES" as const, sessionDate: priorDate, availableAt: prior.close, price, source: "Yahoo 1d close", isProxy: true };
 }
 function barsWithRange(gap = false) {
   let bars = [...flat(prior.open, prior.close), ...flat(today.open, today.close)];
