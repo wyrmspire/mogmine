@@ -343,6 +343,16 @@ export function TuneScreen() {
                   </button>
                 </div>
 
+                <div className="toggle-row">
+                  <span>
+                    Guide mode
+                    <small>Shows a short guided tour the first time you open a page. Replay any page&apos;s guide from the Guide button in its header.</small>
+                  </span>
+                  <button type="button" className="switch-hit" style={{ minHeight: 44, minWidth: 44 }} role="switch" aria-checked={prefs.guidesEnabled} aria-label="Guide mode" onClick={() => setPrefs({ guidesEnabled: !prefs.guidesEnabled })}>
+                    <span className="switch" data-checked={prefs.guidesEnabled} aria-hidden="true" />
+                  </button>
+                </div>
+
                 <SampleDataControls
                   realCount={realCount}
                   sampleCount={sampleCount}

@@ -45,7 +45,7 @@ export function PlanCard({ sessionDate, trades, zone }: PlanCardProps) {
 
   return (
     <>
-      <section className="specular-card plan-card" style={{ margin: "14px 0" }} aria-label="Planning sessions">
+      <section className="specular-card plan-card" data-guide="today-plan" style={{ margin: "14px 0" }} aria-label="Planning sessions">
         <div className="card-pad">
           <div className="plan-card-head" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginBottom: sessionPlans.length ? 10 : 0 }}>
             <div>
