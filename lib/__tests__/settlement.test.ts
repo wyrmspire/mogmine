@@ -28,7 +28,7 @@ test("the labelled daily bar becomes the quote, is cached, and the request windo
   assert.equal(quote.sessionDate, priorDate);
   assert.equal(quote.availableAt, bounds.close);
   assert.equal(quote.source, "Yahoo 1d close");
-  assert.equal(quote.isProxy, false);
+  assert.equal(quote.isProxy, true);
   assert.deepEqual(requestArgs, ["MES", bounds.open - 10 * DAY, bounds.open + 4 * DAY]);
   assert.deepEqual(written, [settlementKey("MES", priorDate), quote]);
 });
@@ -43,7 +43,9 @@ test("a cached quote is returned without asking the network", async () => {
     write: async () => { throw new Error("must not write"); },
     request: async () => { throw new Error("must not be called"); },
   });
-  assert.equal(quote, stored);
+  // The stored row predates the proxy relabel (isProxy: false); the loader normalizes it on
+  // read, because every quote this loader can produce is the Yahoo proxy.
+  assert.deepEqual(quote, { ...stored, isProxy: true });
 });
 
 test("a failed or label-less load resolves to null and caches nothing", async () => {

@@ -43,13 +43,18 @@ export async function loadSettlementQuote(
   };
   const key = settlementKey(upper, priorSessionDate);
   const cached = await deps.read(key).catch(() => undefined);
-  if (cached) return cached;
+  // This loader's only data source is Yahoo daily bars, so every quote it returns — cached or
+  // fresh — is the Yahoo proxy. The shared picker returns the raw quote; the source owns the
+  // provenance (Wave 24-B demotion), exactly as the server's Yahoo source relabels its quotes.
+  // Normalizing on read also repairs quotes cached before the relabel existed.
+  if (cached) return { ...cached, isProxy: true };
   // The same search window the agent source asks (LV-02): 10 days before the label, 4 after.
   const labelMs = equityIndexSessionBounds(priorSessionDate).open;
   try {
     const body = await deps.request(upper, labelMs - 10 * DAY_MS, labelMs + 4 * DAY_MS);
     if (!Array.isArray(body.candles) || !body.candles.length) return null;
-    const quote = settlementQuoteFromDailyBars(body.candles, upper, priorSessionDate);
+    const picked = settlementQuoteFromDailyBars(body.candles, upper, priorSessionDate);
+    const quote = picked ? { ...picked, isProxy: true } : null;
     if (quote) await deps.write(key, quote).catch(() => undefined);
     return quote;
   } catch {
