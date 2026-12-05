@@ -24,6 +24,10 @@ export interface LayerCtx {
   y(price: number): number;
   /** X of a UTC instant on the bar axis, clamped to the plot. */
   xAt(ms: number): number;
+  /** The render window in epoch ms (document from/to). Time-boxed levels and shelves (Wave 25 F1)
+   * clip against it; omitted by direct layer callers, who then get unbounded-window behaviour. */
+  winFrom?: number;
+  winTo?: number;
   /** Plot rectangles the position zones occupy. Annotations step aside from these (see annotationsLayer). */
   zones?: readonly ZoneRect[];
   /** Wick span of the bar at an instant, or null when there is no such bar (or candles are off). */
@@ -72,6 +76,22 @@ const TRUTH_DASH: Record<TruthClass, string | null> = { verified: "", plan: "7 4
  * (colour carries role now). Only the hypothetical keeps the dotted truth dash (TRUTH_DASH) plus its HYP tag,
  * so invented levels still stand apart. */
 const LEVEL_DASH = "7 4";
+
+/** Whether a time extent [from, to) (epoch ms, either side optional) intersects the render window.
+ * An extent that misses the window draws nothing at all — no ray, no badge, no telemetry entry. */
+function extentLive(from: number | undefined, to: number | undefined, c: LayerCtx): boolean {
+  if (c.winFrom === undefined || c.winTo === undefined) return true;
+  return (from === undefined || from < c.winTo) && (to === undefined || to > c.winFrom);
+}
+
+/** Pixel span a time-boxed drawing occupies: its extent clipped to the render window. An extent side
+ * that reaches the window edge (or is absent) lands on that edge, so an unbounded drawing keeps
+ * today's full-width geometry exactly. xAt places an instant at its bar, as positions already do. */
+function spanX(c: LayerCtx, from: number | undefined, to: number | undefined): [number, number] {
+  const x0 = from !== undefined && (c.winFrom === undefined || from > c.winFrom) ? Math.max(c.left, c.xAt(from)) : c.left;
+  const x1 = to !== undefined && (c.winTo === undefined || to < c.winTo) ? Math.min(c.right, c.xAt(to)) : c.right;
+  return [x0, x1];
+}
 
 /** One light wash for every zone fill (the owner's grammar, 2026-12-02 refinement): shelves and position
  * zones share the same subtle opacity; the hairline edges carry the boundary. */
@@ -129,7 +149,7 @@ export function indicatorLayers(c: LayerCtx, layers: {
   return out.join("");
 }
 
-export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass }
+export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass; from?: number; to?: number }
 
 /** One line per tick (equal prices share a label, like chart-levels), highest first. */
 export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string): MergedLevel[] {
@@ -141,11 +161,17 @@ export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string):
   }
   return [...groups.entries()].sort((a, b) => b[0] - a[0]).map(([, group]) => {
     const truth = TRUTH_ORDER.find((tc) => group.some((l) => l.truth === tc));
+    // The merged ray carries the union of its members' time extents: unbounded on a side when any
+    // member is, else the earliest start and latest end (epoch ms, the layer-internal form).
+    const from = group.some((l) => l.from === undefined) ? undefined : Math.min(...group.map((l) => Date.parse(l.from!)));
+    const to = group.some((l) => l.to === undefined) ? undefined : Math.max(...group.map((l) => Date.parse(l.to!)));
     return {
       price: group[0].price,
       role: group.map((l) => l.role).reduce((best, r) => (RANK[r] > RANK[best] ? r : best)),
       names: [...new Set(group.map((l) => l.label))].join(" / "),
       ...(truth ? { truth } : {}),
+      ...(from !== undefined ? { from } : {}),
+      ...(to !== undefined ? { to } : {}),
     };
   });
 }
@@ -167,8 +193,11 @@ function levelName(l: MergedLevel): string {
 export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[] } {
   const { t } = c;
   const merged = mergeLevels(levels, c.symbol);
-  const visible = merged.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
-  const offScale: OffScaleLevel[] = merged.filter((l) => !visible.includes(l)).map((l) => ({ label: l.names, price: l.price, direction: c.y(l.price) < c.top ? "above" : "below" }));
+  // Time-boxed levels whose extent misses the window are not drawn and not badged: they are not
+  // off-scale, they are simply not in this window's time (Wave 25 F1).
+  const live = merged.filter((l) => extentLive(l.from, l.to, c));
+  const visible = live.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
+  const offScale: OffScaleLevel[] = live.filter((l) => !visible.includes(l)).map((l) => ({ label: l.names, price: l.price, direction: c.y(l.price) < c.top ? "above" : "below" }));
   const dropped: DroppedLabel[] = [];
   // Off-scale levels become directional badges at the plot edge (at most 3 per side); the rest are dropped with a reason.
   const badges: string[] = [];
@@ -186,9 +215,12 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
       labelRects.push({ x0: c.left + 8, x1: c.left + 23 + shown.length * 6, yTop: by, yBot: by + 13 });
     });
   });
+  // Each level's drawn span: the full plot width, or its time extent clipped to the window.
+  const spans = visible.map((l) => spanX(c, l.from, l.to));
   // Name labels: wanted baseline is 4 px above the ray; the box is 8 up / 3 down from the baseline.
-  const nameItems = visible.map((l) => {
-    const x1 = c.right - 6;
+  // The name sits at the end of its own ray, so a time-boxed level is labelled where it stops.
+  const nameItems = visible.map((l, i) => {
+    const x1 = spans[i][1] - 6;
     return { centre: c.y(l.price) - 6.5, height: 11, x0: x1 - levelName(l).length * LABEL_CHAR_PX, x1 };
   });
   const nameCentres = placeNameLabels(nameItems, c.obstacles ?? [], c.top, c.bottom);
@@ -206,8 +238,8 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     const dashValue = l.truth === "hypothetical" ? TRUTH_DASH.hypothetical : LEVEL_DASH;
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
-    rays.push(`<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`);
-    if (nameCentres[i] !== null) names.push(`<text x="${fx(c.right - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`);
+    rays.push(`<line x1="${fx(spans[i][0])}" y1="${fx(y)}" x2="${fx(spans[i][1])}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`);
+    if (nameCentres[i] !== null) names.push(`<text x="${fx(spans[i][1] - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`);
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -232,11 +264,18 @@ const fit = (s: string, px: number, charPx: number) => {
   return s.length <= max ? s : `${s.slice(0, max - 1)}…`;
 };
 
-/** Translucent horizontal bands with a label and their constituent levels. */
+/** Translucent horizontal bands with a label and their constituent levels. A shelf with a time
+ * extent (Wave 25 F1) fills only its span of the window — the MOC pattern: the zone exists for its
+ * hours and does not extend right. Fill, hairline edges and label all follow the same span. */
 export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): string {
   const { t } = c;
-  const width = c.right - c.left - 12;
   const out = shelves.flatMap((s) => {
+    const from = s.from !== undefined ? Date.parse(s.from) : undefined;
+    const to = s.to !== undefined ? Date.parse(s.to) : undefined;
+    if (!extentLive(from, to, c)) return [];
+    const [x0, x1] = spanX(c, from, to);
+    if (x1 - x0 <= 0) return [];
+    const width = x1 - x0 - 12;
     const y1 = Math.max(c.top, c.y(s.high));
     const y2 = Math.min(c.bottom, c.y(s.low));
     if (y2 <= y1) return [];
@@ -247,11 +286,11 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
     const labelY = roomy ? y1 + 13 : y1 - 4;
     return [
       `<g class="shelf"><title>${esc(`${s.label}: ${s.constituents.join(", ")}`)}</title>`
-      + `<rect x="${fx(c.left)}" y="${fx(y1)}" width="${fx(c.right - c.left)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
-      + `<line x1="${fx(c.left)}" y1="${fx(y1)}" x2="${fx(c.right)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
-      + `<line x1="${fx(c.left)}" y1="${fx(y2)}" x2="${fx(c.right)}" y2="${fx(y2)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
-      + `<text x="${fx(c.left + 6)}" y="${fx(labelY)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
-      + (tall && list ? `<text x="${fx(c.left + 6)}" y="${fx(y1 + 26)}" font-size="9.5" fill="${t.muted}" ${HALO(t)}>${esc(fit(list, width, 5.4))}</text>` : "")
+      + `<rect x="${fx(x0)}" y="${fx(y1)}" width="${fx(x1 - x0)}" height="${fx(y2 - y1)}" fill="${t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
+      + `<line x1="${fx(x0)}" y1="${fx(y1)}" x2="${fx(x1)}" y2="${fx(y1)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
+      + `<line x1="${fx(x0)}" y1="${fx(y2)}" x2="${fx(x1)}" y2="${fx(y2)}" stroke="${t.shelf}" stroke-width="0.75" stroke-opacity="0.7" stroke-dasharray="4 3"/>`
+      + `<text x="${fx(x0 + 6)}" y="${fx(labelY)}" font-size="10" font-weight="600" fill="${t.shelf}" ${HALO(t)}>${esc(fit(head, width, 6))}</text>`
+      + (tall && list ? `<text x="${fx(x0 + 6)}" y="${fx(y1 + 26)}" font-size="9.5" fill="${t.muted}" ${HALO(t)}>${esc(fit(list, width, 5.4))}</text>` : "")
       + `</g>`,
     ];
   });

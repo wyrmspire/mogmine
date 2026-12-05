@@ -90,11 +90,18 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const baseLo = lo;
   const baseHi = hi;
   const reach = (baseHi - baseLo) * LEVEL_STRETCH_CAP;
+  // A time-boxed drawing (Wave 25 F1) whose extent misses the window draws nothing, so it must not
+  // stretch the domain toward itself either.
+  const winFrom = Date.parse(doc.from);
+  const winTo = Date.parse(doc.to);
+  const inWindow = (from?: string, to?: string) => (from === undefined || Date.parse(from) < winTo) && (to === undefined || Date.parse(to) > winFrom);
   for (const l of layers.levels ?? []) {
+    if (!inWindow(l.from, l.to)) continue;
     if (l.price > baseHi && l.price - baseHi <= reach) hi = Math.max(hi, l.price);
     else if (l.price < baseLo && baseLo - l.price <= reach) lo = Math.min(lo, l.price);
   }
   for (const s of layers.shelves ?? []) {
+    if (!inWindow(s.from, s.to)) continue;
     // A shelf stretches a side only when its far edge on that side is within reach, so the whole span
     // lands in the domain; a farther shelf is not stretched to, not even to its near edge.
     if (s.high > baseHi && s.high - baseHi <= reach) hi = Math.max(hi, s.high);
@@ -119,7 +126,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // level labels' placed boxes (levels.labelRects, known once the levels pass has run).
   const posLabelRects = positionLabelRects(xAt, y, right, layers.positions ?? [], symbol);
   const ctx: LayerCtx = {
-    t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt,
+    t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt, winFrom, winTo,
     obstacles: posLabelRects,
     // Annotation collision inputs: the rectangles the position zones will occupy, and each bar's wick span.
     zones: positionZoneRects(xAt, y, right, layers.positions ?? []),

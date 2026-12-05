@@ -30,10 +30,14 @@ export type TruthClass = (typeof TRUTH_CLASSES)[number];
 /** When canonical levels are resolved: at the trade's entry (what was knowable) or at the end of the chart (hindsight). */
 export const LEVELS_AT = ["entry", "chart_end"] as const;
 export type LevelsAt = (typeof LEVELS_AT)[number];
-export interface ChartLevelInput { price: number; label: string; role: LevelRole; truth?: TruthClass }
+/** A drawing's optional time extent (Wave 25 F1): ISO UTC instants bounding where the drawing exists.
+ * Either side may be omitted (unbounded on that side). No extent = the drawing spans the render window. */
+export interface ChartExtent { from?: string; to?: string }
+export interface ChartLevelInput extends ChartExtent { price: number; label: string; role: LevelRole; truth?: TruthClass }
 /** A canonical level named by key (pdh, pdl, onh, ...). The server resolves its price at the chart's time. */
 export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
-export interface ChartShelfInput { low: number; high: number; label: string; constituents: string[] }
+export interface ChartLevelKeyInput extends ChartExtent { key: string }
+export interface ChartShelfInput extends ChartExtent { low: number; high: number; label: string; constituents: string[] }
 export interface ChartStopMoveInput { price: number; at: string }
 export interface ChartPartialExitInput { price: number; at: string; qty?: number }
 export interface ChartPositionInput {
@@ -63,8 +67,9 @@ export interface ChartDocument {
   practice_session_id?: string;
   /** Removes dollars, size and quantity from every text, the metadata and the telemetry. */
   shield?: boolean;
-  /** Canonical level keys to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`). */
-  level_keys?: string[];
+  /** Canonical levels to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`,
+   * each with its optional time extent, carried onto the resolved level). */
+  level_keys?: ChartLevelKeyInput[];
   /** Default "entry" with a trade_id, otherwise "chart_end". */
   levels_at?: LevelsAt;
   layers: {
@@ -123,6 +128,28 @@ function iso(v: unknown, where: string): number | string {
   return Date.parse(v);
 }
 
+/** A drawing's optional time extent: each present side must be a valid ISO instant, and from must be
+ * before to. Normalized to UTC ISO strings, like every other instant in the document. */
+function extentOf(row: Rec, where: string): ChartExtent | { error: string } {
+  const out: ChartExtent = {};
+  let fromMs: number | undefined;
+  let toMs: number | undefined;
+  if (row.from !== undefined) {
+    const v = iso(row.from, `${where}.from`);
+    if (typeof v === "string") return { error: v };
+    fromMs = v;
+    out.from = new Date(v).toISOString();
+  }
+  if (row.to !== undefined) {
+    const v = iso(row.to, `${where}.to`);
+    if (typeof v === "string") return { error: v };
+    toMs = v;
+    out.to = new Date(v).toISOString();
+  }
+  if (fromMs !== undefined && toMs !== undefined && fromMs >= toMs) return { error: `${where}.from must be before ${where}.to.` };
+  return out;
+}
+
 /** Validates an untrusted chart document and returns a normalized copy (canonical symbol, UTC ISO times, defaults filled). */
 export function parseChartDocument(raw: unknown): ChartDocumentParse {
   const fail = (error: string): ChartDocumentParse => ({ ok: false, error });
@@ -153,7 +180,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (badLayer) return fail(badLayer);
 
   const layers: ChartDocument["layers"] = {};
-  const levelKeys: string[] = [];
+  const levelKeys: ChartLevelKeyInput[] = [];
   for (const key of ["trade_id", "practice_session_id"] as const) {
     if (raw[key] !== undefined && !isRecordId(raw[key])) return fail(`${key} must be a record id.`);
   }
@@ -190,9 +217,11 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     if (typeof rows === "string") return fail(rows);
     layers.levels = [];
     for (const row of rows) {
+      const extent = extentOf(row, "levels[]");
+      if ("error" in extent) return fail(extent.error);
       if (row.key !== undefined) {
-        if (typeof row.key !== "string" || !LEVEL_KEY.test(row.key) || row.price !== undefined) return fail("levels[] is either { key } (a canonical level key) or { price, label, role }.");
-        levelKeys.push(row.key);
+        if (typeof row.key !== "string" || !LEVEL_KEY.test(row.key) || row.price !== undefined) return fail("levels[] is either { key } (a canonical level key) or { price, label, role }; either form may carry from/to.");
+        levelKeys.push({ key: row.key, ...extent });
         continue;
       }
       const label = text(row.label, "levels[].label");
@@ -201,7 +230,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       if (!(LEVEL_ROLES as readonly unknown[]).includes(row.role)) return fail(`levels[].role must be one of ${LEVEL_ROLES.join(", ")}.`);
       const truth = truthOf(row, "levels[]");
       if (truth && typeof truth !== "string") return fail(truth.error);
-      layers.levels.push({ price: row.price, label, role: row.role as LevelRole, ...(truth ? { truth } : {}) });
+      layers.levels.push({ price: row.price, label, role: row.role as LevelRole, ...(truth ? { truth } : {}), ...extent });
     }
   }
   if (layersIn.shelves !== undefined) {
@@ -216,7 +245,9 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       if (!Array.isArray(cons) || cons.length > CHART_LIMITS.maxConstituents || !cons.every((c) => typeof c === "string" && c.length <= 60)) {
         return fail(`shelves[].constituents is at most ${CHART_LIMITS.maxConstituents} strings of 60 characters.`);
       }
-      layers.shelves.push({ low: row.low, high: row.high, label, constituents: cons as string[] });
+      const extent = extentOf(row, "shelves[]");
+      if ("error" in extent) return fail(extent.error);
+      layers.shelves.push({ low: row.low, high: row.high, label, constituents: cons as string[], ...extent });
     }
   }
   if (layersIn.positions !== undefined) {
@@ -291,6 +322,6 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (raw.practice_session_id !== undefined) value.practice_session_id = raw.practice_session_id as string;
   if (raw.shield === true) value.shield = true;
   if (raw.levels_at !== undefined) value.levels_at = raw.levels_at as LevelsAt;
-  if (levelKeys.length) value.level_keys = [...new Set(levelKeys)];
+  if (levelKeys.length) value.level_keys = [...new Map(levelKeys.map((e) => [`${e.key}|${e.from ?? ""}|${e.to ?? ""}`, e])).values()];
   return { ok: true, value };
 }
