@@ -22,6 +22,8 @@ const ATTEMPTS: Array<{ timeframe: Timeframe; padHours: number }> = [
 
 /** Longest day-mode window: one calendar day plus slack for a DST change. */
 const MAX_RANGE_MS = 26 * 3_600_000;
+/** Longest daily-bars window: the settlement pick looks 10 days back and 4 forward (LV-02). */
+const MAX_DAILY_RANGE_MS = 40 * DAY_MS;
 
 function yahooRetentionMs(timeframe: Timeframe): number {
   if (timeframe === "1m") return 30 * DAY_MS;
@@ -94,7 +96,8 @@ export async function GET(request: NextRequest) {
   if (symbol && FUTURES_SPECS[symbol] && rangeFrom != null) {
     const from = Date.parse(rangeFrom);
     const requestedTo = Date.parse(request.nextUrl.searchParams.get("to") ?? "");
-    if (!Number.isFinite(from) || !Number.isFinite(requestedTo) || requestedTo <= from || requestedTo - from > MAX_RANGE_MS) {
+    const daily = request.nextUrl.searchParams.get("timeframe") === "1d";
+    if (!Number.isFinite(from) || !Number.isFinite(requestedTo) || requestedTo <= from || requestedTo - from > (daily ? MAX_DAILY_RANGE_MS : MAX_RANGE_MS)) {
       return NextResponse.json({ error: "The range is invalid" }, { status: 400 });
     }
     const now = Date.now();
@@ -102,6 +105,18 @@ export async function GET(request: NextRequest) {
     const to = Math.min(requestedTo, now);
     const ticker = provider.resolveProviderSymbol(symbol);
     const failed = { any: false };
+    // Daily bars (LV-02): the settlement pick reads Yahoo's 1d series, whose window spans days,
+    // not hours. No archive holds daily bars, so the provider is asked directly.
+    if (daily) {
+      let candles: Candle[] = [];
+      try {
+        candles = await provider.getTickerDailyCandles(ticker, { from: new Date(from), to: new Date(to) });
+      } catch {
+        failed.any = true;
+      }
+      if (candles.length) return NextResponse.json({ candles, source: "Yahoo Finance", ticker, baseTimeframe: "1d" });
+      return noCandles(failed.any ? "upstream" : "no-data");
+    }
     for (const { timeframe } of ATTEMPTS) {
       const archive = await readArchiveCandles({ symbol, timeframe, from: new Date(from), to: new Date(to) });
       const archiveCandles = archive?.candles ?? [];

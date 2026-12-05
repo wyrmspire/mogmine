@@ -1,7 +1,8 @@
 // docs/20 §2.2, OD-41 (5): find the entry and exit bars from the typed prices.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { dayCandlesUsable, loadDayCandles } from "../candles.ts";
+import { dayCandlesUsable, dayWindowComplete, loadDayCandles } from "../candles.ts";
+import { expectedInsideBarTimes } from "../session.ts";
 import { dayWindow, suggestionPatch } from "../entry-form.ts";
 import { finderMessage } from "../infer-message.ts";
 import { barTrades, inferTradeTimes, isRegularHours } from "../infer-times.ts";
@@ -181,4 +182,58 @@ test("day bars: network failure falls back to a stale cache, else throws", async
   const fresh = await loadDayCandles("MES", 0, 5 * MIN, { read: async () => undefined, write: async () => { written += 1; }, request: async () => ({ candles: bars([[1, 2], [2, 3]]), baseTimeframe: "1m" }), now: () => 10 * MIN });
   assert.equal(fresh.candles.length, 2);
   assert.equal(written, 1);
+});
+
+// A five-minute slice inside the Wed 2026-11-18 session, judged against the session calendar.
+const W0 = Date.parse("2026-11-18T15:00:00.000Z");
+const expectedTimes = expectedInsideBarTimes(W0, W0 + 5 * MIN, MIN, "MES");
+const atTimes = (times: number[]): Candle[] => times.map((time) => ({ time, open: 7000, high: 7001, low: 6999, close: 7000, volume: 1 }));
+const completeSet = atTimes(expectedTimes);
+const gappySet = atTimes(expectedTimes.filter((_, i) => i !== 2));
+
+test("day window completeness: every expected bar present, judged at the set's own timeframe", () => {
+  assert.equal(expectedTimes.length, 5);
+  assert.equal(dayWindowComplete(completeSet, W0, W0 + 5 * MIN, "1m", "MES"), true);
+  assert.equal(dayWindowComplete(gappySet, W0, W0 + 5 * MIN, "1m", "MES"), false);
+  const fiveMinuteSet = atTimes(expectedInsideBarTimes(W0, W0 + 25 * MIN, 5 * MIN, "MES"));
+  assert.equal(dayWindowComplete(fiveMinuteSet, W0, W0 + 25 * MIN, "5m", "MES"), true);
+  assert.equal(dayWindowComplete(fiveMinuteSet, W0, W0 + 25 * MIN, "1m", "MES"), false);
+});
+
+test("day bars: a final cache that is complete is served without asking the network", async () => {
+  const end = W0 + 5 * MIN;
+  const cached = { candles: completeSet, baseTimeframe: "1m" as const, fetchedAt: end + 61 * MIN };
+  let calls = 0;
+  const result = await loadDayCandles("MES", W0, end, {
+    read: async () => cached, write: async () => undefined,
+    request: async () => { calls += 1; throw new Error("must not be called"); },
+    now: () => end + 999 * MIN,
+  });
+  assert.equal(calls, 0);
+  assert.equal(result, cached);
+});
+
+test("day bars: a final cache with a gap is re-asked, so an archive repair reaches the device", async () => {
+  const end = W0 + 5 * MIN;
+  const cached = { candles: gappySet, baseTimeframe: "1m" as const, fetchedAt: end + 61 * MIN };
+  let written: { candles: Candle[] } | undefined;
+  const result = await loadDayCandles("MES", W0, end, {
+    read: async () => cached,
+    write: async (_key, value) => { written = value; },
+    request: async () => ({ candles: completeSet, baseTimeframe: "1m" }),
+    now: () => end + 999 * MIN,
+  });
+  assert.equal(result.candles.length, expectedTimes.length);
+  assert.equal(written?.candles.length, expectedTimes.length);
+});
+
+test("day bars: a failed re-ask of a gappy final cache falls back to the stale set", async () => {
+  const end = W0 + 5 * MIN;
+  const cached = { candles: gappySet, baseTimeframe: "1m" as const, fetchedAt: end + 61 * MIN };
+  const result = await loadDayCandles("MES", W0, end, {
+    read: async () => cached, write: async () => undefined,
+    request: async () => { throw new Error("offline"); },
+    now: () => end + 999 * MIN,
+  });
+  assert.equal(result, cached);
 });
