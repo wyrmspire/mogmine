@@ -76,8 +76,9 @@ export interface ChartDocument {
   practice_session_id?: string;
   /** Removes dollars, size and quantity from every text, the metadata and the telemetry. */
   shield?: boolean;
-  /** Canonical levels to resolve at the chart's time (from `layers.levels` entries of the form `{ key }`,
-   * each with its optional time extent, carried onto the resolved level). */
+  /** Canonical levels to resolve at the chart's time: sent top-level as key strings or `{ key }`
+   * objects, or harvested from `layers.levels` entries of the form `{ key }`; each entry may
+   * carry a time extent, which is carried onto the resolved level. */
   level_keys?: ChartLevelKeyInput[];
   /** Cluster the resolved canonical levels into shelves + lines instead of drawing every one as a line. */
   cluster_shelves?: ClusterShelvesRequest;
@@ -107,7 +108,7 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "cluster_shelves"];
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "level_keys", "cluster_shelves"];
 /** Agents may label an item plan, hypothetical or annotation. "verified" is stamped by the server (stored trade, canonical level), never accepted from input. */
 function truthOf(row: Rec, where: string): TruthClass | undefined | { error: string } {
   if (row.truth === undefined) return undefined;
@@ -210,6 +211,25 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       clusterShelves = { ...(tp !== undefined ? { threshold_points: tp as number } : {}), ...(mo !== undefined ? { max_objects: mo as number } : {}) };
     } else {
       return fail('cluster_shelves must be true or an object with "threshold_points" and/or "max_objects".');
+    }
+  }
+  if (raw.level_keys !== undefined) {
+    // Top-level canonical keys, in the two spellings the resolver accepts: a bare key string,
+    // or { key } with an optional from/to extent (the layers.levels { key } form). Both feed
+    // the one levelKeys list the assembly below dedupes, so the spellings cannot drift.
+    if (!Array.isArray(raw.level_keys)) return fail("level_keys must be an array of canonical level keys.");
+    if (raw.level_keys.length > CHART_LIMITS.maxItems) return fail(`level_keys has at most ${CHART_LIMITS.maxItems} entries.`);
+    for (const entry of raw.level_keys) {
+      if (typeof entry === "string") {
+        if (!LEVEL_KEY.test(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh\") or { key } objects.");
+        levelKeys.push({ key: entry });
+        continue;
+      }
+      if (!isRec(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh\") or { key } objects.");
+      if (typeof entry.key !== "string" || !LEVEL_KEY.test(entry.key)) return fail("level_keys[].key must be a canonical level key (for example \"pdh\").");
+      const extent = extentOf(entry, "level_keys[]");
+      if ("error" in extent) return fail(extent.error);
+      levelKeys.push({ key: entry.key, ...extent });
     }
   }
   for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone"] as const) {

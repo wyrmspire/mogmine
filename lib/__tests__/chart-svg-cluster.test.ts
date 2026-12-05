@@ -216,3 +216,36 @@ test("pipeline: without the flag the same document draws every level as a line, 
   assert.equal(manifest.parameters.layers.levels?.length, NOV23.length);
   assert.equal(manifest.levels?.clustered, undefined);
 });
+
+// ---- top-level level_keys (regression: TOP_KEYS omitted the field, so the API 422'd it) ---------
+
+test("document: top-level level_keys parse in both entry forms and merge with layers.levels keys", () => {
+  const parsed = parseChartDocument({
+    ...BASE_DOC,
+    level_keys: ["r1", { key: "pdh", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }],
+  });
+  assert.equal(parsed.ok, true, parsed.ok ? "" : parsed.error);
+  if (parsed.ok) {
+    assert.deepEqual(parsed.value.level_keys, [
+      { key: "r1" },
+      { key: "pdh", from: "2026-11-23T15:00:00.000Z", to: "2026-11-23T15:30:00.000Z" },
+      { key: "pdh" },
+    ]);
+  }
+});
+
+test("document: malformed top-level level_keys are refused by name", () => {
+  for (const bad of ["pdh", [42], [{ key: "PDH" }], [{ price: 5 }], [{ key: "pdh", from: "2026-11-23T15:30:00Z", to: "2026-11-23T15:00:00Z" }]]) {
+    const parsed = parseChartDocument({ ...BASE_DOC, level_keys: bad });
+    assert.equal(parsed.ok, false, JSON.stringify(bad));
+    if (!parsed.ok) assert.match(parsed.error, /level_keys/);
+  }
+});
+
+test("pipeline: top-level level_keys + cluster_shelves renders the same shelves as the layers spelling", async () => {
+  const { layers: _layers, ...rest } = PIPE_DOC;
+  const manifest = await build({ ...rest, layers: {}, level_keys: NOV23.map((level) => level.key), cluster_shelves: true });
+  assert.deepEqual(manifest.parameters.layers.shelves?.map((shelf) => shelf.label), ["PDH / ONH (hindsight)", "ADR High / ADR inner high (hindsight)", "ONL / PDL (hindsight)"]);
+  assert.deepEqual(manifest.parameters.layers.levels?.map((level) => level.label), ["R2 (hindsight)", "R1 (hindsight)", "PDC (hindsight)", "PP (hindsight)", "S1 (hindsight)", "ADR Low (hindsight)"]);
+  assert.deepEqual(manifest.levels?.clustered, { threshold_points: 5, max_objects: 14, cut: [] });
+});
