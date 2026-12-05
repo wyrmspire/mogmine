@@ -1,3 +1,5 @@
+import { CONTENT_GUIDES } from "./content.ts";
+
 export interface GuideStep {
   id: string;
   anchor: string;
@@ -5,7 +7,7 @@ export interface GuideStep {
   body: string;
 }
 
-export const GUIDES: Record<string, GuideStep[]> = {
+const ENGINE_GUIDES: Record<string, GuideStep[]> = {
   // Today home: orient the trader around the daily loop.
   "/": [
     { id: "today-head", anchor: "today-head", title: "Your trading day", body: "This is your home base for the session. Use the date controls to move between trading days." },
@@ -24,6 +26,11 @@ export const GUIDES: Record<string, GuideStep[]> = {
     { id: "state-loose", anchor: "state-loose", title: "Loose ends", body: "Use this list to spot trades, plans, or reviews that still need your attention." },
   ],
 };
+
+// The shipped registry: the engine's worked examples above, unioned with the
+// Wave 26 T2 content guides (lib/guides/content.ts). The route sets do not
+// overlap, so every page's guide lives in exactly one of the two maps.
+export const GUIDES: Record<string, GuideStep[]> = { ...ENGINE_GUIDES, ...CONTENT_GUIDES };
 
 export function guideForRoute(route: string): GuideStep[] | undefined {
   return GUIDES[route];
