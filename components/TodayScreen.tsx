@@ -10,6 +10,7 @@ import { ChallengeCard } from "./ChallengeCard";
 import { DayHeader } from "./DayHeader";
 import { TodayDecisionCockpit } from "./TodayDecisionCockpit";
 import { PlanCard } from "./PlanCard";
+import { GuideReplayButton } from "./GuideReplayButton";
 import { RunningStatsCard } from "./RunningStatsCard";
 import { TradeRow } from "./TradeRow";
 import { isReplayAccount } from "@/lib/accounts";
@@ -149,15 +150,16 @@ function TodayView() {
 
   return (
     <div className="page">
-      <div className="page-head">
+      <div className="page-head" data-guide="today-head">
         <div>
           <span className="eyebrow">{viewingToday ? (closed ? "Next session" : "Today") : "Trading day"}</span>
           <h1>{formatSessionDate(viewedDate, true)}</h1>
           <p>{subtitle}</p>
         </div>
+        <GuideReplayButton route="/" />
       </div>
 
-      <div className="seg-tabs" role="tablist" aria-label="Today views" style={{ marginBottom: 14 }}>
+      <div className="seg-tabs" data-guide="today-views" role="tablist" aria-label="Today views" style={{ marginBottom: 14 }}>
         <button
           ref={todayTabRef}
           type="button"
@@ -273,7 +275,7 @@ function TodayView() {
               </div>
 
               {preOpen && (
-                <Link href="/drills" className="card card-pad" aria-label="Pre-open warm-up: five-card Take it deck" style={{ display: "flex", alignItems: "center", minHeight: 44, margin: "0 0 14px", fontSize: 13 }}>
+                <Link href="/drills" data-guide="today-warmup" className="card card-pad" aria-label="Pre-open warm-up: five-card Take it deck" style={{ display: "flex", alignItems: "center", minHeight: 44, margin: "0 0 14px", fontSize: 13 }}>
                   <span>Pre-open warm-up · 5-card Take it? deck →</span>
                 </Link>
               )}
@@ -282,6 +284,7 @@ function TodayView() {
 
               <Link
                 href={dayReviewHref}
+                data-guide="today-review"
                 className="specular-card card-pad daily-review-cta"
                 aria-label={`Daily Review for ${formatSessionDate(viewedDate)}: ${sessionTradesCount} ${tradeWord(sessionTradesCount)}, ${sessionPlansCount} ${sessionPlansCount === 1 ? "plan" : "plans"}, ${dayReviewLabel}`}
               >

@@ -35,6 +35,8 @@ export interface Prefs {
   palette: Palette;
   timeZone: string;
   showSamples: boolean;
+  /** Show the first-open page guides and coach marks. */
+  guidesEnabled: boolean;
   /** Review queue hides the outcome until the entry has been judged (docs/13 BET-03). */
   blindReview: boolean;
   /** Dollars risked per trade, used to suggest a stop distance (docs/12 LV-17). */
@@ -71,6 +73,7 @@ export const DEFAULT_PREFS: Prefs = {
   palette: "classic",
   timeZone: DEFAULT_TIME_ZONE,
   showSamples: true,
+  guidesEnabled: true,
   blindReview: false,
   riskBudgetUsd: 300,
   vwapAnchor: "off",
@@ -182,6 +185,7 @@ export function sanitize(raw: Partial<Prefs>): Prefs {
     palette: raw.palette === "blue-orange" ? "blue-orange" : "classic",
     timeZone: TIME_ZONE_OPTIONS.some((zone) => zone.id === raw.timeZone) ? raw.timeZone as string : DEFAULT_PREFS.timeZone,
     showSamples: raw.showSamples !== false,
+    guidesEnabled: raw.guidesEnabled !== false,
     blindReview: raw.blindReview === true,
     riskBudgetUsd: clamp(raw.riskBudgetUsd, 10, 100_000, DEFAULT_PREFS.riskBudgetUsd),
     vwapAnchor: raw.vwapAnchor === "rth" || raw.vwapAnchor === "globex" ? raw.vwapAnchor : DEFAULT_PREFS.vwapAnchor,
