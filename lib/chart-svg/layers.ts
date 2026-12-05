@@ -106,11 +106,16 @@ export function indicatorLayers(c: LayerCtx, layers: {
     const bounds = equityIndexSessionBounds(result.sessionDate);
     const x0 = Math.max(c.left, c.xAt(bounds.open));
     const x1 = Math.min(c.right, c.xAt(bounds.close));
-    const yHigh = c.y(vah); const yLow = c.y(val);
-    out.push(`<g class="value-area"><rect x="${fx(x0)}" y="${fx(Math.min(yHigh, yLow))}" width="${fx(x1 - x0)}" height="${fx(Math.abs(yLow - yHigh))}" fill="${c.t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`);
-    const marks: Array<[string, number, number]> = [["VAH", vah, yHigh], ["POC", poc, c.y(poc)], ["VAL", val, yLow]];
-    for (const [label, _price, y] of marks) out.push(`<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x1)}" y2="${fx(y)}" stroke="${c.t.shelf}" stroke-width="0.75"/><text x="${fx(x1 - 4)}" y="${fx(y - 3)}" text-anchor="end" font-size="8" fill="${c.t.shelf}">${label}</text>`);
-    out.push(`</g>`);
+    // The owner's grammar (2026-12-05): "vah and val dont need to be a zone" — no wash spans the
+    // value area. VAH, POC and VAL draw as level-style rays in role colours (VAH resistance, POC
+    // neutral, VAL support) with the usual little right-edge labels.
+    const marks: Array<[string, number, LevelRole]> = [["VAH", vah, "resistance"], ["POC", poc, "neutral"], ["VAL", val, "support"]];
+    const rays = marks.map(([label, price, role]) => {
+      const color = levelColor(c.t, role, label);
+      const y = c.y(price);
+      return `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x1)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75" stroke-dasharray="${LEVEL_DASH}"/><text x="${fx(x1 - 4)}" y="${fx(y - 3)}" text-anchor="end" font-size="8" fill="${color}" fill-opacity="0.75" ${HALO(c.t)}>${label}</text>`;
+    });
+    out.push(`<g class="value-area">${rays.join("")}</g>`);
   }
   if (layers.opening_range) {
     const range = layers.opening_range === 15 ? result.openingRange.fifteen : result.openingRange.thirty;
@@ -156,8 +161,10 @@ function levelName(l: MergedLevel): string {
  * W18: the name labels are placed as one column (see layout.ts) — mutually stacked, and never over
  * a position truth label (ctx.obstacles). A name with no clear spot is dropped and reported; its
  * ray and price pill still draw. The placed name and badge boxes are returned as labelRects so the
- * annotation layer can resolve against them. */
-export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[] } {
+ * annotation layer can resolve against them. The output splits for the paint order: linesSvg
+ * carries the rays (lines, painted under the candles); svg carries the names, pills and badges
+ * (marks, painted after the candles). */
+export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[] } {
   const { t } = c;
   const merged = mergeLevels(levels, c.symbol);
   const visible = merged.filter((l) => c.y(l.price) >= c.top && c.y(l.price) <= c.bottom);
@@ -192,13 +199,15 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     if (Math.abs(centre - nameItems[i].centre) > 1) nameDisplaced += 1;
     labelRects.push(textBox(nameItems[i].x0, nameItems[i].x1, centre + 2.5));
   });
-  const lines = visible.map((l, i) => {
+  const rays: string[] = [];
+  const names: string[] = [];
+  visible.forEach((l, i) => {
     const y = c.y(l.price);
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     const dashValue = l.truth === "hypothetical" ? TRUTH_DASH.hypothetical : LEVEL_DASH;
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
-    const name = nameCentres[i] === null ? "" : `<text x="${fx(c.right - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`;
-    return `<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>` + name;
+    rays.push(`<line x1="${fx(c.left)}" y1="${fx(y)}" x2="${fx(c.right)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`);
+    if (nameCentres[i] !== null) names.push(`<text x="${fx(c.right - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`);
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
   const ys = visible.map((l) => c.y(l.price));
@@ -211,9 +220,9 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
   const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length + nameDisplaced;
-  const body = lines.join("");
   return {
-    svg: lines.length || badges.length ? `<g class="levels"><g clip-path="url(#mm-plot)">${body}</g>${pills.join("")}${badges.join("")}</g>` : "",
+    linesSvg: rays.length ? `<g class="level-lines" clip-path="url(#mm-plot)">${rays.join("")}</g>` : "",
+    svg: rays.length || badges.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}${badges.join("")}</g>` : "",
     pillYs: ys, displaced, offScale, dropped, labelRects,
   };
 }
@@ -249,7 +258,31 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
   return out.length ? `<g class="shelves" clip-path="url(#mm-plot)">${out.join("")}</g>` : "";
 }
 
-/** The faint stop and target zones with edge lines, the entry line, the exit marker and short labels.
+/** The position zone washes alone (the stop and target fills), painted in the wash pass under the
+ * candles (the owner's grammar, 2026-12-05: "the candles should be on top"). positionsLayer draws
+ * the rest of the position — the edge lines, the stop path, markers and labels — in the marks pass
+ * after the candles. The geometry mirrors positionsLayer's zone() exactly (same span rules). */
+export function positionZonesLayer(c: LayerCtx, positions: readonly ChartPositionInput[]): string {
+  const { t } = c;
+  const out = positions.flatMap((p) => {
+    const x0 = c.xAt(Date.parse(p.entry_at));
+    const x1 = p.exit_at ? c.xAt(Date.parse(p.exit_at)) : c.right;
+    const w = Math.max(2, x1 - x0);
+    const yE = c.y(p.entry);
+    const rect = (target: number, color: string) => {
+      const y = c.y(target);
+      return `<rect x="${fx(x0)}" y="${fx(Math.min(y, yE))}" width="${fx(w)}" height="${fx(Math.abs(y - yE))}" fill="${color}" fill-opacity="${ZONE_FILL_OPACITY}"/>`;
+    };
+    return [
+      ...(p.stop !== undefined ? [rect(p.stop, t.risk)] : []),
+      ...(p.target !== undefined ? [rect(p.target, t.reward)] : []),
+    ];
+  });
+  return out.length ? `<g class="position-zones">${out.join("")}</g>` : "";
+}
+
+/** The stop and target edge lines, the entry line, the exit marker and short labels. (The zone
+ * fills paint in the wash pass under the candles — see positionZonesLayer.)
  * With grammar (docs/15 §3): the stepped stop path (initial stop, then each stated move) and partial exit fills.
  * Truth (docs/35 §5) restyles the lines: verified solid, plan dashed, hypothetical dotted and tagged, annotation muted. */
 export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInput[]): string {
@@ -273,15 +306,12 @@ export function positionsLayer(c: LayerCtx, positions: readonly ChartPositionInp
     const rightBoxes: ZoneRect[] = [];
     const zone = (target: number, color: string, kind: "risk" | "reward") => {
       const y = c.y(target);
-      const top = Math.min(y, yE);
-      const h = Math.abs(y - yE);
       const below = y > yE;
       const name = kind === "risk" ? "STOP" : "TARGET";
       const text = `${name} ${formatPrice(target, c.symbol)}`;
       rightBoxes.push(textBox(x0 + w - 4 - text.length * LABEL_CHAR_PX, x0 + w - 4, below ? y + 11 : y - 4));
       parts.push(
-        `<rect x="${fx(x0)}" y="${fx(top)}" width="${fx(w)}" height="${fx(h)}" fill="${color}" fill-opacity="${ZONE_FILL_OPACITY}"/>`
-        + `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dashAttr(kind)}/>`
+        `<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x0 + w)}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dashAttr(kind)}/>`
         + label(x0 + w - 4, below ? y + 11 : y - 4, text, color),
       );
     };

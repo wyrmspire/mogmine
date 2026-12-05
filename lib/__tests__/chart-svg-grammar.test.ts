@@ -153,3 +153,52 @@ test("grammar: level rays are dashed whatever the truth — only the hypothetica
   assert.ok(ray(hyp)?.[0].includes('stroke-dasharray="2 3"'), "the hypothetical alone keeps the dotted ray");
   assert.match(hyp, /PDH · HYP/, "and its HYP tag, so invented levels stand apart");
 });
+// ---- the 2026-12-05 corrections (the owner, on the Wave 25-A package render) ---------------------------------
+// "the candles should be on top and don't need borders also vah and val dont need to be a zone".
+// His correction right after pinned the middle clause: "don't need borders" is the CANDLES' —
+// candle bodies are fill only. Zones KEEP their borders (the shelf test above still pins the
+// hairline edges), and the value area loses its wash for three rays.
+
+test("grammar: the candles paint on top — washes and lines below them, marks above", () => {
+  const svg = renderChartSvg(docWith({
+    levels: LEVELS,
+    shelves: [{ low: 5994, high: 6002, label: "Shelf: sellers", constituents: ["PDH rejection"] }],
+    positions: [{ side: "long", entry: 5999, stop: 5995, target: 6006, entry_at: "2026-11-23T15:00:00Z", exit: 6003, exit_at: "2026-11-23T15:40:00Z" }],
+    vwap: true, ema: [9],
+  }), BARS);
+  const at = (needle: string) => { const i = svg.indexOf(needle); assert.ok(i >= 0, `${needle} is drawn`); return i; };
+  const candles = at('class="candles"');
+  assert.ok(at('class="shelves"') < candles, "the shelf wash paints under the candles");
+  assert.ok(at('class="position-zones"') < candles, "the position zone fills paint under the candles");
+  assert.ok(at('class="level-lines"') < candles, "the level rays paint under the candles");
+  assert.ok(at('class="vwap"') < candles, "the VWAP line paints under the candles");
+  assert.ok(at('class="ema"') < candles, "the EMA lines paint under the candles");
+  assert.ok(candles < at('class="levels"'), "the level names and pills paint above the candles");
+  assert.ok(candles < at('class="positions"'), "the position lines and labels paint above the candles");
+  assert.ok(candles < svg.indexOf("STOP 5995.00"), "the STOP label paints above the candles");
+});
+
+test("grammar: candle bodies are fill only — no outline stroke; wicks keep the body colour", () => {
+  const svg = renderChartSvg(docWith({}), BARS);
+  for (const color of [DARK.up, DARK.down]) {
+    const bodies = [...svg.matchAll(new RegExp(`<rect[^>]*fill="${color}"[^>]*/>`, "g"))].map((m) => m[0]);
+    assert.ok(bodies.length > 0, `candles in ${color} are drawn`);
+    for (const b of bodies) assert.ok(!b.includes("stroke="), `a ${color} body carries no border: ${b}`);
+  }
+});
+
+test("grammar: VAH and VAL are lines, not a zone — no wash spans the value area", () => {
+  const rth = Date.parse("2026-11-09T14:30:00Z");
+  const parsed = parseChartDocument({ symbol: "MES", timeframe: "1m", from: new Date(rth).toISOString(), to: new Date(rth + 20 * 60_000).toISOString(), width: 600, height: 300, layers: { candles: true, value_area: true } });
+  assert.ok(parsed.ok);
+  if (!parsed.ok) return;
+  const bars: Candle[] = Array.from({ length: 20 }, (_, i) => { const p = 100 + i / 10; return { time: rth + i * 60_000, open: p, high: p + 1, low: p - 1, close: p, volume: 10 }; });
+  const svg = renderChartSvg(parsed.value, bars);
+  const va = svg.match(/<g class="value-area">[\s\S]*?<\/g>/);
+  assert.ok(va, "the value area draws");
+  assert.doesNotMatch(va[0], /<rect/, "no filled band spans VAH to VAL");
+  assert.ok(va[0].includes(`stroke="${DARK.levels.resistance}"`), "VAH is a resistance-red ray");
+  assert.ok(va[0].includes(`stroke="${DARK.levels.neutral}"`), "POC is a neutral-grey ray");
+  assert.ok(va[0].includes(`stroke="${DARK.levels.support}"`), "VAL is a support-green ray");
+  for (const label of ["VAH", "POC", "VAL"]) assert.ok(textTag(svg, label).includes('font-size="8"'), `${label}: the little right-edge label`);
+});
