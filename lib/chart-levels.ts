@@ -1,5 +1,5 @@
 // LV-2 (docs/24 §5, docs/12 §5): turn LV-1 levels into the lines the chart paints. Pure, no I/O.
-import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles } from "./levels.ts";
+import { adrHistoryDates, computeLevelsFromInputs, extractSessionInputsFromCandles, mergeCandleWindows } from "./levels.ts";
 import type { ComputedLevel, ComputedLevelType, SettlementQuote } from "./levels.ts";
 import { planStateAsOf } from "./plans.ts";
 import type { PlanningSession } from "./plans.ts";
@@ -201,22 +201,19 @@ export function tradeLevelReport(
   const matchingHistory = (adrHistory ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
   const windows = tradeLevelWindows(trade.entry_time);
   // History windows overlap the prior session and earlier week days, so one bar can arrive twice —
-  // and the session index reads a duplicated timestamp as corrupt. First copy wins.
-  const byTime = new Map<number, Candle>();
-  for (const bar of [
-    ...matchingEarlier.flatMap((day) => day.candles),
-    ...prior.candles,
-    ...(today?.candles ?? []),
-    ...matchingHistory.flatMap((day) => day.candles),
-  ]) {
-    if (!byTime.has(bar.time)) byTime.set(bar.time, bar);
-  }
+  // and the session index reads a duplicated timestamp as corrupt. Merge precedence: mergeCandleWindows (lib/levels.ts).
+  const merged = mergeCandleWindows([
+    matchingEarlier.flatMap((day) => day.candles),
+    prior.candles,
+    today?.candles ?? [],
+    matchingHistory.flatMap((day) => day.candles),
+  ]);
   const inputs = extractSessionInputsFromCandles({
     symbol,
     provider: "yahoo_finance",
     providerSymbol: specFor(symbol)?.yahooTicker ?? "",
     sessionDate: windows.sessionDate,
-    candles: [...byTime.values()],
+    candles: merged,
     timeframe: prior.baseTimeframe,
     asOf: windows.asOf,
     ...(settlement ? { settlement } : {}),
