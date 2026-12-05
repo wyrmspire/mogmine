@@ -5,7 +5,7 @@ import { hasRealVolume } from "../volume.ts";
 import type { Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
-import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionsLayer, shelvesLayer } from "./layers.ts";
+import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionZonesLayer, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx } from "./layers.ts";
 import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
@@ -20,10 +20,10 @@ const PAD_LEFT = 8;
  * the base (bars + position) range, per side. Beyond it the level keeps its off-scale badge. */
 const LEVEL_STRETCH_CAP = 0.6;
 
-/** Candles drawn as filled bodies; wicks take the body colour; the border differs up vs down (not colour alone). */
+/** Candles drawn as filled bodies with no outline stroke (the owner's grammar, 2026-12-05:
+ * "don't need borders" — the candles'); wicks take the body colour. */
 function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>): string {
   const bodyW = candleBodyWidth(step);
-  const border = bodyW >= 4;
   const up: string[] = [];
   const down: string[] = [];
   bars.forEach((b, i) => {
@@ -34,7 +34,7 @@ function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: numb
     const top = Math.min(yO, yC);
     const h = Math.max(1, Math.abs(yO - yC));
     const wick = `<line x1="${fx(xs[i])}" y1="${fx(y(b.high))}" x2="${fx(xs[i])}" y2="${fx(y(b.low))}" stroke="${color}" stroke-width="${bodyW >= 3 ? 1.25 : 1}"/>`;
-    const body = `<rect x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="${color}"${border ? ` stroke="${isUp ? t.upBorder : t.downBorder}" stroke-width="${isUp ? 1 : 0.75}"` : ""}/>`;
+    const body = `<rect x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="${color}"/>`;
     (isUp ? up : down).push(wick + body);
   });
   return `<g class="candles"><g class="up">${up.join("")}</g><g class="down">${down.join("")}</g></g>`;
@@ -135,7 +135,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
 
   const body: string[] = [];
   // Grid and price axis come after the levels pass (they avoid the level pills), so build levels first.
-  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [], labelRects: [] };
+  const levels = layers.levels?.length ? levelsLayer(ctx, layers.levels) : { linesSvg: "", svg: "", pillYs: [] as number[], displaced: 0, offScale: [], dropped: [], labelRects: [] };
   report.collisions += levels.displaced;
   report.offScale.push(...levels.offScale);
   report.dropped.push(...levels.dropped);
@@ -189,9 +189,14 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }
   const clipped: string[] = [];
+  // Paint order (the owner's grammar, 2026-12-05: "the candles should be on top"): the zone
+  // washes first — shelves, the indicator zones, the position zone fills — then the indicator
+  // lines and the level rays, and the candles above all of it. The marks (level names and
+  // pills, position lines and labels, annotations) paint after the plot group, below.
   if (layers.shelves?.length) clipped.push(shelvesLayer(ctx, layers.shelves));
   clipped.push(indicatorLayers(ctx, layers, layers.levels ?? []));
-  if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
+  if (layers.positions?.length) clipped.push(positionZonesLayer(ctx, layers.positions));
+  if (levels.linesSvg) clipped.push(levels.linesSvg);
   const legend: Array<[string, string, string]> = [];
   const warm = [...(options.warmup ?? [])].sort((a, b) => a.time - b.time);
   const series = computeIndicators(warm, bars, layers, hasRealVolume(bars), doc.timeframe);
@@ -210,6 +215,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     clipped.push(`<path class="ema" d="${linePath(xs, series.ema[k].values, y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
     legend.push([`EMA ${period}`, color, dash]);
   });
+  if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   body.push(levels.svg);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));

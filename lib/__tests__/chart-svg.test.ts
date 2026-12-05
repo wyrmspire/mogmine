@@ -140,13 +140,16 @@ test("render: each layer toggles independently", () => {
   assert.notEqual(renderChartSvg(doc({}, { theme: "light" }), BARS), without);
 });
 
-test("render: candles are filled with wicks in the body colour and differing up/down borders", () => {
+test("render: candles are filled with wicks in the body colour and no body borders", () => {
+  // The owner's grammar (2026-12-05): "don't need borders" — the candles'. Bodies are fill
+  // only; the wick keeps the body colour. (Zones keep their borders — see the grammar suite.)
   const svg = renderChartSvg(doc(), [
     { time: START, open: 6000, high: 6004, low: 5998, close: 6003, volume: 10 },
     { time: START + MIN5, open: 6003, high: 6004, low: 5996, close: 5997, volume: 10 },
   ]);
-  assert.match(svg, /stroke="#22B88F" stroke-width="1.25"\/><rect[^>]*fill="#22B88F" stroke="#F4F6F9"/);
-  assert.match(svg, /stroke="#EC5664" stroke-width="1.25"\/><rect[^>]*fill="#EC5664" stroke="#667180"/);
+  assert.match(svg, /stroke="#22B88F" stroke-width="1.25"\/><rect[^>]*fill="#22B88F"\/>/);
+  assert.match(svg, /stroke="#EC5664" stroke-width="1.25"\/><rect[^>]*fill="#EC5664"\/>/);
+  assert.doesNotMatch(svg, /<rect[^>]*fill="#(?:22B88F|EC5664)"[^>]*stroke=/, "no candle body carries an outline stroke");
 });
 
 test("render: equal-price levels merge into one line with joined names", () => {
