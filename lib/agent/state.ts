@@ -1,6 +1,8 @@
 // Server-only owner State aggregate. Repository reads run through JournalCommands bound to the authenticated owner.
 import { pnlCents } from "../accounts.ts";
+import { archiveWarningSignals } from "../attention-counts.ts";
 import { createJournalCommands, type JournalCommands } from "../commands/journal-commands.ts";
+import { loadDiagnostics } from "../diagnostics/load.ts";
 import { readArchiveStatus, type ArchiveStatus } from "../market-data/archive.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
@@ -28,7 +30,7 @@ export async function readOwnerState(input: {
   archiveStatus?: ArchiveStatus | null;
   nowMs?: number;
 }): Promise<MogMineStateSnapshot> {
-  const [accounts, trades, plans, reviews, passes, projects, prefs] = await Promise.all([
+  const [accounts, trades, plans, reviews, passes, projects, prefs, memories] = await Promise.all([
     input.commands.list("accounts", { includeArchived: true, includeSamples: false }),
     input.commands.list("trades", { includeArchived: false, includeSamples: false }),
     input.commands.list("plans", { includeArchived: true, includeSamples: false }),
@@ -36,7 +38,18 @@ export async function readOwnerState(input: {
     input.commands.list("practice_sessions", { includeArchived: true, includeSamples: false }),
     input.commands.list("lab_projects", { includeArchived: true, includeSamples: false }),
     input.commands.readSingleton("prefs"),
+    input.commands.list("memories", { includeArchived: true, includeSamples: false }),
   ]);
+  // System warnings for the attention counts: the archive signals plus every diagnostics check at
+  // warn/fail (the standing scope.write-target-environment WARN is one). Diagnostics is best-effort —
+  // if it cannot load, the archive signals still stand on their own.
+  let systemWarnings = archiveWarningSignals(input.archiveStatus ?? undefined).length;
+  try {
+    const diagnostics = await loadDiagnostics(input.ownerId, input.commands);
+    if (diagnostics.ok && diagnostics.value) {
+      systemWarnings += diagnostics.value.checks.filter((check) => check.status === "warn" || check.status === "fail").length;
+    }
+  } catch { /* archive signals only */ }
   const tradeRows = valueOf(trades);
   const preference = valueOf(prefs)?.record ?? null;
   const archive = input.archiveStatus;
@@ -51,6 +64,8 @@ export async function readOwnerState(input: {
     reviews: valueOf(reviews),
     practice_sessions: valueOf(passes),
     lab_projects: valueOf(projects),
+    memories: valueOf(memories),
+    attention_warnings: systemWarnings,
     prefs: preference,
     archive: archive ? { state: archive.state, coveredSessions: archive.coveredSessions, newestBarIso: archive.newestBarIso } : null,
   });

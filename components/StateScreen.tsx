@@ -7,6 +7,7 @@ import { usePlansStore } from "@/lib/plans-store";
 import { usePracticeSessionsStore } from "@/lib/practice-sessions-store";
 import { usePrefs } from "@/lib/prefs";
 import { buildMogMineStateSnapshot, type StateSection } from "@/lib/state-snapshot";
+import { useMemoriesStore } from "@/lib/memories-store";
 import { useJournal } from "@/lib/store";
 import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
 import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
@@ -35,6 +36,7 @@ export function StateScreen() {
   const journal = useJournal();
   const plans = usePlansStore();
   const reviews = useDailyReviewsStore();
+  const memories = useMemoriesStore();
   const practice = usePracticeSessionsStore();
   const prefs = usePrefs();
   // Device records keep their portable local owner; sync rewrites that owner at the server boundary.
@@ -48,9 +50,10 @@ export function StateScreen() {
     plans: plans.hydrated ? plans.plans : undefined,
     reviews: reviews.hydrated ? reviews.reviews : undefined,
     practice_sessions: practice.hydrated ? practice.sessions : undefined,
+    memories: memories.hydrated ? memories.items : undefined,
     lab_projects: projects,
     prefs,
-  }), [accounts, auth.email, journal, ownerId, plans, practice, prefs, projects, reviews]);
+  }), [accounts, auth.email, journal, memories, ownerId, plans, practice, prefs, projects, reviews]);
   const { today, settings, data_health: health, loose_ends: loose } = snapshot;
 
   return (

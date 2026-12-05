@@ -10,9 +10,9 @@ import { HomeScreenHint } from "./HomeScreenHint";
 import { SignOutButton } from "./SignOutButton";
 import { hydratePrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { hydrateWeekReviews } from "@/lib/week-reviews-store";
-import { selectReviewQueue } from "@/lib/review-queue";
-import { filterToAccountView, viewIncludesReplay } from "@/lib/account-view";
+import { sumAttentionCounts } from "@/lib/attention-counts";
 import { AccountViewPicker } from "./AccountViewPicker";
+import { useAttentionCounts } from "./useAttentionCounts";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { WORKSPACE_HOME } from "@/lib/workspace-state";
 import { hydratePracticeSessions } from "@/lib/practice-sessions-store";
@@ -26,7 +26,7 @@ import { remoteSyncEnabled } from "@/lib/persistence/store-sync";
 // NEXT_PUBLIC_* values are inlined at build time, so this is a constant in the browser bundle (#190).
 const REMOTE_SYNC = remoteSyncEnabled();
 import { hydrateMood } from "@/lib/mood-store";
-import { hydrateAccounts, useAccounts } from "@/lib/accounts-store";
+import { hydrateAccounts } from "@/lib/accounts-store";
 import { hydrateChallenges } from "@/lib/challenge-store";
 import { hydratePlaybooks } from "@/lib/playbooks-store";
 import { hydrateTagRegistry } from "@/lib/tag-registry-store";
@@ -57,7 +57,6 @@ const NAV = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const journal = useJournal();
-  const accounts = useAccounts();
   const prefs = usePrefs();
   const ui = useUi();
   const toast = useToast();
@@ -77,10 +76,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const workspace = prefs.activeWorkspace ?? "trading";
   const home = { href: WORKSPACE_HOME[workspace], label: workspace === "trading" ? "Today" : workspace === "practice" ? "Session" : "Lab", icon: icons.today };
   const nav = [home, ...NAV.slice(1)];
-  const waiting = journal.hydrated
-    ? selectReviewQueue(filterToAccountView(journal.trades, accounts.accounts, prefs.accountView ?? "real"), { accounts: accounts.accounts, includeReplay: viewIncludesReplay(prefs.accountView ?? "real", accounts.accounts) }).length
-    : 0;
-  const reviewBadge = waiting > 0 ? <span className="badge"><span aria-hidden="true">{waiting}</span><span className="visually-hidden">{`, ${waiting} ${waiting === 1 ? "trade needs" : "trades need"} tags`}</span></span> : null;
+  // Attention badges (Wave 25 Lane E): a red bubble per area whose number is the count of things
+  // waiting in that area. Zero — or not yet known — renders nothing, and a bubble clears only when
+  // the underlying work is done. Review aggregates its section group (Review + Memory).
+  const attention = useAttentionCounts();
+  const renderBadge = (count: number | null, describe: (n: number) => string) => (count != null && count > 0
+    ? <span className="badge"><span aria-hidden="true">{count > 99 ? "99+" : count}</span><span className="visually-hidden">{`, ${describe(count)}`}</span></span>
+    : null);
+  const homeBadge = renderBadge(attention.system_warnings, (n) => `${n} system ${n === 1 ? "warning needs" : "warnings need"} attention`);
+  const journalBadge = renderBadge(attention.untagged_trades, (n) => `${n} ${n === 1 ? "trade is" : "trades are"} missing a playbook`);
+  const reviewBadge = renderBadge(
+    sumAttentionCounts(attention.unreviewed_trades, attention.unreviewed_plans, attention.memory_candidates),
+    (n) => `${n} ${n === 1 ? "item waits" : "items wait"} for review`,
+  );
+  const badgeForItem = (item: (typeof nav)[number]) => (item === home ? homeBadge : item.href === "/journal" ? journalBadge : item.href === "/review" ? reviewBadge : null);
 
   return (
     <div className="shell">
@@ -88,7 +97,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <header className="topbar" role="banner">
         <Link href="/" className="brand" aria-label="MogMine, Today" style={{ flexShrink: 0 }}><span className="brand-gem" aria-hidden="true">M</span><span>MOGMINE</span></Link>
         <nav className="topnav" aria-label="Desktop navigation">
-          {nav.map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.label}{item.href === "/review" && reviewBadge}</Link>)}
+          {nav.map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.label}{badgeForItem(item)}</Link>)}
         </nav>
         <span className="topbar-spacer" />
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
@@ -111,9 +120,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main id="main-content" tabIndex={-1} role="main">{children}</main>
 
       <nav className="dock" aria-label="Bottom dock navigation">
-        {nav.slice(0, 2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span></Link>)}
+        {nav.slice(0, 2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{badgeForItem(item)}</Link>)}
         <button type="button" className="dock-add" style={{ minHeight: 44, minWidth: 44 }} onClick={openAddTrade} aria-label="Add trade"><span className="plus" aria-hidden="true">＋</span></button>
-        {nav.slice(2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{item.href === "/review" && reviewBadge}</Link>)}
+        {nav.slice(2).map((item) => <Link key={item.href} href={item.href} style={{ minHeight: 44, minWidth: 44 }} aria-current={isActive(item.href) ? "page" : undefined}>{item.icon}<span>{item.label}</span>{badgeForItem(item)}</Link>)}
       </nav>
 
       {ui.addOpen && <AddTradeSheet />}
