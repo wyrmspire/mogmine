@@ -41,7 +41,7 @@ test("local: writes use the keys and shapes the UI stores already read", async (
   await repo.mood_registry.put(DEFAULT_OWNER_USER_ID, DEFAULT_MOOD_REGISTRY);
   await repo.prefs.put(DEFAULT_OWNER_USER_ID, {
     shield: true, goldPreset: "bullion", goldIntensity: 0.5, boxOpacity: 0.4, palette: "classic",
-    timeZone: "America/New_York", showSamples: true, blindReview: false, riskBudgetUsd: 100,
+    timeZone: "America/New_York", showSamples: true, guidesEnabled: true, blindReview: false, riskBudgetUsd: 100,
     vwapAnchor: "off", vwapBands: "1sd", levelLabels: "tap", ema200: false, reviewCardOrientation: "portrait",
   });
   const mood = JSON.parse(store.getItem("mogmine-mood-v1") ?? "null") as Record<string, unknown>;

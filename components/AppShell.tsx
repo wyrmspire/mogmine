@@ -38,6 +38,7 @@ import { hydrateStoragePersist } from "@/lib/storage-persist";
 import { dismissToast, useToast } from "@/lib/toast";
 import { useBarStoreAutoTopUp } from "@/lib/strategy-lab/use-lab-persistence";
 import { openAddTrade, useOnline, useUi } from "@/lib/ui";
+import { GuideOverlay } from "./GuideOverlay";
 
 const icons = {
   today: <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>,
@@ -132,6 +133,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {toast.actionLabel && <button style={{ minHeight: 44, minWidth: 44 }} onClick={() => { toast.onAction?.(); dismissToast(); }}>{toast.actionLabel}</button>}
         </div>
       )}
+      <GuideOverlay />
     </div>
   );
 }

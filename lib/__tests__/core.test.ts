@@ -639,6 +639,7 @@ test("journal backup round-trips trades (notes, prices, tags, checklist, playboo
     palette: "blue-orange",
     timeZone: "America/New_York",
     showSamples: false,
+    guidesEnabled: true,
     blindReview: true,
     riskBudgetUsd: 300,
     vwapAnchor: "off",
