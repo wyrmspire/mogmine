@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseChartDocument } from "../chart-svg/document.ts";
 import { computeIndicators, selectWarmup, warmupNeed } from "../chart-svg/indicators.ts";
-import { emaSeries, sessionVwap } from "../chart-svg/geometry.ts";
+import { emaSeries, vwapBandsSeries } from "../session-indicators.ts";
 import { handleChartRenderRequest } from "../chart-svg/handler.ts";
 import { buildRenderManifest } from "../chart-svg/manifest.ts";
 import { renderChartSvg } from "../chart-svg/render.ts";
@@ -20,6 +20,7 @@ import { createRateLimiter } from "../agent/http.ts";
 import { generateAgentToken, hashAgentToken } from "../agent/tokens.ts";
 import { computeEma200 } from "../ema.ts";
 import { computeSessionIndicators } from "../session-indicators.ts";
+import { sessionDate } from "../session.ts";
 import { YahooFinanceProvider } from "../market-data/yahoo.ts";
 import type { MarketDataProvider } from "../market-data/types.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
@@ -79,7 +80,7 @@ test("indicators: the same timestamp gives the same VWAP and EMA at two differen
   };
   assert.equal(exact(700, 780), exact(720, 760));
   // Without warm-up the narrow window would differ (its EMA is still null at that point or seeded differently).
-  assert.notEqual(emaSeries(all.slice(720, 760), 50)[15], at(narrow, 50));
+  assert.notEqual(emaSeries(all.slice(720, 760), 50)[15]?.value, at(narrow, 50));
 });
 
 test("indicators: warm-up values agree with the canonical EMA-200 and session VWAP modules", () => {
@@ -87,11 +88,11 @@ test("indicators: warm-up values agree with the canonical EMA-200 and session VW
   const ema = computeEma200(all, "5m");
   const last = ema.points.at(-1)!;
   const idx = all.findIndex((b) => b.time === last.time);
-  assert.ok(Math.abs(emaSeries(all, 200)[idx]! - last.value) < 1e-9);
+  assert.ok(Math.abs(emaSeries(all, 200)[idx]!.value - last.value) < 1e-9);
   const asOf = Date.parse("2026-11-25T15:00:00Z");
   const upTo = all.filter((b) => b.time + 300_000 <= asOf);
   const canonical = computeSessionIndicators(all, { symbol: "MES", timeframe: "5m", asOf, anchor: "globex" })!;
-  const mine = sessionVwap(upTo).at(-1)!;
+  const mine = vwapBandsSeries(upTo.filter((bar) => sessionDate(bar.time) === sessionDate(asOf)), 300_000).at(-1)!.value;
   assert.ok(Math.abs(canonical.vwap.at(-1)!.value - mine) < 1e-6, `${canonical.vwap.at(-1)!.value} vs ${mine}`);
 });
 

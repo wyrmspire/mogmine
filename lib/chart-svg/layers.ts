@@ -9,6 +9,10 @@ import { levelColor } from "./theme.ts";
 import type { SvgTheme } from "./theme.ts";
 import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
 import type { LevelRole } from "../chart-levels.ts";
+import { computeSessionIndicators } from "../session-indicators.ts";
+import { equityIndexSessionBounds } from "../session.ts";
+import { TIMEFRAME_MINUTES } from "../trades.ts";
+import type { Candle } from "../trades.ts";
 
 export interface LayerCtx {
   t: SvgTheme;
@@ -28,6 +32,8 @@ export interface LayerCtx {
    * level names; position + level label boxes when laying out annotation plates. A lower-priority
    * item never prints over one of these — it moves, or (annotations only) drops. */
   obstacles?: readonly ZoneRect[];
+  bars?: readonly Candle[];
+  timeframe?: "1m" | "5m" | "15m";
 }
 
 /** An axis-aligned plot rectangle: x range and y range (yTop < yBot, screen coordinates). */
@@ -71,6 +77,52 @@ const LEVEL_DASH = "7 4";
  * zones share the same subtle opacity; the hairline edges carry the boundary. */
 const ZONE_FILL_OPACITY = "0.1";
 const TRUTH_ORDER: TruthClass[] = ["verified", "plan", "hypothetical", "annotation"];
+
+/** Indicator easel layers use the same pure engine as the interactive chart. The per-bar VWAP and
+ * its bands are NOT drawn here: they come from computeIndicators (one series, one path) in render.ts.
+ * This layer draws the session-level constructs the engine returns for the chart session: weekly and
+ * overnight VWAP lines, the value area, the opening range, and the settlement zone. */
+export function indicatorLayers(c: LayerCtx, layers: {
+  weekly_vwap?: boolean; overnight_vwap?: boolean; value_area?: boolean;
+  opening_range?: 15 | 30; settlement_zone?: boolean; settlement_half_width?: number;
+}, resolvedLevels: readonly ChartLevelInput[] = []): string {
+  if (!layers.weekly_vwap && !layers.overnight_vwap && !layers.value_area && !layers.opening_range && !layers.settlement_zone) return "";
+  if (!c.bars?.length || !c.timeframe || (c.symbol !== "MES" && c.symbol !== "MNQ")) return "";
+  const barMs = TIMEFRAME_MINUTES[c.timeframe] * 60_000;
+  const asOf = Math.max(...c.bars.map((bar) => bar.time)) + barMs;
+  const result = computeSessionIndicators(c.bars, { symbol: c.symbol, timeframe: c.timeframe, asOf, anchor: "globex", gapPolicy: "available" });
+  if (!result) return "";
+  // Engine points are timestamped at bar close; place each at the bar it describes.
+  const line = (name: string, points: readonly { time: number; value: number }[], color: string, width = 1.1, extra = "") => {
+    const d = points.map((p, i) => `${i ? "L" : "M"}${fx(c.xAt(p.time - barMs))} ${fx(c.y(p.value))}`).join("");
+    return d ? `<path class="${name}" d="${d}" fill="none" stroke="${color}" stroke-width="${width}"${extra}/>` : "";
+  };
+  const out: string[] = [];
+  if (layers.weekly_vwap) out.push(line("weekly-vwap", result.weeklyVwap, c.t.vwap));
+  // Overnight VWAP stays in the VWAP colour family, dashed: turquoise is reserved for the settlement family.
+  if (layers.overnight_vwap) out.push(line("overnight-vwap", result.overnightVwap, c.t.vwap, 1.1, ` stroke-dasharray="4 3" stroke-opacity="0.85"`));
+  if (layers.value_area && result.valueArea) {
+    const { poc, vah, val } = result.valueArea;
+    const bounds = equityIndexSessionBounds(result.sessionDate);
+    const x0 = Math.max(c.left, c.xAt(bounds.open));
+    const x1 = Math.min(c.right, c.xAt(bounds.close));
+    const yHigh = c.y(vah); const yLow = c.y(val);
+    out.push(`<g class="value-area"><rect x="${fx(x0)}" y="${fx(Math.min(yHigh, yLow))}" width="${fx(x1 - x0)}" height="${fx(Math.abs(yLow - yHigh))}" fill="${c.t.shelf}" fill-opacity="${ZONE_FILL_OPACITY}"/>`);
+    const marks: Array<[string, number, number]> = [["VAH", vah, yHigh], ["POC", poc, c.y(poc)], ["VAL", val, yLow]];
+    for (const [label, _price, y] of marks) out.push(`<line x1="${fx(x0)}" y1="${fx(y)}" x2="${fx(x1)}" y2="${fx(y)}" stroke="${c.t.shelf}" stroke-width="0.75"/><text x="${fx(x1 - 4)}" y="${fx(y - 3)}" text-anchor="end" font-size="8" fill="${c.t.shelf}">${label}</text>`);
+    out.push(`</g>`);
+  }
+  if (layers.opening_range) {
+    const range = layers.opening_range === 15 ? result.openingRange.fifteen : result.openingRange.thirty;
+    if (range) out.push(`<g class="opening-range"><rect x="${fx(c.xAt(range.from))}" y="${fx(c.y(range.high))}" width="${fx(c.right - c.xAt(range.from))}" height="${fx(Math.abs(c.y(range.low) - c.y(range.high)))}" fill="${c.t.entry}" fill-opacity="${ZONE_FILL_OPACITY}"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.high))}" x2="${fx(c.right)}" y2="${fx(c.y(range.high))}" stroke="${c.t.entry}" stroke-width="0.75"/><line x1="${fx(c.xAt(range.from))}" y1="${fx(c.y(range.low))}" x2="${fx(c.right)}" y2="${fx(c.y(range.low))}" stroke="${c.t.entry}" stroke-width="0.75"/><text x="${fx(c.right - 4)}" y="${fx(c.y(range.high) - 3)}" text-anchor="end" font-size="8" fill="${c.t.entry}">OR${range.minutes}</text></g>`);
+  }
+  if (layers.settlement_zone) {
+    const pdc = resolvedLevels.find((level) => /^PDC(?:\b|\s)/i.test(level.label));
+    const half = layers.settlement_half_width ?? 1;
+    if (pdc) out.push(`<g class="settlement-zone"><rect x="${fx(c.left)}" y="${fx(c.y(pdc.price + half))}" width="${fx(c.right - c.left)}" height="${fx(Math.abs(c.y(pdc.price - half) - c.y(pdc.price + half)))}" fill="${c.t.settlement}" fill-opacity="${ZONE_FILL_OPACITY}"/><line x1="${fx(c.left)}" y1="${fx(c.y(pdc.price + half))}" x2="${fx(c.right)}" y2="${fx(c.y(pdc.price + half))}" stroke="${c.t.settlement}" stroke-width="0.75"/><line x1="${fx(c.left)}" y1="${fx(c.y(pdc.price - half))}" x2="${fx(c.right)}" y2="${fx(c.y(pdc.price - half))}" stroke="${c.t.settlement}" stroke-width="0.75"/><text x="${fx(c.right - 4)}" y="${fx(c.y(pdc.price) - 3)}" text-anchor="end" font-size="8" fill="${c.t.settlement}">SETTLE</text></g>`);
+  }
+  return out.join("");
+}
 
 export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass }
 

@@ -5,6 +5,7 @@
 // where the seed's weight is (199/201)^500 ≈ 0.67%. Missing bars are never synthesized.
 import { TIMEFRAME_MINUTES, aggregateCandles } from "./trades.ts";
 import type { Candle, Timeframe } from "./trades.ts";
+import { emaSeries } from "./session-indicators.ts";
 import { equityIndexSessionBounds, sessionDate } from "./session.ts";
 
 export const EMA_CALC_VERSION = "ema200-v1";
@@ -13,7 +14,6 @@ export const EMA_WARMUP_EXTRA = 500;
 export const EMA_MIN_BARS = EMA_PERIOD + EMA_WARMUP_EXTRA; // 700
 /** Warm-up gaps above this share of expected in-session bars make the line approximate (dashed, "≈"). */
 export const EMA_MAX_MISSING_RATIO = 0.03;
-const ALPHA = 2 / (EMA_PERIOD + 1);
 
 export interface EmaPoint {
   /** Bar open time, UTC milliseconds (the same convention as VwapPoint and Candle). */
@@ -86,15 +86,16 @@ export function computeEma200(bars: readonly Candle[], timeframe: Timeframe): Em
     return emaUnavailable(timeframe, `Needs ${EMA_MIN_BARS} ${timeframe} bars for warm-up (${series.length} available)`);
   }
 
-  let ema = 0;
-  for (let i = 0; i < EMA_PERIOD; i += 1) ema += series[i].close;
-  ema /= EMA_PERIOD;
+  const generic = emaSeries(series, EMA_PERIOD);
   const points: EmaPoint[] = [];
   for (let i = EMA_PERIOD; i < series.length; i += 1) {
-    ema = series[i].close * ALPHA + ema * (1 - ALPHA);
-    if (i >= EMA_MIN_BARS - 1) points.push({ time: series[i].time, value: ema });
+    const point = generic[i];
+    if (i >= EMA_MIN_BARS - 1 && point) points.push(point);
   }
-  if (series.length >= EMA_PERIOD && series.length < EMA_MIN_BARS) points.push({ time: series.at(-1)!.time, value: ema });
+  if (series.length >= EMA_PERIOD && series.length < EMA_MIN_BARS) {
+    const point = generic.at(-1);
+    if (point) points.push(point);
+  }
 
   // Warm-up coverage: the first 700 bars span [series[0], series[699]]. Missing in-session slots widen that span.
   const warmupEnd = series[Math.min(EMA_MIN_BARS - 1, series.length - 1)].time;

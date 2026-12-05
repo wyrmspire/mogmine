@@ -1,5 +1,4 @@
 // Pure helpers for the SVG renderer: number and XML formatting, CT time labels, scales and series maths.
-import { sessionDate } from "../session.ts";
 import type { Candle } from "../trades.ts";
 
 /** Fixed two-decimal number text, no exponent, no "-0". The only way numbers enter the SVG. */
@@ -44,34 +43,6 @@ export function barIndexAt(bars: readonly Pick<Candle, "time">[], t: number): nu
     if (bars[mid].time <= t) { found = mid; lo = mid + 1; } else hi = mid - 1;
   }
   return found;
-}
-
-/** Session-anchored VWAP per bar (typical price weighted by volume, reset at each session date). */
-export function sessionVwap(bars: readonly Candle[]): Array<number | null> {
-  let day = "";
-  let pv = 0;
-  let vol = 0;
-  return bars.map((bar) => {
-    const d = sessionDate(bar.time);
-    if (d !== day) { day = d; pv = 0; vol = 0; }
-    pv += ((bar.high + bar.low + bar.close) / 3) * bar.volume;
-    vol += bar.volume;
-    return vol > 0 ? pv / vol : null;
-  });
-}
-
-/** EMA of closes seeded with the SMA of the first `period` bars. Null before that. Computed from the window only. */
-export function emaSeries(bars: readonly Candle[], period: number): Array<number | null> {
-  const out: Array<number | null> = bars.map(() => null);
-  if (bars.length < period) return out;
-  const k = 2 / (period + 1);
-  let ema = bars.slice(0, period).reduce((sum, bar) => sum + bar.close, 0) / period;
-  out[period - 1] = ema;
-  for (let i = period; i < bars.length; i += 1) {
-    ema = bars[i].close * k + ema * (1 - k);
-    out[i] = ema;
-  }
-  return out;
 }
 
 /**

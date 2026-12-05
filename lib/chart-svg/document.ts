@@ -71,6 +71,13 @@ export interface ChartDocument {
     candles?: boolean;
     volume?: "overlay" | "pane" | false;
     vwap?: boolean;
+    vwap_bands?: boolean;
+    weekly_vwap?: boolean;
+    overnight_vwap?: boolean;
+    value_area?: boolean;
+    opening_range?: 15 | 30;
+    settlement_zone?: boolean;
+    settlement_half_width?: number;
     ema?: number[];
     levels?: ChartLevelInput[];
     shelves?: ChartShelfInput[];
@@ -90,7 +97,7 @@ function truthOf(row: Rec, where: string): TruthClass | undefined | { error: str
   if (row.truth === undefined) return undefined;
   return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
 }
-const LAYER_KEYS = ["candles", "volume", "vwap", "ema", "levels", "shelves", "positions", "annotations"];
+const LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "ema", "levels", "shelves", "positions", "annotations"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
   const bad = Object.keys(obj).find((key) => !allowed.includes(key));
@@ -152,10 +159,18 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   }
   if (raw.levels_at !== undefined && !(LEVELS_AT as readonly unknown[]).includes(raw.levels_at)) return fail('levels_at must be "entry" or "chart_end".');
   if (raw.shield !== undefined && typeof raw.shield !== "boolean") return fail("shield must be true or false.");
-  for (const key of ["candles", "vwap"] as const) {
+  for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone"] as const) {
     if (layersIn[key] === undefined) continue;
     if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
     layers[key] = layersIn[key] as boolean;
+  }
+  if (layersIn.opening_range !== undefined) {
+    if (layersIn.opening_range !== 15 && layersIn.opening_range !== 30) return fail("layers.opening_range must be 15 or 30 minutes.");
+    layers.opening_range = layersIn.opening_range;
+  }
+  if (layersIn.settlement_half_width !== undefined) {
+    if (!price(layersIn.settlement_half_width)) return fail("layers.settlement_half_width must be a positive number.");
+    layers.settlement_half_width = layersIn.settlement_half_width;
   }
   if (layersIn.volume !== undefined) {
     if (layersIn.volume !== "overlay" && layersIn.volume !== "pane" && layersIn.volume !== false) return fail('layers.volume must be "overlay", "pane" or false.');
