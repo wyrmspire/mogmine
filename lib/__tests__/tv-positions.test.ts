@@ -324,3 +324,93 @@ test("the records API reads staged events but refuses to create, edit or delete 
   assert.equal(removed.ok, false);
   assert.equal(!removed.ok && removed.error.code, "forbidden");
 });
+
+// ---------------------------------------------------------------- production bodies (2026-12-09)
+
+// The seven bodies production actually holds: two synthetic fixtures written from TV's
+// documented example, then five real pings. The last one — the real stop — was stored
+// UNPARSED by the documented-example parser ("Stop level" is two words; the old level slot
+// matched one token), which left its lifecycle open. These fixtures pin the real wording.
+const PRODUCTION_BODIES = [
+  "MES1!, 1m long position, price hits En at 7215. Qty: 6. PnL: 0.",
+  "MES1!, 1m long position, price hits TP at 7235. Qty: 6. PnL: 120.",
+  "MES1!, 1 long position, price hits Entry at 7249.5. Qty: 4. PnL: —",
+  "MES1!, 1 long position, price hits Entry at 7249.5. Qty: 6.5. PnL: —",
+  "MES1!, 1 long position, price hits Entry at 7246.5. Qty: 6.5. PnL: —",
+  "MES1!, 1 long position, price hits Entry at 7251. Qty: 8. PnL: —",
+  "MES1!, 1 long position, price hits Stop level at 7243.5. Qty: 8. PnL: -300.00",
+] as const;
+
+test("parser reads every body production holds, including the real stop wording", () => {
+  const expected = [
+    { levelHit: "entry", price: 7215, qty: 6, pnl: 0 },
+    { levelHit: "target", price: 7235, qty: 6, pnl: 120 },
+    { levelHit: "entry", price: 7249.5, qty: 4, pnl: null },
+    { levelHit: "entry", price: 7249.5, qty: 6.5, pnl: null },
+    { levelHit: "entry", price: 7246.5, qty: 6.5, pnl: null },
+    { levelHit: "entry", price: 7251, qty: 8, pnl: null },
+    { levelHit: "stop", price: 7243.5, qty: 8, pnl: -300 },
+  ];
+  PRODUCTION_BODIES.forEach((body, i) => {
+    const parsed = parseTvPositionBody(body);
+    assert.equal(parsed.parseStatus, "parsed", body);
+    assert.equal(parsed.sourceFormat, "tv_text", body);
+    assert.equal(parsed.ticker, "MES1!", body);
+    assert.equal(parsed.symbol, "MES", body);
+    assert.equal(parsed.direction, "LONG", body);
+    assert.equal(parsed.levelHit, expected[i].levelHit, body);
+    assert.equal(parsed.price, expected[i].price, body);
+    assert.equal(parsed.qty, expected[i].qty, body);
+    assert.equal(parsed.pnl, expected[i].pnl, body);
+  });
+
+  // The two-word target wording maps the same way, and a negative decimal PnL parses.
+  const target = parseTvPositionBody("MES1!, 1 long position, price hits Target level at 7271. Qty: 8. PnL: 300.00");
+  assert.equal(target.parseStatus, "parsed");
+  assert.equal(target.levelHit, "target");
+  assert.equal(target.price, 7271);
+  assert.equal(target.pnl, 300);
+});
+
+test("reducer reparses a stored unparsed row from its raw body and closes the lifecycle", () => {
+  // Bodies 3-6 as they were staged (parsed), then body 7 as production actually stored it:
+  // parse_status "unparsed", every parsed field null — only the raw body carries the truth.
+  const staged = (id: string, body: string, receivedAt: string): TvPositionEvent => {
+    const parsed = parseTvPositionBody(body);
+    return {
+      id, user_id: "owner-1", received_at: receivedAt, event_time: null,
+      source_format: parsed.sourceFormat, raw_body: body, body_hash: hash(body),
+      parse_status: parsed.parseStatus, ticker: parsed.ticker, symbol: parsed.symbol,
+      direction: parsed.direction, level_hit: parsed.levelHit, price: parsed.price,
+      qty: parsed.qty, pnl: parsed.pnl,
+    };
+  };
+  const stopAsStored: TvPositionEvent = {
+    id: "r5", user_id: "owner-1", received_at: "2026-12-09T17:31:00.000Z", event_time: null,
+    source_format: "raw", raw_body: PRODUCTION_BODIES[6], body_hash: hash(PRODUCTION_BODIES[6]),
+    parse_status: "unparsed", ticker: null, symbol: null, direction: null,
+    level_hit: "unknown", price: null, qty: null, pnl: null,
+  };
+  const lifecycles = reduceTvPositionEvents([
+    staged("r1", PRODUCTION_BODIES[2], "2026-12-09T17:08:44.000Z"),
+    staged("r2", PRODUCTION_BODIES[3], "2026-12-09T17:08:54.000Z"),
+    staged("r3", PRODUCTION_BODIES[4], "2026-12-09T17:12:00.000Z"),
+    staged("r4", PRODUCTION_BODIES[5], "2026-12-09T17:20:00.000Z"),
+    stopAsStored,
+  ]);
+  // Four entry pings (alert restarts as the box was dragged) refresh ONE lifecycle;
+  // the reparsed stop then closes it.
+  assert.equal(lifecycles.length, 1);
+  assert.equal(lifecycles[0].status, "closed_stop");
+  assert.equal(lifecycles[0].entry_price, 7251);
+  assert.equal(lifecycles[0].exit_price, 7243.5);
+  assert.equal(lifecycles[0].exit_event_id, "r5");
+  assert.equal(lifecycles[0].pnl, -300);
+  assert.equal(lifecycles[0].qty, 8);
+  assert.deepEqual(lifecycles[0].event_ids, ["r1", "r2", "r3", "r4", "r5"]);
+  assert.ok(lifecycles[0].flags.includes("duplicate_entry_refreshed"));
+  assert.ok(lifecycles[0].flags.includes("entry_price_changed"));
+  // The stored row itself is never mutated by the reparse.
+  assert.equal(stopAsStored.parse_status, "unparsed");
+  assert.equal(stopAsStored.level_hit, "unknown");
+});

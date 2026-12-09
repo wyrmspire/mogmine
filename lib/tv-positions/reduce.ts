@@ -6,6 +6,7 @@
 // lifecycle for its (symbol, direction). An alert restart after an edit re-fires the entry: a second
 // entry ping while a lifecycle is open REFRESHES it instead of opening a second trade.
 import type { TvPositionEvent } from "./events.ts";
+import { parseTvPositionBody } from "./parse.ts";
 
 export type TvLifecycleStatus = "open" | "closed_target" | "closed_stop" | "orphan_exit";
 
@@ -34,12 +35,37 @@ export interface TvLifecycle {
 
 const minuteOf = (iso: string) => iso.slice(0, 16);
 
+// Reparse at reduce time: a row staged while the parser had a gap sits in storage as
+// parse_status "unparsed" even though its raw body parses fine today (the live case: TV's real
+// "Stop level" wording, missed by the documented-example parser, left a stop ping unparsed and
+// its lifecycle open forever). Re-deriving the parse from the stored raw body here heals those
+// rows wherever lifecycles are read, without mutating or rewriting the stored row itself.
+// Rows that still do not parse stay unparsed and fold into nothing, exactly as before.
+function effectiveEvent(event: TvPositionEvent): TvPositionEvent {
+  if (event.parse_status !== "unparsed") return event;
+  const reparsed = parseTvPositionBody(event.raw_body);
+  if (reparsed.parseStatus !== "parsed") return event;
+  return {
+    ...event,
+    parse_status: "parsed",
+    source_format: reparsed.sourceFormat,
+    ticker: reparsed.ticker ?? event.ticker,
+    symbol: reparsed.symbol ?? event.symbol,
+    direction: reparsed.direction ?? event.direction,
+    level_hit: reparsed.levelHit,
+    price: reparsed.price ?? event.price,
+    qty: reparsed.qty ?? event.qty,
+    pnl: reparsed.pnl ?? event.pnl,
+    event_time: reparsed.eventTime ?? event.event_time,
+  };
+}
+
 function groupKey(event: TvPositionEvent): string {
   return `${event.symbol ?? event.ticker ?? "?"}|${event.direction ?? "?"}`;
 }
 
 export function reduceTvPositionEvents(events: readonly TvPositionEvent[]): TvLifecycle[] {
-  const ordered = [...events].sort((a, b) => {
+  const ordered = [...events].map(effectiveEvent).sort((a, b) => {
     const byTime = Date.parse(a.received_at) - Date.parse(b.received_at);
     return byTime !== 0 ? byTime : a.id.localeCompare(b.id);
   });
