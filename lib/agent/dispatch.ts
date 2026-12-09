@@ -29,6 +29,7 @@ import { withUntrustedTextMeta } from "./untrusted-text.ts";
 import { checkLearningArchive, isLearningLoopType, prepareLearningCreate, prepareLearningUpdate } from "./learning-writes.ts";
 import type { SuccessfulOperationLookup } from "./memory-verification.ts";
 import { computeTradeExcursions, type CandleLoader } from "./trade-excursions.ts";
+import { reduceTvPositionEvents } from "../tv-positions/reduce.ts";
 
 export type AgentRoute =
   | { kind: "me" }
@@ -38,6 +39,7 @@ export type AgentRoute =
   | { kind: "read"; type: CollectionKey; id: string; includeDerived?: boolean; includeExcursions?: boolean }
   | { kind: "remove" | "archive"; type: CollectionKey; id: string }
   | { kind: "update"; type: CollectionKey; id: string; body: unknown }
+  | { kind: "tv_position_lifecycles" }
   | { kind: "readSingleton"; key: SingletonKey }
   | { kind: "writeSingleton"; key: SingletonKey; body: unknown };
 
@@ -271,6 +273,13 @@ export async function dispatchAgentRoute(
       if (!context.ok) return failure(context.error, route.type, undefined);
       const rows = (listed.value as unknown[]).map((row) => ({ ...(row as object), derived: deriveOne(route.type as "trades" | "accounts", row, context.value) }));
       return settle({ ok: true, value: rows }, route.type, undefined, (records) => withUntrustedTextMeta(route.type, records));
+    }
+
+    case "tv_position_lifecycles": {
+      const listed = await commands.list("tv_position_events", { includeSamples: true, includeArchived: true, limit: 500 });
+      if (!listed.ok) return failure(listed.error, "tv_position_events", undefined);
+      const { body } = agentOk({ lifecycles: reduceTvPositionEvents(listed.value), events_considered: listed.value.length });
+      return { status: 200, body, recordType: "tv_position_events", outcome: "ok" };
     }
 
     case "create": {

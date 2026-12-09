@@ -72,6 +72,7 @@ const COLLECTION_COLUMNS: Record<CollectionKey, { parent?: string; sample?: bool
   drills: { parent: "trade_id" },
   calls: {},
   prompt_dismissals: { parent: "trade_id" },
+  tv_position_events: {},
 };
 
 export const REPLACE_ROWS_RPC = "mogmine_replace_rows";
@@ -351,7 +352,7 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions): Persiste
     journal_entries: collection("journal_entries"),
     goals: collection("goals"),
     memories: collection("memories"),
-    week_reviews: collection("week_reviews"),
+    week_reviews: collection("week_reviews"), tv_position_events: collection("tv_position_events"),
     drills: collection("drills"),
     calls: collection("calls"),
     prompt_dismissals: collection("prompt_dismissals"),

@@ -408,6 +408,24 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           errors: [400, 401, 413, 500, 503], errorSchemaRef: "#/components/schemas/TradingViewError",
         }),
       },
+      "/market/tradingview-positions": {
+        post: operation({
+          operationId: "ingestTradingViewPosition", summary: "Stage one TradingView position-alert ping (entry, target or stop) from a long/short position drawing",
+          description: "Live-only webhook (alerts never fire in Bar Replay). The ping lands as a staged tv_position_events observation; it never creates or modifies a trade. Authenticated with the shared TradingView webhook secret — as ?secret=<secret> on the webhook URL (the recommended setup: the alert message stays TradingView's default text), a `secret` field in a JSON body, an Authorization: Bearer header, or a `secret:` line appended to a custom message (stripped before storage) — not an mmk_ agent key. Max body 8 KB. An identical redelivery within 10 minutes returns the original event id.",
+          scope: "write", security: [{ tradingViewWebhookAuth: [] }],
+          requestBody: schemaBody("Position-alert message from TradingView: its default text (e.g. 'MES1!, 1m long position, price hits En at 7215. Qty: 6. PnL: 0.') or a JSON object with ticker, direction, level, price, qty, pnl and time.", refSchema("TradingViewPositionInput")),
+          success: { status: 200, description: "Ping staged as a tv_position_events row (or recognised as a duplicate redelivery).", schemaRef: "#/components/schemas/TradingViewPositionAck" },
+          errors: [401, 413, 422, 500, 503], errorSchemaRef: "#/components/schemas/TradingViewError",
+        }),
+      },
+      "/market/tv-position-lifecycles": {
+        get: operation({
+          operationId: "getTvPositionLifecycles", summary: "The staged TV position events folded into trade lifecycles",
+          description: "Reads tv_position_events (up to 500) and folds them with the pure reducer: entry opens, target/stop closes, an exit with no entry is an orphan, a restarted alert's second entry refreshes instead of duplicating, and an entry and exit inside one minute are flagged ambiguous. Lifecycles are readings, never journal trades.",
+          scope: "read",
+          success: { status: 200, description: "The lifecycles and how many staged events were considered." }, errors: ERROR_STATUSES_READ,
+        }),
+      },
       "/records/{type}/{id}/archive": {
         parameters: [typeParam, idParam],
         post: operation({

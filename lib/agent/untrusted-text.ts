@@ -13,6 +13,7 @@ export const UNTRUSTED_TEXT_FIELDS: Readonly<Record<string, readonly string[]>> 
   goals: ["title", "description", "targets", "review"],
   week_reviews: ["went_well", "to_improve", "next_focus", "notes"],
   memories: ["title", "body", "scope", "tags"],
+  tv_position_events: ["raw_body"],
   tag_registry: ["setup", "execution"],
   mood_registry: ["spokes"],
 } as const;

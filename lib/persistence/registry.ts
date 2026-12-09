@@ -89,6 +89,8 @@ export const RECORD_CONTRACTS: readonly RecordContract[] = [
     derivedNeverStored: ["grade", "after_the_fact"], notes: "docs/25 §7. Call-sheet UI stays OD-52; storage only." },
   { key: "prompt_dismissals", domainType: "PromptDismissal", module: "lib/calls.ts, lib/calls-store.ts", deviceKey: "mogmine-calls-v1#dismissals", table: "mogmine_prompt_dismissals", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "cascade_parent", parent: "trades",
     derivedNeverStored: [], notes: "" },
+  { key: "tv_position_events", domainType: "TvPositionEvent", module: "lib/tv-positions/events.ts", deviceKey: "mogmine-tv-position-events-v1", table: "mogmine_tv_position_events", ownership: "user_id", ...own, readiness: "v1", inBackup: true, deletePolicy: "hard",
+    derivedNeverStored: [], notes: "Staged TradingView position-alert pings (live only, D-008). Written ONLY by POST /api/v1/market/tradingview-positions under the service role; the command layer refuses create/update/delete for this type. Agents read events and promote real trades by hand; a staged event is never a trade (D-002)." },
   { key: "prompt_library", domainType: "PromptLibraryV1, ReviewPrompt", module: "lib/discretionary-prompts.ts", deviceKey: null, table: "mogmine_prompt_libraries", ownership: "user_id", ...own, readiness: "deferred", inBackup: false, deletePolicy: "hard",
     derivedNeverStored: [], notes: "Seeded in code; nothing customizes it yet. Persist (singleton jsonb) when a prompt editor ships." },
   { key: "candles", domainType: "Candle[]", module: "lib/idb.ts, lib/candles.ts", deviceKey: "indexeddb:mogmine/candles", table: "mogmine_market_candles", ownership: "shared", rls: "shared_read", readiness: "deferred", inBackup: false, deletePolicy: "hard",
