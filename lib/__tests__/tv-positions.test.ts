@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { parseTvPositionBody } from "../tv-positions/parse.ts";
 import { handleTvPositionWebhook, type TvPositionWriter } from "../tv-positions/handler.ts";
 import { reduceTvPositionEvents } from "../tv-positions/reduce.ts";
+import { resolveTvPositionOwner } from "../tv-positions/store.ts";
 import type { TvPositionEvent } from "../tv-positions/events.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
 import { createLocalAdapter, createMemoryCandleStore, createMemoryKeyValueStore } from "../persistence/local-adapter.ts";
@@ -189,6 +190,41 @@ test("handler treats an identical redelivery inside the window as the same ping"
   assert.equal(secondBody.duplicate, true);
   assert.equal(secondBody.event_id, firstBody.event_id);
   assert.equal(inserted.length, 1);
+});
+
+// ---------------------------------------------------------------- owner resolution
+
+test("owner resolution: a configured owner wins over several live token holders", () => {
+  // Production's split journals: more than one user holds a live agent token.
+  const holders = ["gmail-sandbox-user", "proton-user", "proton-user"];
+  assert.equal(resolveTvPositionOwner("proton-user", holders), "proton-user");
+  assert.equal(resolveTvPositionOwner("  proton-user  ", holders), "proton-user");
+});
+
+test("owner resolution: a configured id holding no live token fails closed", () => {
+  assert.equal(resolveTvPositionOwner("no-such-user", ["gmail-sandbox-user", "proton-user"]), null);
+  assert.equal(resolveTvPositionOwner("proton-user", []), null);
+});
+
+test("owner resolution: without a configured owner, exactly one distinct holder wins", () => {
+  assert.equal(resolveTvPositionOwner(null, ["only-user", "only-user"]), "only-user");
+  assert.equal(resolveTvPositionOwner("", ["only-user"]), "only-user");
+  assert.equal(resolveTvPositionOwner("   ", ["only-user"]), "only-user");
+});
+
+test("owner resolution: without a configured owner, zero or several holders fail closed", () => {
+  assert.equal(resolveTvPositionOwner(null, []), null);
+  assert.equal(resolveTvPositionOwner(null, ["gmail-sandbox-user", "proton-user"]), null);
+});
+
+test("handler answers 503 and stages nothing when the owner cannot be resolved", async () => {
+  const { writer, inserted } = fakeWriter();
+  writer.resolveOwnerUserId = async () => null;
+  const response = await handleTvPositionWebhook(post(AUTHED_URL, ENTRY_TEXT), () => writer, SECRET, NOW);
+  assert.equal(response.status, 503);
+  const body = await response.json() as { error: string };
+  assert.equal(body.error, "Position event owner could not be resolved");
+  assert.equal(inserted.length, 0);
 });
 
 // ---------------------------------------------------------------- reducer
