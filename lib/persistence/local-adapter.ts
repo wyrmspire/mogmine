@@ -18,6 +18,7 @@ import { sanitizePracticeSessions } from "../practice-sessions.ts";
 import { LEARNING_LOOP_SLOTS } from "./learning-slots.ts";
 import { labProjectsStorageKey, sanitizeResearchProject, type ResearchProject } from "../strategy-lab/projects.ts";
 import { sanitizeDrills } from "../drills-sanitize.ts";
+import { sanitizeTvPositionEvents } from "../tv-positions/events.ts";
 import { sanitizeCalls } from "../calls-sanitize.ts";
 import { sanitizePrefs } from "../prefs-sanitize.ts";
 import { sanitizeTagRegistry } from "../tag-registry.ts";
@@ -167,6 +168,9 @@ const SLOTS: { [K in CollectionKey]: CollectionSlot<CollectionRecordTypes[K]> } 
   prompt_dismissals: {
     storageKey: "mogmine-calls-v1", read: (blob) => sanitizeCalls(blob).dismissals, write: (blob, items) => objectWith(blob, { dismissals: items }),
     parentOf: (dismissal) => dismissal.trade_id,
+  },
+  tv_position_events: {
+    storageKey: "mogmine-tv-position-events-v1", read: sanitizeTvPositionEvents, write: (_blob, items) => items,
   },
 };
 
@@ -431,7 +435,7 @@ export function createLocalAdapter(options: LocalAdapterOptions): PersistenceAda
     daily_reviews: collection("daily_reviews"),
     practice_sessions: collection("practice_sessions"),
     lab_projects: collection("lab_projects"),
-    journal_entries: collection("journal_entries"), goals: collection("goals"), memories: collection("memories"), week_reviews: collection("week_reviews"),
+    journal_entries: collection("journal_entries"), goals: collection("goals"), memories: collection("memories"), week_reviews: collection("week_reviews"), tv_position_events: collection("tv_position_events"),
     drills: collection("drills"),
     calls: collection("calls"),
     prompt_dismissals: collection("prompt_dismissals"),

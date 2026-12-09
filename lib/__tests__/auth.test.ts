@@ -212,7 +212,7 @@ test("guard: the service-role key never appears in client code", () => {
 test("guard (#185a): the service-role key is read only by server-only auth and market-archive modules", () => {
   const readers = PRODUCTION.filter((file) => read(file).includes("SUPABASE_SERVICE_ROLE_KEY")).sort();
   assert.deepEqual(readers,
-    ["lib/agent/server-auth.ts", "lib/market-data/archive.ts", "lib/market-data/settlement-store.ts", "lib/market-data/top-up-store.ts"]);
+    ["lib/agent/server-auth.ts", "lib/market-data/archive.ts", "lib/market-data/settlement-store.ts", "lib/market-data/top-up-store.ts", "lib/tv-positions/store.ts"]);
   assert.match(read("lib/market-data/settlement-store.ts").split("\n")[0], /^\/\/ Server only\./);
   assert.match(read("lib/market-data/archive.ts").split("\n")[0], /^\/\/ Server only\./);
   assert.equal(read("lib/market-data/archive.ts").includes("mogmine_trades"), false);
@@ -235,6 +235,7 @@ test("guard: exactly one createClient( call in browser code; every other one is 
   const browser = PRODUCTION.filter(
     (file) => /\bcreateClient\(/.test(read(file)) && !file.startsWith("lib/agent/")
       && file !== "lib/market-data/archive.ts" && file !== "lib/market-data/settlement-store.ts" && file !== "lib/market-data/top-up-store.ts"
+      && file !== "lib/tv-positions/store.ts" // the position-alert inbox writer: staged events only, never journal trades
       && !file.startsWith("app/api/v1/plan-attachments/"), // service-role Storage signing, owner-prefixed paths only
   );
   assert.deepEqual(browser, ["lib/persistence/supabase-client.ts"]);

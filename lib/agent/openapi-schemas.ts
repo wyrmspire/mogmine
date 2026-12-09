@@ -391,6 +391,19 @@ export const TradingViewAckSchema = strictObj({
 
 export const TradingViewErrorSchema = strictObj({ error: { type: "string" } }, ["error"]);
 
+export const TradingViewPositionAckSchema = strictObj({
+  accepted: { const: true },
+  duplicate: { type: "boolean" },
+  event_id: { type: "string" },
+  parse_status: { type: "string", enum: ["parsed", "unparsed"] },
+}, ["accepted", "duplicate", "event_id"]);
+
+/** A position-alert body is TradingView's default message TEXT or a JSON object with explicit fields. */
+export const TradingViewPositionInputSchema: OpenApiSchema = {
+  type: ["object", "string"],
+  description: "Either a JSON object (ticker, direction, level, price, qty, pnl, time, secret) or TradingView's default position-alert text.",
+};
+
 const scopedWorkspace = { type: "string", enum: ["trading", "practice"] };
 const scopeId = { type: "string", minLength: 1, maxLength: 200 };
 const idList = { type: "array", items: scopeId };
@@ -452,6 +465,8 @@ export const AGENT_COMPONENT_SCHEMAS: Record<string, OpenApiSchema> = {
   RecordSettlementInput: RecordSettlementInputSchema,
   TradingViewBarInput: TradingViewBarInputSchema,
   TradingViewAck: TradingViewAckSchema,
+  TradingViewPositionAck: TradingViewPositionAckSchema,
+  TradingViewPositionInput: TradingViewPositionInputSchema,
   TradingViewError: TradingViewErrorSchema,
   SingletonPrefsInput: SingletonPrefsInputSchema,
   SingletonTagRegistryInput: SingletonTagRegistryInputSchema,

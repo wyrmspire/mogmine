@@ -18,6 +18,7 @@ import type { JournalEntry } from "../journal-entries.ts";
 import type { Goal } from "../goals.ts";
 import type { MemoryEntry } from "../memory.ts";
 import type { WeekReview } from "../week-reviews.ts";
+import type { TvPositionEvent } from "../tv-positions/events.ts";
 import type { ResearchProject } from "../strategy-lab/projects.ts";
 import type { TagRegistry } from "../tag-registry.ts";
 
@@ -141,6 +142,8 @@ export interface CollectionRecordTypes {
   memories: MemoryEntry;
   /** W13: one review per ISO week per owner; saves with or without a week goal. */
   week_reviews: WeekReview;
+  /** Staged TradingView position-alert pings. Webhook-written only; the records API is read-only for this type. */
+  tv_position_events: TvPositionEvent;
 }
 
 export interface SingletonRecordTypes {

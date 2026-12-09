@@ -16,6 +16,7 @@ import { sanitizeMoodRecords, sanitizeRegistry } from "../mood.ts";
 import { sanitizeCandidates } from "../mood-store-sanitize.ts";
 import { sanitizePlaybook } from "../playbooks-sanitize.ts";
 import { sanitizeDrillRecord } from "../drills-sanitize.ts";
+import { sanitizeTvPositionEvent } from "../tv-positions/events.ts";
 import { sanitizeDismissal } from "../calls-sanitize.ts";
 import { sanitizePrefs } from "../prefs-sanitize.ts";
 import { sessionDate } from "../session.ts";
@@ -75,6 +76,7 @@ const COLLECTION_PARSERS: { [K in CollectionKey]: Parser<CollectionRecordTypes[K
   goals: parseGoal,
   memories: parseMemoryEntry,
   week_reviews: parseWeekReview,
+  tv_position_events: one(sanitizeTvPositionEvent, "A TV position event needs an id, a received time, a body hash and the raw body."),
   practice_sessions: one(sanitizePracticeSession, "A Practice session needs an id, a Practice account, a market date and a cursor time in that session."),
 };
 
@@ -181,6 +183,7 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
 
   const commands: JournalCommands = {
     async create(key, raw) {
+      if (key === "tv_position_events") return fail("forbidden", "TV position events are staged by the TradingView webhook and cannot be created through the records API.", key, idOf(raw));
       const derived = derivedFieldIn(key, raw);
       if (derived) return fail("forbidden", `${derived} is derived and cannot be stored.`, key, idOf(raw));
       // Owned types are stamped with the caller's owner at write (ownedBy), but a sanitizer may
@@ -242,6 +245,7 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
     },
 
     async update(key, id, patch, options) {
+      if (key === "tv_position_events") return fail("forbidden", "TV position events are staged by the TradingView webhook and cannot be edited through the records API.", key, id);
       const derived = derivedFieldIn(key, patch);
       if (derived) return fail("forbidden", `${derived} is derived and cannot be stored.`, key, id);
       const current = await repoFor(key).get(owner, id);
@@ -292,6 +296,7 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
     },
 
     async remove(key, id) {
+      if (key === "tv_position_events") return fail("forbidden", "TV position events are staged by the TradingView webhook and cannot be deleted through the records API.", key, id);
       if (contractFor(key).deletePolicy === "archive") return fail("forbidden", "This record is archived, not deleted. Archive it instead.", key, id);
       // Children go first, so a failed cascade can be retried while the parent still exists.
       for (const child of RECORD_CONTRACTS.filter((entry) => entry.parent === key && entry.deletePolicy === "cascade_parent")) {
