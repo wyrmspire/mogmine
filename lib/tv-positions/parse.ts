@@ -2,6 +2,9 @@
 //   (a) a JSON object with explicit fields (ticker, direction, level, price, qty, pnl, time), and
 //   (b) TradingView's default position-alert message TEXT, e.g.
 //       "SWRD, 1m long position, price hits En at 54. Qty: 196. PnL: 3.38."
+// Real pings (verified live 2026-12-09) differ from the documented example: no timeframe token
+// ("MES1!, 1 long position, ..."), "Entry" spelled out, exits worded "Stop level" / "Target level",
+// and an em-dash PnL before any exit, which reads as null.
 // Anything else parses to `unparsed` — the handler still stores the raw body verbatim; nothing is dropped.
 // This module never sees the webhook secret: the handler strips a `secret:` token line before parsing.
 
@@ -66,8 +69,8 @@ function levelOf(value: unknown): TvLevelHit {
   const word = text(value)?.toLowerCase().replace(/[\s_-]+/g, " ").trim();
   if (!word) return "unknown";
   if (["entry", "en", "fill", "filled"].includes(word)) return "entry";
-  if (["target", "tp", "take profit", "takeprofit"].includes(word)) return "target";
-  if (["stop", "sl", "stop loss", "stoploss"].includes(word)) return "stop";
+  if (["target", "tp", "take profit", "takeprofit", "target level"].includes(word)) return "target";
+  if (["stop", "sl", "stop loss", "stoploss", "stop level"].includes(word)) return "stop";
   return "unknown";
 }
 
@@ -107,9 +110,9 @@ function parseJsonPing(value: Record<string, unknown>): ParsedPing {
 }
 
 // The documented default message: "SWRD, 1m long position, price hits En at 54. Qty: 196. PnL: 3.38."
-const TV_TEXT_FULL = /^(.+?),\s*(\S+)\s+(long|short)\s+position,\s*price hits\s+(\S+)\s+at\s+(-?[\d,]+(?:\.\d+)?)\.\s*Qty:\s*(-?[\d,]+(?:\.\d+)?)\.\s*PnL:\s*(-?[\d,]+(?:\.\d+)?)\.?$/i;
+const TV_TEXT_FULL = /^(.+?),\s*(\S+)\s+(long|short)\s+position,\s*price hits\s+(.+?)\s+at\s+(-?[\d,]+(?:\.\d+)?)\.\s*Qty:\s*(-?[\d,]+(?:\.\d+)?)\.\s*PnL:\s*(-?[\d,]+(?:\.\d+)?)\.?$/i;
 // A looser net for near-miss wording: direction + a hits-level + price are enough to be useful.
-const TV_TEXT_LOOSE = /(long|short)\s+position.*?hits\s+(\S+)\s+at\s+(-?[\d,]+(?:\.\d+)?)/i;
+const TV_TEXT_LOOSE = /(long|short)\s+position.*?hits\s+(.+?)\s+at\s+(-?[\d,]+(?:\.\d+)?)/i;
 
 function parseTextPing(body: string): ParsedPing | null {
   const full = TV_TEXT_FULL.exec(body.trim());
