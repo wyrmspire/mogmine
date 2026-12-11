@@ -135,7 +135,7 @@ Trade-join currently matches comparables on direction + ADR band. For Nov 24-a t
 Real numbers from the trade-join record. The card layout is illustrative.
 
 ```
-┌ Decision · 11/24 09:05 CT · ny_premarket ──────────────────┐
+┌ Decision · 11/24 09:05 CT · ny_open ───────────────────────┐
 │ SHORT 7218 · stop 7241.5 (23.5 pts)                        │
 │ risk side: ADR inner low 7219.25 (+1.25) · next obstacle … │
 │ reward side: PP 7186.75 (−31.25 = 1.33 stop units)         │
