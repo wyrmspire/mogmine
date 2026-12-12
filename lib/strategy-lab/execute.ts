@@ -11,6 +11,7 @@ import { createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
 import { getSkill, SKILLS } from "./registry.ts";
 import type { SkillRegistry } from "./registry.ts";
 import { buildBarSeries } from "./series.ts";
+import { recentCoverage } from "./coverage.ts";
 import { vwapLevelsAt } from "./vwap.ts";
 import type { BarSeries, LabStopMove, ParamSpec, SkillContext, SourceBar, Value } from "./types.ts";
 
@@ -59,6 +60,8 @@ export interface ExecuteInputs {
   bars_used: number;
   /** ISO close time of the last bar the skill could see. */
   data_cutoff: string | null;
+  /** Local coverage at this skill's cutoff, separate from whole-session eligibility. */
+  recent_coverage: ReturnType<typeof recentCoverage>;
 }
 
 export interface SkillRun {
@@ -178,6 +181,7 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
     const lastTime = visible > 0 ? series.time[visible - 1] + BAR_MS : null;
     const inputs: ExecuteInputs = {
       symbol, timeframe: "1m", bars_used: visible, data_cutoff: lastTime === null ? null : new Date(lastTime).toISOString(),
+      recent_coverage: recentCoverage(series, cutoffMs),
     };
     const base = {
       skill: ref, version: meta.version, kind: meta.kind, known_at: meta.knownAt, params: effective, inputs,

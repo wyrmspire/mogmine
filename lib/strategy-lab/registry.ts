@@ -2,6 +2,7 @@ import { sessionClockSkill } from "./skills/clock.ts";
 import { CONTEXT_SKILLS } from "./skills/context.ts";
 import { EMA_PROFILE_SKILLS } from "./skills/ema-profile.ts";
 import { levelMap, structureStop } from "./skills/levels.ts";
+import { levelInteraction } from "./skills/interaction.ts";
 import { MEASURE_SKILLS } from "./skills/measure.ts";
 import { STOP_PATH_SKILLS } from "./skills/stop-path.ts";
 import { MTF_SKILLS } from "./skills/mtf.ts";
@@ -38,6 +39,7 @@ export const SKILLS: SkillRegistry = createSkillRegistry([
   ...MTF_SKILLS,
   levelMap,
   structureStop,
+  levelInteraction,
   ...CONTEXT_SKILLS,
   ...VOLUME_SKILLS,
   ...REGIME_SKILLS,
