@@ -1,5 +1,6 @@
 import { sessionClockSkill } from "./skills/clock.ts";
 import { CONTEXT_SKILLS } from "./skills/context.ts";
+import { DAILY_FLOW_SKILLS } from "./skills/daily-flow.ts";
 import { EMA_PROFILE_SKILLS } from "./skills/ema-profile.ts";
 import { researchFindingsSkill } from "./skills/findings.ts";
 import { levelMap, structureStop } from "./skills/levels.ts";
@@ -48,6 +49,7 @@ export const SKILLS: SkillRegistry = createSkillRegistry([
   ...MEASURE_SKILLS,
   ...STOP_PATH_SKILLS,
   researchFindingsSkill,
+  ...DAILY_FLOW_SKILLS,
 ]);
 
 export function getSkill(ref: string, registry: SkillRegistry = SKILLS): Skill | undefined {
