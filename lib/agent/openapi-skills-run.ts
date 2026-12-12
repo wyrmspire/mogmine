@@ -30,7 +30,7 @@ export const SKILLS_RUN_OPENAPI_PATHS: Record<string, unknown> = {
             symbol: { const: "MES" }, timeframe: { const: "1m" }, at: { type: "string", format: "date-time" },
             trade_id: { type: "string" },
             practice_session_id: { type: "string", description: "Practice pass whose replay cursor caps the evaluation. Defaults to the trade's own pass." },
-            skills: { type: "array", minItems: 1, maxItems: 30, items: { type: "string", examples: ["sessionClock@1"] } },
+            skills: { type: "array", minItems: 1, maxItems: 30, items: { type: "string", examples: ["sessionClock@1", "researchFindings@1"] } },
             params: { type: "object", additionalProperties: { type: "object" } },
           },
         }),

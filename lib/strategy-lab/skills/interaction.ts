@@ -3,19 +3,42 @@
  * This bounded line adapter has no episode state, directional score or volume baseline.
  */
 import { aggregate } from "../aggregate.ts";
+import { getCanonicalLevels, loadBridgeLevelset } from "../../bridge-artifacts/levelset-loader.ts";
 import type { AggregatedBar, LevelKey, Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
 
 const LEVELS = ["pdh", "pdl", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
 const FIVE = 300_000;
 const position = (price: number, level: number) => price > level ? "above" : price < level ? "below" : "at_line";
 
-function prepare(ctx: SkillContext): { bars: AggregatedBar[]; value: number; availableAt: number; approx: boolean } | Exclude<SkillPreflight, { ok: true }> {
-  const key = ctx.params.level;
+function resolveLevel(ctx: SkillContext, key: unknown): { value: number; availableAt: number; approx: boolean } | Exclude<SkillPreflight, { ok: true }> {
+  const bridgeId = typeof ctx.params.bridgeLevelsetId === "string" && ctx.params.bridgeLevelsetId.length > 0
+    ? ctx.params.bridgeLevelsetId
+    : null;
+  if (bridgeId) {
+    if (typeof key !== "string" || key.length === 0) {
+      return { ok: false, reason: "bad-params", detail: "Provide a level key from the Bridge levelset-5 artifact." };
+    }
+    let levels;
+    try {
+      levels = getCanonicalLevels(loadBridgeLevelset(bridgeId));
+    } catch (err) {
+      return { ok: false, reason: "no-level", detail: err instanceof Error ? err.message : "Failed to load Bridge levelset." };
+    }
+    const found = levels.find((l) => l.key === key);
+    if (!found) return { ok: false, reason: "no-level", detail: `${key} is not present in Bridge levelset ${bridgeId}.` };
+    return { value: found.price, availableAt: found.availableAt, approx: false };
+  }
   if (typeof key !== "string" || !LEVELS.includes(key as typeof LEVELS[number])) {
     return { ok: false, reason: "bad-params", detail: "Choose an existing static level; moving VWAP and week extrema are excluded." };
   }
   const level = ctx.levels.byKey.get(key as LevelKey);
   if (!level) return { ok: false, reason: "no-level", detail: `${key} is unavailable; no level is inferred.` };
+  return { value: level.value, availableAt: level.availableAt, approx: level.approx ?? false };
+}
+
+function prepare(ctx: SkillContext): { bars: AggregatedBar[]; value: number; availableAt: number; approx: boolean } | Exclude<SkillPreflight, { ok: true }> {
+  const level = resolveLevel(ctx, ctx.params.level);
+  if ("ok" in level) return level;
   if (!(ctx.spec.tickSize > 0) || !Number.isFinite(level.value)
       || Math.abs(level.value / ctx.spec.tickSize - Math.round(level.value / ctx.spec.tickSize)) > 1e-6) {
     return { ok: false, reason: "no-level", detail: "Level is not a finite executable tick price; it is not repaired." };

@@ -117,3 +117,32 @@ test("matched-input instrument and ADR14 executable boundary parity against pinn
     assert.equal(current.find((row) => row.key === "adr_high")?.price, snapToTick(7271 + range / 2, "MES"));
   }
 });
+
+test("optional bridgeLevelsetId resolves canonical Bridge level while keeping 9 static levels as default", () => {
+  const bridgeBars: SourceBar[] = [
+    { open: 7312, high: 7314, low: 7311, close: 7313, volume: 10 },
+    { open: 7313, high: 7314.5, low: 7312.5, close: 7313, volume: 10 },
+    { open: 7312.75, high: 7315, low: 7312.5, close: 7314.5, volume: 10 },
+  ].flatMap((shape, j) =>
+    Array.from({ length: 5 }, (_, m) => ({
+      ...shape,
+      time: start + (j * 5 + m) * 60_000,
+    })),
+  );
+  const series = buildBarSeries("MES", bridgeBars);
+  const ctx: SkillContext = {
+    series,
+    i: series.time.length - 1,
+    params: { level: "pdh", bridgeLevelsetId: "2026-11-24-levelset5-fe89c071931b" },
+    spec: { symbol: "MES", tickSize: 0.25, pointValueUsd: 5 },
+    rSizeUsd: 0,
+    levels: { asOf: start + 900_000, levels: [], byKey: new Map() },
+  };
+  const result = levelInteraction.compute(ctx);
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.values.levelPrice, 7313.5);
+  assert.equal(result.values.levelApproximate, false);
+  assert.equal(result.values.latestTouch, true);
+  assert.equal(result.values.latestClose, "above");
+});

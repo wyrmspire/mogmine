@@ -1,0 +1,1083 @@
+{
+  "schema_version": "findings-export-v1",
+  "source_commit": "781a2c55f44c031aabca8f19ab5a3a7d49bb2489",
+  "entries": [
+    {
+      "id": "F-001",
+      "title": "Settlement relation does not condition first-touch outcomes (EXP-001, 2026-12-08)",
+      "citation": "docs/FINDINGS.md#L23",
+      "provenance": {
+        "source_file": "docs/FINDINGS.md",
+        "line": 23,
+        "kind": "finding"
+      },
+      "evidence_grade": "ungraded",
+      "status": "CLOSED",
+      "limitations": "the metric is stop-hungry by construction (a stop is any close past the far edge over the session remainder). The comparison is fair \u2014 placebos labour under the same geometry \u2014 but a different outcome geometry is a NEW experiment (EXP-002), not a retune of this one."
+    },
+    {
+      "id": "exp-001-run-1",
+      "title": "experiment: `EXP-001` v1 (`fb09b28e`) \u2014 real 23.4% vs placebo 26.5% (900 ep / 209 sess)",
+      "citation": "docs/LAB_INDEX.md#L13",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 13,
+        "date": "2026-12-08",
+        "kind": "experiment",
+        "target": "`EXP-001` v1 (`fb09b28e`)",
+        "gate_verdict": "gate FAIL \u00b7 `DEC-001` reject",
+        "trials": "1",
+        "code_sha": "94b125ee",
+        "note": "[exp-001-run-1.md](lab/exp-001-run-1.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL \u00b7 `DEC-001` reject"
+    },
+    {
+      "id": "d0a765ca-87f1-4a2f-99a0-3578ae60a6eb",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 1; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L14",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 14,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "1",
+        "code_sha": "398c1123",
+        "note": "[d0a765ca-87f1-4a2f-99a0-3578ae60a6eb.md](lab/d0a765ca-87f1-4a2f-99a0-3578ae60a6eb.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "4138f590-f332-4cfe-91b3-c352aebcbed6",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 2; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L15",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 15,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "2",
+        "code_sha": "398c1123",
+        "note": "[4138f590-f332-4cfe-91b3-c352aebcbed6.md](lab/4138f590-f332-4cfe-91b3-c352aebcbed6.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "a2b6a022-1cb6-4063-90da-1a1966303414",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 3; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L16",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 16,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "3",
+        "code_sha": "398c1123",
+        "note": "[a2b6a022-1cb6-4063-90da-1a1966303414.md](lab/a2b6a022-1cb6-4063-90da-1a1966303414.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "45c1c7ef-a431-498b-b762-eb2cb359776d",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 failed: ordinal 4; Error: MB-12 simulator does not implement touch_definition=close_through",
+      "citation": "docs/LAB_INDEX.md#L17",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 17,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "4",
+        "code_sha": "398c1123",
+        "note": "[45c1c7ef-a431-498b-b762-eb2cb359776d.md](lab/45c1c7ef-a431-498b-b762-eb2cb359776d.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "failed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "bf763317-0bf8-42be-8613-5d0fd618f945",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 failed: ordinal 5; Error: MB-12 simulator does not implement touch_definition=close_through",
+      "citation": "docs/LAB_INDEX.md#L18",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 18,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "5",
+        "code_sha": "398c1123",
+        "note": "[bf763317-0bf8-42be-8613-5d0fd618f945.md](lab/bf763317-0bf8-42be-8613-5d0fd618f945.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "failed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "ba0ea9af-a688-4aff-8eb3-cdfb82d4989f",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 failed: ordinal 6; Error: MB-12 simulator does not implement touch_definition=close_through",
+      "citation": "docs/LAB_INDEX.md#L19",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 19,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "6",
+        "code_sha": "398c1123",
+        "note": "[ba0ea9af-a688-4aff-8eb3-cdfb82d4989f.md](lab/ba0ea9af-a688-4aff-8eb3-cdfb82d4989f.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "failed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "8dd8842f-a2d7-4abc-b18b-76c4d55aedd9",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 1; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L20",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 20,
+        "date": "2026-12-08",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "see trial metrics",
+        "trials": "1",
+        "code_sha": "94b125ee",
+        "note": "[8dd8842f-a2d7-4abc-b18b-76c4d55aedd9.md](lab/8dd8842f-a2d7-4abc-b18b-76c4d55aedd9.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "see trial metrics"
+    },
+    {
+      "id": "a8dccdc3-abf3-4399-a433-bb0dfeaa8558",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 2; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L21",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 21,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "2",
+        "code_sha": "dfb40873",
+        "note": "[a8dccdc3-abf3-4399-a433-bb0dfeaa8558.md](lab/a8dccdc3-abf3-4399-a433-bb0dfeaa8558.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "f48d36fe-2c86-4b00-affa-b6f73d23bfcf",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 3; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L22",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 22,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "3",
+        "code_sha": "dfb40873",
+        "note": "[f48d36fe-2c86-4b00-affa-b6f73d23bfcf.md](lab/f48d36fe-2c86-4b00-affa-b6f73d23bfcf.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "d8554685-c936-4805-81bc-6abfbfa29851",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 4; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L23",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 23,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "4",
+        "code_sha": "dfb40873",
+        "note": "[d8554685-c936-4805-81bc-6abfbfa29851.md](lab/d8554685-c936-4805-81bc-6abfbfa29851.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "47e27ef4-51eb-4b08-918b-e86036d82715",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 5; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L24",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 24,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "5",
+        "code_sha": "dfb40873",
+        "note": "[47e27ef4-51eb-4b08-918b-e86036d82715.md](lab/47e27ef4-51eb-4b08-918b-e86036d82715.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "ef17282f-983f-41dd-9a3b-0fe28e370223",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 6; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L25",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 25,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "6",
+        "code_sha": "dfb40873",
+        "note": "[ef17282f-983f-41dd-9a3b-0fe28e370223.md](lab/ef17282f-983f-41dd-9a3b-0fe28e370223.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "39a642f8-b80d-4c7e-8b9b-112f41bfd547",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 7; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L26",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 26,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "7",
+        "code_sha": "66c4a8f3",
+        "note": "[39a642f8-b80d-4c7e-8b9b-112f41bfd547.md](lab/39a642f8-b80d-4c7e-8b9b-112f41bfd547.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "ddeeff04-55f2-4010-8614-6a82d8c8ea36",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 8; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L27",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 27,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "8",
+        "code_sha": "66c4a8f3",
+        "note": "[ddeeff04-55f2-4010-8614-6a82d8c8ea36.md](lab/ddeeff04-55f2-4010-8614-6a82d8c8ea36.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "c15e6502-61a9-4772-ae4d-f078b4e3c133",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 9; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L28",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 28,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "9",
+        "code_sha": "66c4a8f3",
+        "note": "[c15e6502-61a9-4772-ae4d-f078b4e3c133.md](lab/c15e6502-61a9-4772-ae4d-f078b4e3c133.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "06ba8a00-2700-4220-ac1d-2c7258e4fa4e",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 10; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L29",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 29,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "10",
+        "code_sha": "66c4a8f3",
+        "note": "[06ba8a00-2700-4220-ac1d-2c7258e4fa4e.md](lab/06ba8a00-2700-4220-ac1d-2c7258e4fa4e.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "41e01cdd-bd08-4f56-8bfc-37198a4a4190",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 11; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L30",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 30,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "11",
+        "code_sha": "66c4a8f3",
+        "note": "[41e01cdd-bd08-4f56-8bfc-37198a4a4190.md](lab/41e01cdd-bd08-4f56-8bfc-37198a4a4190.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "cae9ca3f-8669-45d8-a89c-046a11bd0a5c",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 12; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L31",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 31,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "12",
+        "code_sha": "66c4a8f3",
+        "note": "[cae9ca3f-8669-45d8-a89c-046a11bd0a5c.md](lab/cae9ca3f-8669-45d8-a89c-046a11bd0a5c.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "9cd6c8da-4e66-426a-9871-80c18e0fa387",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 13; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L32",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 32,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "13",
+        "code_sha": "66c4a8f3",
+        "note": "[9cd6c8da-4e66-426a-9871-80c18e0fa387.md](lab/9cd6c8da-4e66-426a-9871-80c18e0fa387.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "3a39eafe-0b85-461f-8f5a-0d7195f373d8",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 14; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L33",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 33,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "14",
+        "code_sha": "66c4a8f3",
+        "note": "[3a39eafe-0b85-461f-8f5a-0d7195f373d8.md](lab/3a39eafe-0b85-461f-8f5a-0d7195f373d8.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "6e0091b6-3d9e-4939-a970-ee7c55fe738e",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 15; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L34",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 34,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "15",
+        "code_sha": "66c4a8f3",
+        "note": "[6e0091b6-3d9e-4939-a970-ee7c55fe738e.md](lab/6e0091b6-3d9e-4939-a970-ee7c55fe738e.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "0b3ad1f6-53cd-4884-9aab-b8ceb7d2e9bc",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 16; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L35",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 35,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "16",
+        "code_sha": "66c4a8f3",
+        "note": "[0b3ad1f6-53cd-4884-9aab-b8ceb7d2e9bc.md](lab/0b3ad1f6-53cd-4884-9aab-b8ceb7d2e9bc.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "eafd564d-1c77-40fd-8d83-c7c73763668a",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 17; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L36",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 36,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "17",
+        "code_sha": "66c4a8f3",
+        "note": "[eafd564d-1c77-40fd-8d83-c7c73763668a.md](lab/eafd564d-1c77-40fd-8d83-c7c73763668a.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "2e2a9b7d-97f3-4fdc-a59c-aafd02426e90",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 18; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L37",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 37,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "18",
+        "code_sha": "66c4a8f3",
+        "note": "[2e2a9b7d-97f3-4fdc-a59c-aafd02426e90.md](lab/2e2a9b7d-97f3-4fdc-a59c-aafd02426e90.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "93e718f9-dd60-42d0-9be4-ec10f12c640b",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 19; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L38",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 38,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "19",
+        "code_sha": "66c4a8f3",
+        "note": "[93e718f9-dd60-42d0-9be4-ec10f12c640b.md](lab/93e718f9-dd60-42d0-9be4-ec10f12c640b.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "ee983fd9-fb8d-4e27-93f2-6e7b34d9b3f4",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 20; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L39",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 39,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "20",
+        "code_sha": "66c4a8f3",
+        "note": "[ee983fd9-fb8d-4e27-93f2-6e7b34d9b3f4.md](lab/ee983fd9-fb8d-4e27-93f2-6e7b34d9b3f4.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "b9c14188-2429-4d18-9378-a0485d70d6cd",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 21; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L40",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 40,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "21",
+        "code_sha": "66c4a8f3",
+        "note": "[b9c14188-2429-4d18-9378-a0485d70d6cd.md](lab/b9c14188-2429-4d18-9378-a0485d70d6cd.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "afc5bfca-758c-44e0-8bc5-f8a16d8850ad",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 22; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L41",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 41,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "22",
+        "code_sha": "66c4a8f3",
+        "note": "[afc5bfca-758c-44e0-8bc5-f8a16d8850ad.md](lab/afc5bfca-758c-44e0-8bc5-f8a16d8850ad.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "4e5eeb27-a6a0-4ae4-8f98-c40ba71e4ae8",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 23; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L42",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 42,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "23",
+        "code_sha": "66c4a8f3",
+        "note": "[4e5eeb27-a6a0-4ae4-8f98-c40ba71e4ae8.md](lab/4e5eeb27-a6a0-4ae4-8f98-c40ba71e4ae8.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "7ffb64ac-0259-4035-9450-5ac38ed7c067",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 24; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L43",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 43,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "24",
+        "code_sha": "66c4a8f3",
+        "note": "[7ffb64ac-0259-4035-9450-5ac38ed7c067.md](lab/7ffb64ac-0259-4035-9450-5ac38ed7c067.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "3386bc7c-91aa-4f75-b9c6-2aea185c44f3",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 25; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L44",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 44,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "25",
+        "code_sha": "66c4a8f3",
+        "note": "[3386bc7c-91aa-4f75-b9c6-2aea185c44f3.md](lab/3386bc7c-91aa-4f75-b9c6-2aea185c44f3.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "10c5431e-7b10-4f87-8e53-8a22b890380c",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 26; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L45",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 45,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "26",
+        "code_sha": "66c4a8f3",
+        "note": "[10c5431e-7b10-4f87-8e53-8a22b890380c.md](lab/10c5431e-7b10-4f87-8e53-8a22b890380c.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "8a1af711-dd55-41da-b103-4b3bd72489ff",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 27; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L46",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 46,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "27",
+        "code_sha": "66c4a8f3",
+        "note": "[8a1af711-dd55-41da-b103-4b3bd72489ff.md](lab/8a1af711-dd55-41da-b103-4b3bd72489ff.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "5294c3cf-ee27-410b-a7dd-ce1c1c2a7649",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 28; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L47",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 47,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "28",
+        "code_sha": "66c4a8f3",
+        "note": "[5294c3cf-ee27-410b-a7dd-ce1c1c2a7649.md](lab/5294c3cf-ee27-410b-a7dd-ce1c1c2a7649.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "00d5c608-42dd-40d3-814f-2a7d5184f03e",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 29; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L48",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 48,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "29",
+        "code_sha": "66c4a8f3",
+        "note": "[00d5c608-42dd-40d3-814f-2a7d5184f03e.md](lab/00d5c608-42dd-40d3-814f-2a7d5184f03e.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "5b986020-716e-4cc9-87e1-ec51baf9fcc2",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 30; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L49",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 49,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "30",
+        "code_sha": "66c4a8f3",
+        "note": "[5b986020-716e-4cc9-87e1-ec51baf9fcc2.md](lab/5b986020-716e-4cc9-87e1-ec51baf9fcc2.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "ec4b07e0-0fe6-4496-9db6-5a8bc7277bcc",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 31; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L50",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 50,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "31",
+        "code_sha": "66c4a8f3",
+        "note": "[ec4b07e0-0fe6-4496-9db6-5a8bc7277bcc.md](lab/ec4b07e0-0fe6-4496-9db6-5a8bc7277bcc.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "ea4d843c-ff42-47bf-8c74-89e6754891dc",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 32; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L51",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 51,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "32",
+        "code_sha": "66c4a8f3",
+        "note": "[ea4d843c-ff42-47bf-8c74-89e6754891dc.md](lab/ea4d843c-ff42-47bf-8c74-89e6754891dc.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "44f7df49-ee12-49ce-95f7-f70a0fb465a8",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 33; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L52",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 52,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "33",
+        "code_sha": "66c4a8f3",
+        "note": "[44f7df49-ee12-49ce-95f7-f70a0fb465a8.md](lab/44f7df49-ee12-49ce-95f7-f70a0fb465a8.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "1bd840a3-467f-40c2-bf38-0b6bf59c5ffc",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 34; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L53",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 53,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "34",
+        "code_sha": "66c4a8f3",
+        "note": "[1bd840a3-467f-40c2-bf38-0b6bf59c5ffc.md](lab/1bd840a3-467f-40c2-bf38-0b6bf59c5ffc.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "164d087c-f691-4a8d-a8da-11cffcfba5d2",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 35; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L54",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 54,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "35",
+        "code_sha": "66c4a8f3",
+        "note": "[164d087c-f691-4a8d-a8da-11cffcfba5d2.md](lab/164d087c-f691-4a8d-a8da-11cffcfba5d2.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "c2e82104-b53a-427d-85cd-7786fa4810c8",
+      "title": "experiment: EXP-001 v1 (fb09b28e) \u2014 completed: ordinal 36; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L55",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 55,
+        "date": "2026-12-10",
+        "kind": "experiment",
+        "target": "EXP-001 v1 (fb09b28e)",
+        "gate_verdict": "gate FAIL",
+        "trials": "36",
+        "code_sha": "66c4a8f3",
+        "note": "[c2e82104-b53a-427d-85cd-7786fa4810c8.md](lab/c2e82104-b53a-427d-85cd-7786fa4810c8.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "1d490795-2f51-4993-b0d4-7d4e1703b8d7",
+      "title": "experiment: EXP-002 v1 (3af13e51) \u2014 completed: ordinal 1; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L56",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 56,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-002 v1 (3af13e51)",
+        "gate_verdict": "gate FAIL",
+        "trials": "1",
+        "code_sha": "396f7920",
+        "note": "[1d490795-2f51-4993-b0d4-7d4e1703b8d7.md](lab/1d490795-2f51-4993-b0d4-7d4e1703b8d7.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "95044add-c7d5-4b52-83d1-796dad7dac1b",
+      "title": "experiment: EXP-002 v1 (3af13e51) \u2014 completed: ordinal 2; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L57",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 57,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-002 v1 (3af13e51)",
+        "gate_verdict": "gate FAIL",
+        "trials": "2",
+        "code_sha": "396f7920",
+        "note": "[95044add-c7d5-4b52-83d1-796dad7dac1b.md](lab/95044add-c7d5-4b52-83d1-796dad7dac1b.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "79bd0751-5911-4993-816b-4b454e3301b5",
+      "title": "experiment: EXP-002 v1 (3af13e51) \u2014 completed: ordinal 3; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L58",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 58,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-002 v1 (3af13e51)",
+        "gate_verdict": "gate FAIL",
+        "trials": "3",
+        "code_sha": "396f7920",
+        "note": "[79bd0751-5911-4993-816b-4b454e3301b5.md](lab/79bd0751-5911-4993-816b-4b454e3301b5.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "22d2a90c-faad-4913-b9e2-a32396c03088",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 1; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L59",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 59,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "1",
+        "code_sha": "4d289c6c",
+        "note": "[22d2a90c-faad-4913-b9e2-a32396c03088.md](lab/22d2a90c-faad-4913-b9e2-a32396c03088.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "a6ab28ac-8510-44fd-abf1-fa152a4bd631",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 2; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L60",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 60,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "2",
+        "code_sha": "4d289c6c",
+        "note": "[a6ab28ac-8510-44fd-abf1-fa152a4bd631.md](lab/a6ab28ac-8510-44fd-abf1-fa152a4bd631.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "0d24a93b-711d-4f96-9e1a-b02867f1e932",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 3; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L61",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 61,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "3",
+        "code_sha": "4d289c6c",
+        "note": "[0d24a93b-711d-4f96-9e1a-b02867f1e932.md](lab/0d24a93b-711d-4f96-9e1a-b02867f1e932.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "1954b5fb-8aab-4ece-ad79-e0d0847eef36",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 4; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L62",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 62,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "4",
+        "code_sha": "4d289c6c",
+        "note": "[1954b5fb-8aab-4ece-ad79-e0d0847eef36.md](lab/1954b5fb-8aab-4ece-ad79-e0d0847eef36.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "76f1fca7-720d-42c5-aa2d-73b50a68aa37",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 5; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L63",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 63,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "5",
+        "code_sha": "4d289c6c",
+        "note": "[76f1fca7-720d-42c5-aa2d-73b50a68aa37.md](lab/76f1fca7-720d-42c5-aa2d-73b50a68aa37.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "0bd7a0f7-4155-4e3c-a4de-3adb908710dd",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 6; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L64",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 64,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "6",
+        "code_sha": "4d289c6c",
+        "note": "[0bd7a0f7-4155-4e3c-a4de-3adb908710dd.md](lab/0bd7a0f7-4155-4e3c-a4de-3adb908710dd.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "03ea6423-5113-4c3a-9682-c99bcc16fbec",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 7; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L65",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 65,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "7",
+        "code_sha": "4d289c6c",
+        "note": "[03ea6423-5113-4c3a-9682-c99bcc16fbec.md](lab/03ea6423-5113-4c3a-9682-c99bcc16fbec.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "38aa9649-286d-4fb5-9216-920086657f12",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 8; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L66",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 66,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate FAIL",
+        "trials": "8",
+        "code_sha": "4d289c6c",
+        "note": "[38aa9649-286d-4fb5-9216-920086657f12.md](lab/38aa9649-286d-4fb5-9216-920086657f12.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate FAIL"
+    },
+    {
+      "id": "090786a2-6409-4e42-92f8-81a15fb8136a",
+      "title": "experiment: EXP-005 v1 (672d67c3) \u2014 completed: ordinal 9; metrics recorded",
+      "citation": "docs/LAB_INDEX.md#L67",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 67,
+        "date": "2026-12-11",
+        "kind": "experiment",
+        "target": "EXP-005 v1 (672d67c3)",
+        "gate_verdict": "gate INCONCLUSIVE",
+        "trials": "9",
+        "code_sha": "4d289c6c",
+        "note": "[090786a2-6409-4e42-92f8-81a15fb8136a.md](lab/090786a2-6409-4e42-92f8-81a15fb8136a.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "gate INCONCLUSIVE"
+    },
+    {
+      "id": "w3-canonical-2026-12-12",
+      "title": "levels: MES 2026-11-24 levelset-5 / g6.2 candidate \u2014 canonical raw-input production + independent mirror acceptance",
+      "citation": "docs/LAB_INDEX.md#L68",
+      "provenance": {
+        "source_file": "docs/LAB_INDEX.md",
+        "line": 68,
+        "date": "2026-12-12",
+        "kind": "levels",
+        "target": "MES 2026-11-24 levelset-5 / g6.2 candidate",
+        "gate_verdict": "PASS local; no TV",
+        "trials": "0",
+        "code_sha": "3fb594a",
+        "note": "[w3-canonical-2026-12-12.md](lab/w3-canonical-2026-12-12.md)"
+      },
+      "evidence_grade": "ungraded",
+      "status": "completed",
+      "limitations": "PASS local; no TV"
+    }
+  ]
+}
