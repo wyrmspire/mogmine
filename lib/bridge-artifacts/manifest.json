@@ -11,6 +11,15 @@
       "sourcePath": "session-data/2026-11-24-levelset5-fe89c071931b.json",
       "localPath": "levelsets/2026-11-24-levelset5-fe89c071931b.json",
       "sha256": "fe89c071931b2626b57476b01c12d19b395a10ea323b54df2ac1ae7ec1df9d14"
+    },
+    {
+      "id": "findings-export-v1",
+      "kind": "findings-export-v1",
+      "sourceRepo": "mogbridge",
+      "sourceCommit": "d7f16f2",
+      "sourcePath": "docs/findings-export-v1.json",
+      "localPath": "findings/findings-export-v1.json",
+      "sha256": "45bff73353a5d70261de8fd8fe79cf7775e038ddeca3b43d14c5621a9bedf2d4"
     }
   ]
 }
