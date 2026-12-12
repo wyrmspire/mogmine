@@ -458,8 +458,8 @@ test("context skills: registered metadata, declared output keys, and no lookahea
   for (const skill of CONTEXT_SKILLS) okValues(skill, friday);
 
   // Default SKILLS registry wires all 24 skills: S1–S9, V1–V5, M1–M4, plus 6 batch-2 skills.
-  assert.equal(Object.keys(SKILLS).length, 26);
-  assert.equal(listSkills().length, 26);
+  assert.equal(Object.keys(SKILLS).length, 28);
+  assert.equal(listSkills().length, 28);
   for (const skill of CONTEXT_SKILLS) {
     assert.equal(getSkill(skill.meta.id), skill);
   }
