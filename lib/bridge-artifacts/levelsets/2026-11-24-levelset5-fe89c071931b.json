@@ -1,0 +1,806 @@
+{
+  "session_date": "2026-11-24",
+  "cutoff_as_of": "2026-11-24T14:25:00.000Z",
+  "adr": {
+    "value": 207.44642857142858,
+    "anchor_globex_open": 7271,
+    "sessions_used": [
+      "2026-11-23",
+      "2026-11-20",
+      "2026-11-19",
+      "2026-11-18",
+      "2026-11-17",
+      "2026-11-16",
+      "2026-11-13",
+      "2026-11-12",
+      "2026-11-11",
+      "2026-11-10",
+      "2026-11-09",
+      "2026-11-06",
+      "2026-11-05",
+      "2026-11-04"
+    ],
+    "sessions_flagged": [
+      {
+        "session_date": "2026-11-23",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 321.5
+      },
+      {
+        "session_date": "2026-11-20",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 318.5
+      },
+      {
+        "session_date": "2026-11-19",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 272.5
+      },
+      {
+        "session_date": "2026-11-18",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 129.25
+      },
+      {
+        "session_date": "2026-11-17",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 149
+      },
+      {
+        "session_date": "2026-11-16",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 194
+      },
+      {
+        "session_date": "2026-11-13",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 150
+      },
+      {
+        "session_date": "2026-11-12",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 102
+      },
+      {
+        "session_date": "2026-11-11",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 124
+      },
+      {
+        "session_date": "2026-11-10",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 105.75
+      },
+      {
+        "session_date": "2026-11-09",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 240.5
+      },
+      {
+        "session_date": "2026-11-06",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 146.75
+      },
+      {
+        "session_date": "2026-11-05",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 393.75
+      },
+      {
+        "session_date": "2026-11-04",
+        "bars_present": 1380,
+        "bars_expected": 1380,
+        "classification": "complete",
+        "range": 256.75
+      }
+    ],
+    "proximity": {
+      "schema_version": "mogbridge-adr-proximity-1",
+      "adr": 207.4464,
+      "day_open": 7271,
+      "half_width": 25.9308,
+      "adr_high": 7374.7232,
+      "adr_low": 7167.2768,
+      "near_adr_high": {
+        "center": 7374.7232,
+        "low": 7348.7924,
+        "high": 7400.654
+      },
+      "near_adr_low": {
+        "center": 7167.2768,
+        "low": 7141.346,
+        "high": 7193.2076
+      },
+      "known_at": "2026-11-23T23:00:00.000Z",
+      "provenance": {
+        "formula": "ADR=SMA14(prior daily high)-SMA14(prior daily low); adr_high=day_open+ADR/2; adr_low=day_open-ADR/2; near bands = centre +/- ADR/8, 5m close inside inclusive",
+        "day_definition": "equity-index session date D: 18:00 America/New_York on D-1 (17:00 CT Globex open) to 17:00 ET on D (16:00 CT); day open = open of the session's first bar (Globex open)",
+        "anchor": "globex_open",
+        "adr_sessions_used": [
+          "2026-11-23",
+          "2026-11-20",
+          "2026-11-19",
+          "2026-11-18",
+          "2026-11-17",
+          "2026-11-16",
+          "2026-11-13",
+          "2026-11-12",
+          "2026-11-11",
+          "2026-11-10",
+          "2026-11-09",
+          "2026-11-06",
+          "2026-11-05",
+          "2026-11-04"
+        ],
+        "adr_length": 14
+      }
+    },
+    "short": {
+      "length": 7,
+      "value": 219.25,
+      "sessions_used": [
+        "2026-11-23",
+        "2026-11-20",
+        "2026-11-19",
+        "2026-11-18",
+        "2026-11-17",
+        "2026-11-16",
+        "2026-11-13"
+      ],
+      "sessions_flagged": [
+        {
+          "session_date": "2026-11-23",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 321.5
+        },
+        {
+          "session_date": "2026-11-20",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 318.5
+        },
+        {
+          "session_date": "2026-11-19",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 272.5
+        },
+        {
+          "session_date": "2026-11-18",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 129.25
+        },
+        {
+          "session_date": "2026-11-17",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 149
+        },
+        {
+          "session_date": "2026-11-16",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 194
+        },
+        {
+          "session_date": "2026-11-13",
+          "bars_present": 1380,
+          "bars_expected": 1380,
+          "classification": "complete",
+          "range": 150
+        }
+      ]
+    },
+    "analytical": {
+      "adr_high": 7374.723214285715,
+      "adr_low": 7167.276785714285,
+      "adr7_high": 7380.625,
+      "adr7_low": 7161.375
+    },
+    "executable": {
+      "adr_high": 7374.75,
+      "adr_low": 7167.25,
+      "adr7_high": 7380.75,
+      "adr7_low": 7161.5
+    }
+  },
+  "pp": 7186.75,
+  "settle": 7254.5,
+  "settle_source": "formula",
+  "ref_last_price_before_cutoff": 7173,
+  "open_price": 7271,
+  "levels_used": [
+    {
+      "key": "week_high",
+      "label": "week high",
+      "price": 7614.25,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7590,
+      "source": "bars"
+    },
+    {
+      "key": "r2",
+      "label": "R2",
+      "price": 7508.25,
+      "source": "derived"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7426,
+      "source": "bars"
+    },
+    {
+      "key": "r1",
+      "label": "R1",
+      "price": 7381.25,
+      "source": "derived"
+    },
+    {
+      "key": "adr7_high",
+      "label": "ADR7 high",
+      "price": 7380.75,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7379,
+      "source": "bars"
+    },
+    {
+      "key": "adr_high",
+      "label": "ADR14 high",
+      "price": 7374.75,
+      "source": "bars"
+    },
+    {
+      "key": "pdh",
+      "label": "PDH",
+      "price": 7313.5,
+      "source": "bars"
+    },
+    {
+      "key": "onh",
+      "label": "ONH",
+      "price": 7298.5,
+      "source": "bars"
+    },
+    {
+      "key": "globex_open",
+      "label": "Globex Open",
+      "price": 7271,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7261,
+      "source": "bars"
+    },
+    {
+      "key": "settle",
+      "label": "settle",
+      "price": 7254.5,
+      "source": "formula"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7226.25,
+      "source": "bars"
+    },
+    {
+      "key": "h4_high",
+      "label": "4h high",
+      "price": 7225,
+      "source": "bars"
+    },
+    {
+      "key": "pp",
+      "label": "PP",
+      "price": 7186.75,
+      "source": "derived"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7167.5,
+      "source": "bars"
+    },
+    {
+      "key": "adr_low",
+      "label": "ADR14 low",
+      "price": 7167.25,
+      "source": "bars"
+    },
+    {
+      "key": "adr7_low",
+      "label": "ADR7 low",
+      "price": 7161.5,
+      "source": "bars"
+    },
+    {
+      "key": "onl",
+      "label": "ONL",
+      "price": 7145.25,
+      "source": "bars"
+    },
+    {
+      "key": "h4_low",
+      "label": "4h low",
+      "price": 7145.25,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7139,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7133.25,
+      "source": "bars"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7084,
+      "source": "bars"
+    },
+    {
+      "key": "s1",
+      "label": "S1",
+      "price": 7059.75,
+      "source": "derived"
+    },
+    {
+      "key": "pdl",
+      "label": "PDL",
+      "price": 6992,
+      "source": "bars"
+    },
+    {
+      "key": "week_low",
+      "label": "week low",
+      "price": 6898,
+      "source": "bars"
+    },
+    {
+      "key": "s2",
+      "label": "S2",
+      "price": 6865.25,
+      "source": "derived"
+    }
+  ],
+  "drawings": [
+    {
+      "type": "zone",
+      "low": 7374.75,
+      "high": 7380.75,
+      "label": "ADR7 high / ADR14 high",
+      "role": "adr",
+      "colour": "red",
+      "constituents": [
+        "ADR7 high",
+        "ADR14 high"
+      ],
+      "members": [
+        {
+          "label": "ADR7 high",
+          "price": 7380.75,
+          "source": "bars"
+        },
+        {
+          "label": "ADR14 high",
+          "price": 7374.75,
+          "source": "bars"
+        }
+      ],
+      "render_from": "2026-11-23T23:00:00.000Z",
+      "render_to": "2026-11-24T22:00:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7313.5,
+      "label": "PDH",
+      "role": "resistance",
+      "colour": "red",
+      "constituents": [
+        "PDH"
+      ],
+      "members": [
+        {
+          "label": "PDH",
+          "price": 7313.5,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7271,
+      "label": "Globex Open",
+      "role": "neutral",
+      "colour": "grey",
+      "constituents": [
+        "Globex Open"
+      ],
+      "members": [
+        {
+          "label": "Globex Open",
+          "price": 7271,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7260.25,
+      "high": 7261.75,
+      "label": "shelf",
+      "role": "resistance",
+      "colour": "red",
+      "constituents": [
+        "shelf"
+      ],
+      "members": [
+        {
+          "label": "shelf",
+          "price": 7261,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7254.5,
+      "label": "settle",
+      "role": "resistance",
+      "colour": "turquoise",
+      "constituents": [
+        "settle"
+      ],
+      "members": [
+        {
+          "label": "settle",
+          "price": 7254.5,
+          "source": "formula"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7225,
+      "high": 7227,
+      "label": "shelf / 4h high",
+      "role": "resistance",
+      "colour": "red",
+      "constituents": [
+        "shelf",
+        "4h high"
+      ],
+      "members": [
+        {
+          "label": "shelf",
+          "price": 7226.25,
+          "source": "bars"
+        },
+        {
+          "label": "4h high",
+          "price": 7225,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7186.75,
+      "label": "PP",
+      "role": "neutral",
+      "colour": "grey",
+      "constituents": [
+        "PP"
+      ],
+      "members": [
+        {
+          "label": "PP",
+          "price": 7186.75,
+          "source": "derived"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7166.75,
+      "high": 7168.25,
+      "label": "shelf",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "shelf"
+      ],
+      "members": [
+        {
+          "label": "shelf",
+          "price": 7167.5,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7161.5,
+      "high": 7167.25,
+      "label": "ADR14 low / ADR7 low",
+      "role": "adr",
+      "colour": "green",
+      "constituents": [
+        "ADR14 low",
+        "ADR7 low"
+      ],
+      "members": [
+        {
+          "label": "ADR14 low",
+          "price": 7167.25,
+          "source": "bars"
+        },
+        {
+          "label": "ADR7 low",
+          "price": 7161.5,
+          "source": "bars"
+        }
+      ],
+      "render_from": "2026-11-23T23:00:00.000Z",
+      "render_to": "2026-11-24T22:00:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7145.25,
+      "label": "ONL / 4h low",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "ONL",
+        "4h low"
+      ],
+      "members": [
+        {
+          "label": "ONL",
+          "price": 7145.25,
+          "source": "bars"
+        },
+        {
+          "label": "4h low",
+          "price": 7145.25,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7132.5,
+      "high": 7139.75,
+      "label": "shelf / shelf",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "shelf",
+        "shelf"
+      ],
+      "members": [
+        {
+          "label": "shelf",
+          "price": 7139,
+          "source": "bars"
+        },
+        {
+          "label": "shelf",
+          "price": 7133.25,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "zone",
+      "low": 7083.25,
+      "high": 7084.75,
+      "label": "shelf",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "shelf"
+      ],
+      "members": [
+        {
+          "label": "shelf",
+          "price": 7084,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 7059.75,
+      "label": "S1",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "S1"
+      ],
+      "members": [
+        {
+          "label": "S1",
+          "price": 7059.75,
+          "source": "derived"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    },
+    {
+      "type": "line",
+      "price": 6992,
+      "label": "PDL",
+      "role": "support",
+      "colour": "green",
+      "constituents": [
+        "PDL"
+      ],
+      "members": [
+        {
+          "label": "PDL",
+          "price": 6992,
+          "source": "bars"
+        }
+      ],
+      "render_to": "2026-11-24T21:55:00.000Z"
+    }
+  ],
+  "drawing_count": 14,
+  "dropped_for_count": [
+    {
+      "key": "week_high",
+      "label": "week high",
+      "price": 7614.25,
+      "as": "line"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7590,
+      "as": "shelf"
+    },
+    {
+      "key": "r2",
+      "label": "R2",
+      "price": 7508.25,
+      "as": "line"
+    },
+    {
+      "key": "s2",
+      "label": "S2",
+      "price": 6865.25,
+      "as": "line"
+    },
+    {
+      "key": "week_low",
+      "label": "week low",
+      "price": 6898,
+      "as": "line"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7426,
+      "as": "shelf"
+    },
+    {
+      "key": "r1",
+      "label": "R1",
+      "price": 7381.25,
+      "as": "shelf"
+    },
+    {
+      "key": "shelf",
+      "label": "shelf",
+      "price": 7379,
+      "as": "shelf"
+    },
+    {
+      "key": "onh",
+      "label": "ONH",
+      "price": 7298.5,
+      "as": "line"
+    }
+  ],
+  "news": [],
+  "notes": [
+    "Cutoff 08:25 CT: bars at or after the cutoff are never consulted (D-017 no-lookahead)."
+  ],
+  "diagnostics": {
+    "wide_zones": [
+      {
+        "label": "shelf / shelf",
+        "low": 7132.5,
+        "high": 7139.75,
+        "width": 7.25,
+        "max_gap": 4.25,
+        "members": 2
+      }
+    ],
+    "withheld": [],
+    "sessions_without_bars": []
+  },
+  "provenance": {
+    "schema_version": "mogbridge-levelset-5",
+    "code_sha": "3fb594a05484d3fcbf58a44b615f7a690d3697c0",
+    "inputs_hash": "55d14bb11162e235743844bd39c654bdabd74c2b09b418b0adf020939ef3900f",
+    "params": {
+      "symbol": "MES",
+      "asof": "08:25",
+      "clusterThresholdPoints": 5,
+      "maxDrawings": 14,
+      "adrLength": 14,
+      "adrInnerMultiplier": 0.5,
+      "includeR2S2": true,
+      "shelf": {
+        "lookbackSessions": 10,
+        "minTouches": 5,
+        "minSessions": 2,
+        "bandPoints": 0.75,
+        "barMinutes": 15
+      }
+    },
+    "params_hash": "b061b4aff2ccbc95f888fe8b6063c15a08551c9638668c0a52174c9881ec5966"
+  }
+}

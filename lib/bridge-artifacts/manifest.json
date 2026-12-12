@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifacts": [
+    {
+      "id": "2026-11-24-levelset5-fe89c071931b",
+      "kind": "levelset-5",
+      "sessionDate": "2026-11-24",
+      "symbol": "MES",
+      "sourceRepo": "mogbridge",
+      "sourceCommit": "781a2c5",
+      "sourcePath": "session-data/2026-11-24-levelset5-fe89c071931b.json",
+      "localPath": "levelsets/2026-11-24-levelset5-fe89c071931b.json",
+      "sha256": "fe89c071931b2626b57476b01c12d19b395a10ea323b54df2ac1ae7ec1df9d14"
+    }
+  ]
+}
