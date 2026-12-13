@@ -4,7 +4,9 @@ import {
   queryBridgeFindings,
   type BridgeFindingEntry,
 } from "../../bridge-artifacts/findings-loader.ts";
-import type { OutputSpec, ParamSpec, Skill, SkillContext, SkillMeta, SkillPreflight, SkillResult } from "../types.ts";
+import type { Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
+import { researchFindingsMeta } from "./server-metas.ts";
+export { researchFindingsMeta } from "./server-metas.ts";
 
 export interface CompactFindingEntry {
   id: string;
@@ -64,44 +66,6 @@ export function runResearchFindings(options: {
     })),
   };
 }
-
-const params: readonly ParamSpec[] = [
-  { key: "topic", type: "enum", default: "all", options: ["all", "ADR", "settlement", "rejection", "retest", "structure", "capacity", "volume", "timing", "data"], label: "Research topic" },
-  { key: "knowledgeMode", type: "enum", default: "current", options: ["current", "decision-time"], label: "Current knowledge or publication-time-qualified historical findings" },
-  {
-    key: "status",
-    type: "enum",
-    default: "all",
-    options: ["all", "observation", "CLOSED", "completed", "failed", "aborted", "OPEN", "ACTIVE", "REJECTED"],
-    label: "Filter by finding status",
-  },
-  {
-    key: "limit",
-    type: "integer",
-    default: DEFAULT_FINDINGS_LIMIT,
-    min: 1,
-    max: MAX_FINDINGS_LIMIT,
-    label: "Maximum number of findings to return",
-  },
-];
-
-const outputs: readonly OutputSpec[] = [
-  { key: "totalMatched", type: "number", label: "Total matching findings" },
-  { key: "returned", type: "number", label: "Returned findings count" },
-];
-
-export const researchFindingsMeta: SkillMeta = {
-  id: "researchFindings",
-  version: "1.0.0",
-  kind: "label",
-  title: "Research findings",
-  description: "Retrieve the authoritative Bridge claim ledger and LAB run references with grades, citations, closure/supersession and promotion limits. Current knowledge is labelled; decision-time mode withholds unknown publication clocks.",
-  status: "active",
-  params,
-  outputs,
-  needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
-  knownAt: "bar-close",
-};
 
 function preflight(_ctx: SkillContext): SkillPreflight {
   return { ok: true };

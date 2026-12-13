@@ -6,8 +6,8 @@ import { fileURLToPath } from "node:url";
 const ARTIFACT_DIR = dirname(fileURLToPath(import.meta.url));
 const MANIFEST_PATH = resolve(ARTIFACT_DIR, "manifest.json");
 
-export const DEFAULT_FINDINGS_LIMIT = 20;
-export const MAX_FINDINGS_LIMIT = 50;
+import { DEFAULT_FINDINGS_LIMIT, MAX_FINDINGS_LIMIT } from "./findings-constants.ts";
+export { DEFAULT_FINDINGS_LIMIT, MAX_FINDINGS_LIMIT } from "./findings-constants.ts";
 
 export interface FindingsManifestEntry {
   id: string;

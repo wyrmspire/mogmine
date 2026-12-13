@@ -6,6 +6,8 @@ import { aggregate } from "../aggregate.ts";
 import { getCanonicalLevels, loadBridgeLevelsetForRequest } from "../../bridge-artifacts/levelset-loader.ts";
 import { sessionDate } from "../../session.ts";
 import type { AggregatedBar, LevelKey, Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
+import { levelInteractionMeta } from "./server-metas.ts";
+export { levelInteractionMeta } from "./server-metas.ts";
 
 const LEVELS = ["pdh", "pdl", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
 const FIVE = 300_000;
@@ -117,29 +119,7 @@ function compute(ctx: SkillContext): SkillResult {
 }
 
 export const levelInteraction: Skill = {
-  meta: {
-    id: "levelInteraction", version: "1.0.0", kind: "feature", title: "Three-bar level interaction",
-    description: "Closed 5m price interaction at an existing static level: three touches/close positions, inside/outside/equal range, opposite-body engulfing, signed close travel and raw volume. Descriptive Bridge-style facts, not a signal.",
-    status: "active", knownAt: "bar-close",
-    needs: { baseTimeframe: "1m", lookbackMinutes: 20, priorSessions: 4, volume: false },
-    params: [{ key: "level", type: "enum", default: "pdh", options: LEVELS, label: "Existing static level" }],
-    outputs: [
-      { key: "levelPrice", type: "number", label: "Existing level price" },
-      { key: "levelAvailableAt", type: "number", label: "Level known at (UTC ms)" },
-      { key: "levelApproximate", type: "boolean", label: "Level inputs approximate" },
-      { key: "observedFrom", type: "number", label: "Observation starts (UTC ms)" },
-      { key: "knownAt", type: "number", label: "Observation known at (UTC ms)" },
-      ...["first", "second", "latest"].flatMap((prefix) => [
-        { key: `${prefix}Touch`, type: "boolean" as const, label: `${prefix} bar range touches line` },
-        { key: `${prefix}Close`, type: "category" as const, label: `${prefix} close position`, categories: ["above", "at_line", "below"] },
-      ]),
-      { key: "candleRelation", type: "category", label: "Latest range versus prior", categories: ["equal_range", "inside", "outside", "neither"] },
-      { key: "engulfingBody", type: "boolean", label: "Opposite body strictly engulfs prior body" },
-      ...["closeMoveTicks", "netCloseTicks", "pathTicks"].map((key) => ({ key, type: "number" as const, label: key, unit: "ticks" as const })),
-      { key: "latestVolume", type: "number", label: "Latest 5m raw volume (null if missing)" },
-      { key: "missingVolumeBars", type: "number", label: "5m bars with missing volume", unit: "bars" },
-    ],
-  },
+  meta: levelInteractionMeta,
   preflight(ctx) { const ready = prepare(ctx); return "ok" in ready ? ready : { ok: true }; },
   compute,
 };

@@ -8,7 +8,8 @@
 // future bars cannot change a result.
 
 import { createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
-import { getSkill, SKILLS } from "./registry.ts";
+import { getSkill } from "./registry.ts";
+import { SERVER_SKILLS } from "./registry-server.ts";
 import type { SkillRegistry } from "./registry.ts";
 import { buildBarSeries } from "./series.ts";
 import { recentCoverage } from "./coverage.ts";
@@ -116,7 +117,7 @@ function lastClosed(series: BarSeries, cutoff: number): number {
 }
 
 export function executeSkills(input: ExecuteInput): ExecuteOutcome {
-  const registry = input.registry ?? SKILLS;
+  const registry = input.registry ?? SERVER_SKILLS;
   const errors: { skill: string; message: string }[] = [];
   const atMs = Date.parse(input.at);
   if (!Number.isFinite(atMs)) return { ok: false, errors: [{ skill: "*", message: "at must be an ISO-8601 time." }] };

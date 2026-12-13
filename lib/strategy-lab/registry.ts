@@ -1,10 +1,8 @@
 import { sessionClockSkill } from "./skills/clock.ts";
 import { CONTEXT_SKILLS } from "./skills/context.ts";
-import { DAILY_FLOW_SKILLS } from "./skills/daily-flow.ts";
 import { EMA_PROFILE_SKILLS } from "./skills/ema-profile.ts";
-import { researchFindingsSkill } from "./skills/findings.ts";
 import { levelMap, structureStop } from "./skills/levels.ts";
-import { levelInteraction } from "./skills/interaction.ts";
+import { eodReviewMeta, levelInteractionMeta, premarketContextMeta, researchFindingsMeta } from "./skills/server-metas.ts";
 import { MEASURE_SKILLS } from "./skills/measure.ts";
 import { STOP_PATH_SKILLS } from "./skills/stop-path.ts";
 import { MTF_SKILLS } from "./skills/mtf.ts";
@@ -35,21 +33,32 @@ export function createSkillRegistry(skills: readonly Skill[]): SkillRegistry {
   return Object.freeze(entries);
 }
 
-/** Canonical registry: MVP S1–S9 (clock/mtf/levels/context), V1–V5 (volume), M1–M3 (measures), and batch-2 regime and EMA/profile skills (§9). stopPath (M4) joins the measures in Wave 22. */
+/**
+ * Browser-safe stub for a skill whose compute reads Bridge artifacts from disk.
+ * Metadata is real (pickers/validation work); compute is unavailable in the browser
+ * and must run through the server registry (registry-server.ts) / agent API.
+ */
+function serverOnlySkill(meta: SkillMeta): Skill {
+  const unavailable = { ok: false as const, reason: "coverage" as const, detail: `${meta.id} reads Bridge artifacts on the server and is unavailable in the browser; run it through the agent API.` };
+  return { meta, preflight: () => unavailable, compute: () => unavailable };
+}
+
+/** Canonical registry: MVP S1–S9 (clock/mtf/levels/context), V1–V5 (volume), M1–M3 (measures), and batch-2 regime and EMA/profile skills (§9). stopPath (M4) joins the measures in Wave 22. Bridge-artifact skills are metadata stubs here so client bundles never pull node:fs loaders; registry-server.ts wires the real implementations. */
 export const SKILLS: SkillRegistry = createSkillRegistry([
   sessionClockSkill,
   ...MTF_SKILLS,
   levelMap,
   structureStop,
-  levelInteraction,
+  serverOnlySkill(levelInteractionMeta),
   ...CONTEXT_SKILLS,
   ...VOLUME_SKILLS,
   ...REGIME_SKILLS,
   ...EMA_PROFILE_SKILLS,
   ...MEASURE_SKILLS,
   ...STOP_PATH_SKILLS,
-  researchFindingsSkill,
-  ...DAILY_FLOW_SKILLS,
+  serverOnlySkill(researchFindingsMeta),
+  serverOnlySkill(premarketContextMeta),
+  serverOnlySkill(eodReviewMeta),
 ]);
 
 export function getSkill(ref: string, registry: SkillRegistry = SKILLS): Skill | undefined {

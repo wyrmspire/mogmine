@@ -2,56 +2,9 @@ import { sessionDate } from "../../session.ts";
 import { BridgeLevelsetSelectionError } from "../../bridge-artifacts/levelset-loader.ts";
 import { summarizeSessionTrades } from "../../daily-flow/session-trades.ts";
 import { buildPremarketContextBundle } from "../../daily-flow/premarket-context.ts";
-import type {
-  OutputSpec,
-  ParamSpec,
-  Skill,
-  SkillContext,
-  SkillMeta,
-  SkillPreflight,
-  SkillResult,
-} from "../types.ts";
-
-const findingsParams: readonly ParamSpec[] = [
-  {
-    key: "findingsStatus",
-    type: "enum",
-    default: "all",
-    options: ["all", "CLOSED", "completed", "OPEN", "ACTIVE", "REJECTED"],
-    label: "Filter research findings by status",
-  },
-  {
-    key: "findingsLimit",
-    type: "integer",
-    default: 5,
-    min: 1,
-    max: 20,
-    label: "Maximum number of research findings to include",
-  },
-];
-
-const premarketOutputs: readonly OutputSpec[] = [
-  { key: "adrValue", type: "number", label: "ADR value" },
-  { key: "anchorGlobexOpen", type: "number", label: "Globex open anchor" },
-  { key: "canonicalLevelsCount", type: "number", label: "Canonical levels count" },
-  { key: "adrZonesCount", type: "number", label: "ADR proximity zones count" },
-  { key: "findingsMatched", type: "number", label: "Total matching findings" },
-  { key: "findingsReturned", type: "number", label: "Returned findings count" },
-];
-
-export const premarketContextMeta: SkillMeta = {
-  id: "premarketContext",
-  version: "1.0.0",
-  kind: "label",
-  title: "Premarket context",
-  description:
-    "Read-only requested-session Bridge context at the visible closed-bar cutoff. Missing, future or incompatible artifacts are unavailable; research is decision-time qualified. Bundle mode remains simulated pending operational acceptance.",
-  status: "active",
-  params: findingsParams,
-  outputs: premarketOutputs,
-  needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
-  knownAt: "bar-close",
-};
+import type { Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
+import { eodReviewMeta, premarketContextMeta } from "./server-metas.ts";
+export { eodReviewMeta, premarketContextMeta } from "./server-metas.ts";
 
 function requestedContext(ctx: SkillContext) {
   const series = ctx.series;
@@ -110,36 +63,6 @@ export const premarketContextSkill: Skill = {
   meta: premarketContextMeta,
   preflight: preflightContext,
   compute: computePremarketContext,
-};
-
-const eodReviewOutputs: readonly OutputSpec[] = [
-  { key: "sessionState", type: "category", label: "Session state", categories: ["verified-empty", "has-trades"] },
-  { key: "sessionClosed", type: "boolean", label: "Session closed at the decision time" },
-  { key: "workspace", type: "category", label: "Workspace", categories: ["trading", "practice"] },
-  { key: "tradesCount", type: "number", label: "Trades entered by the decision time" },
-  { key: "closedCount", type: "number", label: "Trades closed by the decision time" },
-  { key: "openCount", type: "number", label: "Trades still open at the decision time" },
-  { key: "wins", type: "number", label: "Winning closed trades" },
-  { key: "losses", type: "number", label: "Losing closed trades" },
-  { key: "scratches", type: "number", label: "Scratch closed trades" },
-  { key: "unknownResultCount", type: "number", label: "Closed trades with no computable R" },
-  { key: "totalResultR", type: "number", unit: "r", label: "Total gross result in R (before fees); null when any closed trade is unknown" },
-  { key: "plannedLevelsCount", type: "number", label: "Planned canonical levels count (null without Bridge levels)" },
-  { key: "adrZonesCount", type: "number", label: "ADR zones count (null without Bridge levels)" },
-];
-
-export const eodReviewMeta: SkillMeta = {
-  id: "eodReview",
-  version: "1.1.0",
-  kind: "label",
-  title: "EOD review of real session trades",
-  description:
-    "Read-only summary of the owner's real journal trades for the requested session, as of the decision time: later entries are left out and trades not yet exited are open. Needs a point-in-time request (not trade_id). A verified empty session is reported as such; an absent trade read is unavailable. Results are gross R, before fees. Bridge level counts are null when levels are missing.",
-  status: "active",
-  params: findingsParams,
-  outputs: eodReviewOutputs,
-  needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
-  knownAt: "bar-close",
 };
 
 function computeEodReview(ctx: SkillContext): SkillResult {

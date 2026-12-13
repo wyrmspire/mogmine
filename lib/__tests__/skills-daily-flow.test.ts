@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getSkill, listSkills, SKILLS } from "../strategy-lab/registry.ts";
+import { SERVER_SKILLS } from "../strategy-lab/registry-server.ts";
 import { premarketContextSkill, eodReviewSkill } from "../strategy-lab/skills/daily-flow.ts";
 import { buildBarSeries } from "../strategy-lab/series.ts";
 import { executeSkills } from "../strategy-lab/execute.ts";
@@ -15,8 +16,8 @@ function makeCtx(at = "2026-11-24T15:00:00Z", symbol = "MES"): SkillContext {
 }
 
 test("daily-flow skills retain discovery ids and disclose review gate", () => {
-  assert.equal(getSkill("premarketContext@1"), premarketContextSkill);
-  assert.equal(getSkill("eodReview@1"), eodReviewSkill);
+  assert.equal(getSkill("premarketContext@1", SERVER_SKILLS), premarketContextSkill);
+  assert.equal(getSkill("eodReview@1", SERVER_SKILLS), eodReviewSkill);
   assert.ok(SKILLS["premarketContext@1"] && SKILLS["eodReview@1"]);
   assert.ok(listSkills().some(m => m.id === "premarketContext"));
   assert.equal(eodReviewSkill.meta.status, "active");
