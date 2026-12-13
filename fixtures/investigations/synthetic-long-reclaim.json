@@ -1,0 +1,1046 @@
+{
+  "schema": "mogmine.investigation.v1",
+  "id": "synthetic-long-reclaim-2026-06-15",
+  "specimen_kind": "synthetic_dev",
+  "read_only": true,
+  "journal_ref": null,
+  "title": "Comparative investigation specimen: structural vs statistical exit on one synthetic long",
+  "trade_shape": {
+    "instrument": "MES",
+    "timeframe": "5m",
+    "side": "long",
+    "entry": 7000.0,
+    "stop": 6985.0,
+    "risk_pts": 15.0,
+    "tick_pts": 0.25,
+    "note": "trade-shaped synthetic specimen; no fills, no journal entry, no P&L"
+  },
+  "decision": {
+    "at": "2026-06-15T14:30:00Z",
+    "at_ms": 1781533800000,
+    "label": "MES 5m, decision 2026-06-15 09:30 CT (synthetic)"
+  },
+  "picture": {
+    "kind": "decision_time",
+    "note": "only bars closed by decision time and levels known by then; nothing after decision is painted",
+    "bars": [
+      {
+        "index": 0,
+        "open_at": "2026-06-15T13:30:00Z",
+        "known_at": "2026-06-15T13:35:00Z",
+        "open": 6986.0,
+        "high": 6988.75,
+        "low": 6985.25,
+        "close": 6988.0,
+        "volume": 1000.0
+      },
+      {
+        "index": 1,
+        "open_at": "2026-06-15T13:35:00Z",
+        "known_at": "2026-06-15T13:40:00Z",
+        "open": 6988.0,
+        "high": 6990.75,
+        "low": 6987.25,
+        "close": 6990.0,
+        "volume": 1010.0
+      },
+      {
+        "index": 2,
+        "open_at": "2026-06-15T13:40:00Z",
+        "known_at": "2026-06-15T13:45:00Z",
+        "open": 6990.0,
+        "high": 6991.75,
+        "low": 6989.25,
+        "close": 6991.0,
+        "volume": 1020.0
+      },
+      {
+        "index": 3,
+        "open_at": "2026-06-15T13:45:00Z",
+        "known_at": "2026-06-15T13:50:00Z",
+        "open": 6991.0,
+        "high": 6993.75,
+        "low": 6990.25,
+        "close": 6993.0,
+        "volume": 1030.0
+      },
+      {
+        "index": 4,
+        "open_at": "2026-06-15T13:50:00Z",
+        "known_at": "2026-06-15T13:55:00Z",
+        "open": 6993.0,
+        "high": 6993.75,
+        "low": 6991.25,
+        "close": 6992.0,
+        "volume": 1040.0
+      },
+      {
+        "index": 5,
+        "open_at": "2026-06-15T13:55:00Z",
+        "known_at": "2026-06-15T14:00:00Z",
+        "open": 6992.0,
+        "high": 6995.75,
+        "low": 6991.25,
+        "close": 6995.0,
+        "volume": 1050.0
+      },
+      {
+        "index": 6,
+        "open_at": "2026-06-15T14:00:00Z",
+        "known_at": "2026-06-15T14:05:00Z",
+        "open": 6995.0,
+        "high": 6996.75,
+        "low": 6994.25,
+        "close": 6996.0,
+        "volume": 1060.0
+      },
+      {
+        "index": 7,
+        "open_at": "2026-06-15T14:05:00Z",
+        "known_at": "2026-06-15T14:10:00Z",
+        "open": 6996.0,
+        "high": 6996.75,
+        "low": 6993.25,
+        "close": 6994.0,
+        "volume": 1070.0
+      },
+      {
+        "index": 8,
+        "open_at": "2026-06-15T14:10:00Z",
+        "known_at": "2026-06-15T14:15:00Z",
+        "open": 6994.0,
+        "high": 6997.75,
+        "low": 6993.25,
+        "close": 6997.0,
+        "volume": 1080.0
+      },
+      {
+        "index": 9,
+        "open_at": "2026-06-15T14:15:00Z",
+        "known_at": "2026-06-15T14:20:00Z",
+        "open": 6997.0,
+        "high": 6998.75,
+        "low": 6996.25,
+        "close": 6998.0,
+        "volume": 1090.0
+      },
+      {
+        "index": 10,
+        "open_at": "2026-06-15T14:20:00Z",
+        "known_at": "2026-06-15T14:25:00Z",
+        "open": 6998.0,
+        "high": 6999.75,
+        "low": 6997.25,
+        "close": 6999.0,
+        "volume": 1100.0
+      },
+      {
+        "index": 11,
+        "open_at": "2026-06-15T14:25:00Z",
+        "known_at": "2026-06-15T14:30:00Z",
+        "open": 6999.0,
+        "high": 7000.75,
+        "low": 6998.25,
+        "close": 7000.0,
+        "volume": 1110.0
+      }
+    ],
+    "levels": [
+      {
+        "name": "swing_high",
+        "price": 7006.0,
+        "known_at_ms": 1781532000000,
+        "frozen": true,
+        "source": "synthetic swing high, known before decision",
+        "session_scope": "synthetic",
+        "anchor_session_ct": "",
+        "anchor_scope": "",
+        "known_at": "2026-06-15T14:00:00Z"
+      },
+      {
+        "name": "PDH",
+        "price": 7018.0,
+        "known_at_ms": 1781461800000,
+        "frozen": true,
+        "source": "synthetic prior-day high (scope stated, not derived)",
+        "session_scope": "prior_rth_synthetic",
+        "anchor_session_ct": "",
+        "anchor_scope": "",
+        "known_at": "2026-06-14T18:30:00Z"
+      },
+      {
+        "name": "week_high",
+        "price": 7030.0,
+        "known_at_ms": 1781461800000,
+        "frozen": true,
+        "source": "synthetic week high",
+        "session_scope": "synthetic",
+        "anchor_session_ct": "",
+        "anchor_scope": "",
+        "known_at": "2026-06-14T18:30:00Z"
+      },
+      {
+        "name": "settlement",
+        "price": 6992.0,
+        "known_at_ms": 1781461800000,
+        "frozen": true,
+        "source": "synthetic settlement reference",
+        "session_scope": "synthetic",
+        "anchor_session_ct": "",
+        "anchor_scope": "",
+        "known_at": "2026-06-14T18:30:00Z"
+      }
+    ]
+  },
+  "observation": {
+    "kind": "after_entry_hindsight",
+    "note": "bars after decision, used only as investigation evidence; never part of the decision picture",
+    "bars": [
+      {
+        "index": 12,
+        "open_at": "2026-06-15T14:30:00Z",
+        "known_at": "2026-06-15T14:35:00Z",
+        "open": 7000.0,
+        "high": 7003.75,
+        "low": 6999.25,
+        "close": 7003.0,
+        "volume": 1120.0
+      },
+      {
+        "index": 13,
+        "open_at": "2026-06-15T14:35:00Z",
+        "known_at": "2026-06-15T14:40:00Z",
+        "open": 7003.0,
+        "high": 7007.75,
+        "low": 7002.25,
+        "close": 7007.0,
+        "volume": 1130.0
+      },
+      {
+        "index": 14,
+        "open_at": "2026-06-15T14:40:00Z",
+        "known_at": "2026-06-15T14:45:00Z",
+        "open": 7007.0,
+        "high": 7011.75,
+        "low": 7006.25,
+        "close": 7011.0,
+        "volume": 1140.0
+      },
+      {
+        "index": 15,
+        "open_at": "2026-06-15T14:45:00Z",
+        "known_at": "2026-06-15T14:50:00Z",
+        "open": 7011.0,
+        "high": 7015.75,
+        "low": 7010.25,
+        "close": 7015.0,
+        "volume": 1150.0
+      },
+      {
+        "index": 16,
+        "open_at": "2026-06-15T14:50:00Z",
+        "known_at": "2026-06-15T14:55:00Z",
+        "open": 7015.0,
+        "high": 7018.75,
+        "low": 7014.25,
+        "close": 7016.0,
+        "volume": 1160.0
+      },
+      {
+        "index": 17,
+        "open_at": "2026-06-15T14:55:00Z",
+        "known_at": "2026-06-15T15:00:00Z",
+        "open": 7016.0,
+        "high": 7016.75,
+        "low": 7013.25,
+        "close": 7014.0,
+        "volume": 1170.0
+      },
+      {
+        "index": 18,
+        "open_at": "2026-06-15T15:00:00Z",
+        "known_at": "2026-06-15T15:05:00Z",
+        "open": 7014.0,
+        "high": 7014.75,
+        "low": 7009.25,
+        "close": 7010.0,
+        "volume": 1180.0
+      },
+      {
+        "index": 19,
+        "open_at": "2026-06-15T15:05:00Z",
+        "known_at": "2026-06-15T15:10:00Z",
+        "open": 7010.0,
+        "high": 7010.75,
+        "low": 7004.25,
+        "close": 7005.0,
+        "volume": 1190.0
+      },
+      {
+        "index": 20,
+        "open_at": "2026-06-15T15:10:00Z",
+        "known_at": "2026-06-15T15:15:00Z",
+        "open": 7005.0,
+        "high": 7005.75,
+        "low": 7001.25,
+        "close": 7002.0,
+        "volume": 1200.0
+      },
+      {
+        "index": 21,
+        "open_at": "2026-06-15T15:15:00Z",
+        "known_at": "2026-06-15T15:20:00Z",
+        "open": 7002.0,
+        "high": 7002.75,
+        "low": 6997.25,
+        "close": 6998.0,
+        "volume": 1210.0
+      },
+      {
+        "index": 22,
+        "open_at": "2026-06-15T15:20:00Z",
+        "known_at": "2026-06-15T15:25:00Z",
+        "open": 6998.0,
+        "high": 6998.75,
+        "low": 6993.25,
+        "close": 6994.0,
+        "volume": 1220.0
+      },
+      {
+        "index": 23,
+        "open_at": "2026-06-15T15:25:00Z",
+        "known_at": "2026-06-15T15:30:00Z",
+        "open": 6994.0,
+        "high": 6994.75,
+        "low": 6989.25,
+        "close": 6990.0,
+        "volume": 1230.0
+      },
+      {
+        "index": 24,
+        "open_at": "2026-06-15T15:30:00Z",
+        "known_at": "2026-06-15T15:35:00Z",
+        "open": 6990.0,
+        "high": 6990.75,
+        "low": 6982.0,
+        "close": 6987.0,
+        "volume": 1240.0
+      },
+      {
+        "index": 25,
+        "open_at": "2026-06-15T15:35:00Z",
+        "known_at": "2026-06-15T15:40:00Z",
+        "open": 6987.0,
+        "high": 6987.75,
+        "low": 6982.25,
+        "close": 6983.0,
+        "volume": 1250.0
+      },
+      {
+        "index": 26,
+        "open_at": "2026-06-15T15:40:00Z",
+        "known_at": "2026-06-15T15:45:00Z",
+        "open": 6983.0,
+        "high": 6983.75,
+        "low": 6980.25,
+        "close": 6981.0,
+        "volume": 1260.0
+      }
+    ]
+  },
+  "settings": {
+    "premise": {
+      "entry_pts": 0.0,
+      "expansion_pts": 5.0,
+      "deterioration_pts": 5.0,
+      "giveback_fraction": 0.5,
+      "invalidation_basis": "close"
+    },
+    "exit_lenses": {
+      "invalidation_basis": "close",
+      "acceptance_closes": 2,
+      "expansion_pts": 5.0,
+      "momentum_window_bars": 3,
+      "decay_fraction": 0.25,
+      "giveback_fraction": 0.5
+    },
+    "level_contact": {
+      "tolerance_pts": 1.0,
+      "approach_lookback_bars": 3,
+      "acceptance_closes": 2,
+      "rejection_pts": 5.0
+    },
+    "target": {
+      "min_r": 0.5,
+      "max_r": 3.0,
+      "fallback_r": 1.5,
+      "eligible_level_names": [
+        "PDH",
+        "week_high"
+      ],
+      "excluded_level_names": []
+    }
+  },
+  "results": {
+    "premise": {
+      "premise": {
+        "side": "long",
+        "anchor_price": 7000.0,
+        "stated_at_ms": 1781533800000,
+        "invalidation_price": 6985.0,
+        "opposing_price": 6975.0,
+        "label": "synthetic: reclaim and hold above 7000, wrong below 6985"
+      },
+      "final_state": "invalidated",
+      "transitions": [
+        {
+          "from_state": "forming",
+          "to_state": "entered",
+          "index": 12,
+          "known_at_ms": 1781534100000,
+          "reason": "closed on the premise side of the anchor"
+        },
+        {
+          "from_state": "entered",
+          "to_state": "expansion",
+          "index": 13,
+          "known_at_ms": 1781534400000,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "from_state": "expansion",
+          "to_state": "deterioration",
+          "index": 19,
+          "known_at_ms": 1781536200000,
+          "reason": "gave back the giveback-fraction of best favourable close"
+        },
+        {
+          "from_state": "deterioration",
+          "to_state": "invalidated",
+          "index": 25,
+          "known_at_ms": 1781538000000,
+          "reason": "invalidation breached on close"
+        }
+      ],
+      "states": [
+        {
+          "index": 12,
+          "known_at_ms": 1781534100000,
+          "state": "entered",
+          "close": 7003.0,
+          "fav_close_pts": 3.0,
+          "best_fav_close_pts": 3.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 0.0,
+          "reason": "closed on the premise side of the anchor"
+        },
+        {
+          "index": 13,
+          "known_at_ms": 1781534400000,
+          "state": "expansion",
+          "close": 7007.0,
+          "fav_close_pts": 7.0,
+          "best_fav_close_pts": 7.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 0.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 14,
+          "known_at_ms": 1781534700000,
+          "state": "expansion",
+          "close": 7011.0,
+          "fav_close_pts": 11.0,
+          "best_fav_close_pts": 11.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 0.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 15,
+          "known_at_ms": 1781535000000,
+          "state": "expansion",
+          "close": 7015.0,
+          "fav_close_pts": 15.0,
+          "best_fav_close_pts": 15.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 0.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 16,
+          "known_at_ms": 1781535300000,
+          "state": "expansion",
+          "close": 7016.0,
+          "fav_close_pts": 16.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 0.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 17,
+          "known_at_ms": 1781535600000,
+          "state": "expansion",
+          "close": 7014.0,
+          "fav_close_pts": 14.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 2.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 18,
+          "known_at_ms": 1781535900000,
+          "state": "expansion",
+          "close": 7010.0,
+          "fav_close_pts": 10.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 6.0,
+          "reason": "favourable close excursion reached expansion dial"
+        },
+        {
+          "index": 19,
+          "known_at_ms": 1781536200000,
+          "state": "deterioration",
+          "close": 7005.0,
+          "fav_close_pts": 5.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 11.0,
+          "reason": "gave back the giveback-fraction of best favourable close"
+        },
+        {
+          "index": 20,
+          "known_at_ms": 1781536500000,
+          "state": "deterioration",
+          "close": 7002.0,
+          "fav_close_pts": 2.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": 0.0,
+          "giveback_pts": 14.0,
+          "reason": "gave back the giveback-fraction of best favourable close"
+        },
+        {
+          "index": 21,
+          "known_at_ms": 1781536800000,
+          "state": "deterioration",
+          "close": 6998.0,
+          "fav_close_pts": -2.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -2.0,
+          "giveback_pts": 18.0,
+          "reason": "gave back the giveback-fraction of best favourable close"
+        },
+        {
+          "index": 22,
+          "known_at_ms": 1781537100000,
+          "state": "deterioration",
+          "close": 6994.0,
+          "fav_close_pts": -6.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -6.0,
+          "giveback_pts": 22.0,
+          "reason": "adverse close excursion reached deterioration dial"
+        },
+        {
+          "index": 23,
+          "known_at_ms": 1781537400000,
+          "state": "deterioration",
+          "close": 6990.0,
+          "fav_close_pts": -10.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -10.0,
+          "giveback_pts": 26.0,
+          "reason": "adverse close excursion reached deterioration dial"
+        },
+        {
+          "index": 24,
+          "known_at_ms": 1781537700000,
+          "state": "deterioration",
+          "close": 6987.0,
+          "fav_close_pts": -13.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -13.0,
+          "giveback_pts": 29.0,
+          "reason": "adverse close excursion reached deterioration dial"
+        },
+        {
+          "index": 25,
+          "known_at_ms": 1781538000000,
+          "state": "invalidated",
+          "close": 6983.0,
+          "fav_close_pts": -17.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -17.0,
+          "giveback_pts": 33.0,
+          "reason": "invalidation breached on close"
+        },
+        {
+          "index": 26,
+          "known_at_ms": 1781538300000,
+          "state": "invalidated",
+          "close": 6981.0,
+          "fav_close_pts": -19.0,
+          "best_fav_close_pts": 16.0,
+          "worst_adv_close_pts": -19.0,
+          "giveback_pts": 35.0,
+          "reason": "invalidation already latched"
+        }
+      ],
+      "cant_tell": []
+    },
+    "exit_lenses": {
+      "kind": "moved_earlier",
+      "bar_delta": -6,
+      "geometry_delta_pts": 23.0,
+      "divergence": [
+        {
+          "start_index": 19,
+          "end_index": 24,
+          "exited_lens": "statistical",
+          "still_in_lens": "structural"
+        }
+      ],
+      "cant_tell": [],
+      "structural": {
+        "exit": {
+          "index": 25,
+          "known_at_ms": 1781538000000,
+          "trigger_price": 6985.0,
+          "close_price": 6983.0,
+          "distance_from_anchor_pts": -17.0,
+          "giveback_pts": 33.0,
+          "reason": "invalidation 6985 breached on close"
+        },
+        "states": [
+          {
+            "index": 12,
+            "known_at_ms": 1781534100000,
+            "state": "in",
+            "close": 7003.0,
+            "reason": "closed on the premise side of the anchor"
+          },
+          {
+            "index": 13,
+            "known_at_ms": 1781534400000,
+            "state": "in",
+            "close": 7007.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 14,
+            "known_at_ms": 1781534700000,
+            "state": "in",
+            "close": 7011.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 15,
+            "known_at_ms": 1781535000000,
+            "state": "in",
+            "close": 7015.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 16,
+            "known_at_ms": 1781535300000,
+            "state": "in",
+            "close": 7016.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 17,
+            "known_at_ms": 1781535600000,
+            "state": "in",
+            "close": 7014.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 18,
+            "known_at_ms": 1781535900000,
+            "state": "in",
+            "close": 7010.0,
+            "reason": "favourable close excursion reached expansion dial"
+          },
+          {
+            "index": 19,
+            "known_at_ms": 1781536200000,
+            "state": "in",
+            "close": 7005.0,
+            "reason": "gave back the giveback-fraction of best favourable close"
+          },
+          {
+            "index": 20,
+            "known_at_ms": 1781536500000,
+            "state": "in",
+            "close": 7002.0,
+            "reason": "gave back the giveback-fraction of best favourable close"
+          },
+          {
+            "index": 21,
+            "known_at_ms": 1781536800000,
+            "state": "in",
+            "close": 6998.0,
+            "reason": "gave back the giveback-fraction of best favourable close"
+          },
+          {
+            "index": 22,
+            "known_at_ms": 1781537100000,
+            "state": "in",
+            "close": 6994.0,
+            "reason": "adverse close excursion reached deterioration dial"
+          },
+          {
+            "index": 23,
+            "known_at_ms": 1781537400000,
+            "state": "in",
+            "close": 6990.0,
+            "reason": "adverse close excursion reached deterioration dial"
+          },
+          {
+            "index": 24,
+            "known_at_ms": 1781537700000,
+            "state": "in",
+            "close": 6987.0,
+            "reason": "adverse close excursion reached deterioration dial"
+          },
+          {
+            "index": 25,
+            "known_at_ms": 1781538000000,
+            "state": "exited",
+            "close": 6983.0,
+            "reason": "invalidation breached on close"
+          },
+          {
+            "index": 26,
+            "known_at_ms": 1781538300000,
+            "state": "exited",
+            "close": 6981.0,
+            "reason": "invalidation already latched"
+          }
+        ],
+        "cant_tell": []
+      },
+      "statistical": {
+        "exit": {
+          "index": 19,
+          "known_at_ms": 1781536200000,
+          "trigger_price": 7008.0,
+          "close_price": 7005.0,
+          "distance_from_anchor_pts": 5.0,
+          "giveback_pts": 11.0,
+          "reason": "momentum decayed (velocity -3.67 pts/bar <= 0.25 x peak 4.00) with giveback 11.00 pts >= 0.5 x best favourable close 16.00"
+        },
+        "states": [
+          {
+            "index": 12,
+            "known_at_ms": 1781534100000,
+            "state": "warming",
+            "close": 7003.0,
+            "reason": "momentum window (3 bars) not yet filled"
+          },
+          {
+            "index": 13,
+            "known_at_ms": 1781534400000,
+            "state": "warming",
+            "close": 7007.0,
+            "reason": "momentum window (3 bars) not yet filled"
+          },
+          {
+            "index": 14,
+            "known_at_ms": 1781534700000,
+            "state": "riding",
+            "close": 7011.0,
+            "reason": "armed, momentum still carrying"
+          },
+          {
+            "index": 15,
+            "known_at_ms": 1781535000000,
+            "state": "riding",
+            "close": 7015.0,
+            "reason": "armed, momentum still carrying"
+          },
+          {
+            "index": 16,
+            "known_at_ms": 1781535300000,
+            "state": "riding",
+            "close": 7016.0,
+            "reason": "armed, momentum still carrying"
+          },
+          {
+            "index": 17,
+            "known_at_ms": 1781535600000,
+            "state": "riding",
+            "close": 7014.0,
+            "reason": "armed, giveback dial not reached"
+          },
+          {
+            "index": 18,
+            "known_at_ms": 1781535900000,
+            "state": "riding",
+            "close": 7010.0,
+            "reason": "armed, giveback dial not reached"
+          },
+          {
+            "index": 19,
+            "known_at_ms": 1781536200000,
+            "state": "exited",
+            "close": 7005.0,
+            "reason": "momentum decayed (velocity -3.67 pts/bar <= 0.25 x peak 4.00) with giveback 11.00 pts >= 0.5 x best favourable close 16.00"
+          },
+          {
+            "index": 20,
+            "known_at_ms": 1781536500000,
+            "state": "exited",
+            "close": 7002.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 21,
+            "known_at_ms": 1781536800000,
+            "state": "exited",
+            "close": 6998.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 22,
+            "known_at_ms": 1781537100000,
+            "state": "exited",
+            "close": 6994.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 23,
+            "known_at_ms": 1781537400000,
+            "state": "exited",
+            "close": 6990.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 24,
+            "known_at_ms": 1781537700000,
+            "state": "exited",
+            "close": 6987.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 25,
+            "known_at_ms": 1781538000000,
+            "state": "exited",
+            "close": 6983.0,
+            "reason": "statistical exit latched"
+          },
+          {
+            "index": 26,
+            "known_at_ms": 1781538300000,
+            "state": "exited",
+            "close": 6981.0,
+            "reason": "statistical exit latched"
+          }
+        ],
+        "cant_tell": []
+      }
+    },
+    "level_contact": [
+      {
+        "level": {
+          "name": "invalidation",
+          "price": 6985.0,
+          "known_at_ms": 1781533800000,
+          "frozen": true,
+          "source": "premise invalidation price",
+          "session_scope": "synthetic",
+          "anchor_session_ct": "",
+          "anchor_scope": "",
+          "known_at": "2026-06-15T14:30:00Z"
+        },
+        "from_side": "above",
+        "episodes": [
+          {
+            "first_touch_index": 24,
+            "first_touch_known_at_ms": 1781537700000,
+            "end_index": 26,
+            "outcome": "accepted",
+            "approach_velocity_pts_per_min": 0.7333333333333333,
+            "max_penetration_wick_pts": 4.75,
+            "max_penetration_close_pts": 4.0,
+            "dwell_bars": 0,
+            "dwell_minutes": 0,
+            "closes_beyond": 2,
+            "max_consecutive_closes_beyond": 2,
+            "rejection_displacement_pts": 2.0,
+            "accepted_index": 26,
+            "rejected_index": null
+          }
+        ],
+        "states": [
+          {
+            "index": 12,
+            "known_at_ms": 1781534100000,
+            "state": "away",
+            "close": 7003.0,
+            "signed_distance_pts": 18.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 13,
+            "known_at_ms": 1781534400000,
+            "state": "away",
+            "close": 7007.0,
+            "signed_distance_pts": 22.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 14,
+            "known_at_ms": 1781534700000,
+            "state": "away",
+            "close": 7011.0,
+            "signed_distance_pts": 26.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 15,
+            "known_at_ms": 1781535000000,
+            "state": "away",
+            "close": 7015.0,
+            "signed_distance_pts": 30.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 16,
+            "known_at_ms": 1781535300000,
+            "state": "away",
+            "close": 7016.0,
+            "signed_distance_pts": 31.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 17,
+            "known_at_ms": 1781535600000,
+            "state": "away",
+            "close": 7014.0,
+            "signed_distance_pts": 29.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 18,
+            "known_at_ms": 1781535900000,
+            "state": "away",
+            "close": 7010.0,
+            "signed_distance_pts": 25.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 19,
+            "known_at_ms": 1781536200000,
+            "state": "away",
+            "close": 7005.0,
+            "signed_distance_pts": 20.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 20,
+            "known_at_ms": 1781536500000,
+            "state": "away",
+            "close": 7002.0,
+            "signed_distance_pts": 17.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 21,
+            "known_at_ms": 1781536800000,
+            "state": "away",
+            "close": 6998.0,
+            "signed_distance_pts": 13.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 22,
+            "known_at_ms": 1781537100000,
+            "state": "away",
+            "close": 6994.0,
+            "signed_distance_pts": 9.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 23,
+            "known_at_ms": 1781537400000,
+            "state": "away",
+            "close": 6990.0,
+            "signed_distance_pts": 5.0,
+            "reason": "outside the tolerance band"
+          },
+          {
+            "index": 24,
+            "known_at_ms": 1781537700000,
+            "state": "penetrated_wick",
+            "close": 6987.0,
+            "signed_distance_pts": 2.0,
+            "reason": "wick 3 pts beyond invalidation, close back on the approach side"
+          },
+          {
+            "index": 25,
+            "known_at_ms": 1781538000000,
+            "state": "beyond_close",
+            "close": 6983.0,
+            "signed_distance_pts": -2.0,
+            "reason": "closed beyond invalidation, acceptance not yet"
+          },
+          {
+            "index": 26,
+            "known_at_ms": 1781538300000,
+            "state": "accepted",
+            "close": 6981.0,
+            "signed_distance_pts": -4.0,
+            "reason": "2 consecutive closes beyond invalidation"
+          }
+        ],
+        "cant_tell": []
+      }
+    ],
+    "target": {
+      "price": 7018.0,
+      "source": "structure",
+      "level_name": "PDH",
+      "reward_pts": 18.0,
+      "reward_ticks": 72.0,
+      "reward_r": 1.2,
+      "obstacles_in_path": [
+        {
+          "name": "swing_high",
+          "price": 7006.0,
+          "distance_pts": 6.0,
+          "distance_ticks": 24.0,
+          "distance_r": 0.4,
+          "reason_excluded": "excluded as target by level-kind eligibility policy (dial), but remains an obstacle in path"
+        }
+      ],
+      "reason": "nearest structure PDH at 1.20R",
+      "analytical_price": 7018.0,
+      "executable_price": 7018.0,
+      "target_semantics": "frozen_level",
+      "unavailable_levels": [],
+      "cant_tell_reasons": [],
+      "eligibility_policy": "eligible kinds: PDH, week_high"
+    }
+  },
+  "evidence": {
+    "producer": {
+      "repo": "mogmech",
+      "commit": "8d68e08c9c6079cd4545a8bccb4ed07c8986f431",
+      "modules": [
+        "mogmech.premise.track_premise",
+        "mogmech.exit_lenses.compare_exit_lenses",
+        "mogmech.level_contact.observe_level_contact",
+        "mogmech.target_structure.select_target_at_structure"
+      ]
+    },
+    "tape": "synthetic closes authored for this specimen (see picture/observation bars); not market data, not a journal trade",
+    "conclusions": [
+      "observation only: both lenses are reported, neither is declared better",
+      "settings above are the exact dials used; rerun MogMech at the pinned commit on these bars to reproduce"
+    ]
+  }
+}
