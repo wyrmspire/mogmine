@@ -27,6 +27,7 @@ Do not guess requirements or invent schemas. Read the matching spec doc before i
 | If You Are Working On... | Read First |
 | :--- | :--- |
 | Stack decisions, Adapter interfaces (`MarketDataProvider`, `TradeIngestionAdapter`, `ReviewContextPlugin`), or Cloud Run ↔ Vercel boundaries | [01 — Architecture & Stack](docs/01-architecture-and-stack.md) |
+| How MogMine fits with MogBridge and MogMech, and where an idea belongs (seeds, not specs) | MogMech: `../mogmech/docs/23-mog-direction.md`, then `docs/21-ecosystem-awareness-catalog.md` |
 | Candlestick charts, translucent Position Boxes, Scalp/90m/Investment logic, Yahoo ticker mapping, `NQ=F` companion divergence, or Session Levels | [02 — Charting, Position Boxes & Divergence](docs/02-charting-position-boxes-and-divergence.md) |
 | One-Click Quality Trade Cards, PNG export, Simple `<10s` tagging + Voice Memo, or Advanced Note-Taking | [03 — Trade Cards & Note-Taking](docs/03-trade-cards-and-note-taking.md) |
 | AI Trade Review prompts, 6-input context pipeline, Vision AI snapshot evaluation, or `AITradeReviewOutput` Zod schema | [04 — Multimodal AI Review Engine](docs/04-ai-review-engine.md) |
@@ -191,6 +192,8 @@ Use this operating pattern for substantial repo work. It is optimized for useful
 For a large design/product wave, a good default split is: visual system, chart integrity, daily-loop/read models, agent/API safety, and learning/research integrity. The lead integrates all five and owns shared shells, schemas, and final reconciliation.
 
 ## 7. Repo Dumps for Chat (printcode / gitrdif)
+
+**Change dumps now come from MogBridge** (Chris, 2026-12-12): run `gitrdif` in `C:\Users\wyrms\mogbridge`; it covers MogMine, MogBridge, the fork and MogMech. Use the tools here for MogMine in full, such as for a brand-new chat.
 
 When the owner asks for a dump or a diff dump, run from the repo root (Windows: `.\printcode.cmd` / `.\gitrdif.cmd`; bash: `./printcode.sh` / `./gitrdif.sh`):
 
