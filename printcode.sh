@@ -290,6 +290,8 @@ DEFAULT_EXCLUDES=(
     "*/cache/*"
     "*/shards/*"
     "*/results/*"
+    "$PROJECT_ROOT/lib/bridge-artifacts/findings/*"   # research and price exports copied from MogBridge
+    "$PROJECT_ROOT/lib/bridge-artifacts/levelsets/*"
     "*/.venv/*"
     "*/venv/*"
     "*_archive/*"

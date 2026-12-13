@@ -126,6 +126,9 @@ PATHS=(
   ':(exclude,glob)**/*.parquet'
   ':(exclude,glob)**/continuous_contract.json'
   ':(exclude,glob)**/sample-bars.json'
+  # Research and price exports copied from MogBridge
+  ':(exclude)lib/bridge-artifacts/findings'
+  ':(exclude)lib/bridge-artifacts/levelsets'
 )
 
 # ---- Side work (other worktrees / branches not yet in this branch) ----------
