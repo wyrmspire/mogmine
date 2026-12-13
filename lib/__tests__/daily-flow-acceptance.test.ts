@@ -5,7 +5,6 @@ import type { SourceBar } from "../strategy-lab/types.ts";
 import type { PremarketContextBundle } from "../daily-flow/premarket-context.ts";
 import {
   buildEodReviewSummary,
-  type EodReviewSummary,
   type SimulatedTradeRecord,
 } from "../daily-flow/eod-review-summary.ts";
 import { SimulatedDailyFlowStore } from "../daily-flow/simulated-store.ts";
@@ -47,7 +46,8 @@ test("supervised simulated day end-to-end through executeSkills and SimulatedDai
   assert.ok(bundle.adrZones.length > 0);
   assert.match(bundle.provenance.inputs_hash, /^[0-9a-f]{64}$/i);
   assert.match(bundle.provenance.params_hash, /^[0-9a-f]{64}$/i);
-  assert.ok(bundle.findings.entries.length > 0);
+  // Today's recovered research is not silently available at a historical anchor.
+  assert.equal(bundle.findings.entries.length, 0);
   for (const entry of bundle.findings.entries) {
     assert.ok(typeof entry.id === "string" && entry.id.length > 0);
     assert.ok(typeof entry.title === "string" && entry.title.length > 0);
@@ -91,7 +91,7 @@ test("supervised simulated day end-to-end through executeSkills and SimulatedDai
   assert.equal(storedTrade.isolatedFromLive, true);
   assert.equal(storedTrade.trade.id, "sim-trade-001");
 
-  // 4. eodReview@1 via real Strategy Lab executor + full EOD summary with captured trade
+  // 4. API skill refuses absent authorized records; explicit simulation uses its own store.
   const eodSkillOutcome = executeSkills({
     skillRefs: ["eodReview@1"],
     params: { "eodReview@1": { findingsStatus: "all", findingsLimit: 3 } },
@@ -101,11 +101,8 @@ test("supervised simulated day end-to-end through executeSkills and SimulatedDai
   assert.equal(eodSkillOutcome.ok, true);
   if (!eodSkillOutcome.ok) return;
   const eodSkillRun = eodSkillOutcome.results[0];
-  assert.equal(eodSkillRun.status, "ok");
-  if (eodSkillRun.status !== "ok" || !eodSkillRun.values) return;
-  assert.equal(eodSkillRun.values.mode, "simulated");
-  const skillEodSummary = JSON.parse(String(eodSkillRun.values.summaryJson)) as EodReviewSummary;
-  assert.equal(skillEodSummary.mode, "simulated");
+  assert.equal(eodSkillRun.status, "unavailable");
+  assert.match(eodSkillRun.unavailable?.detail ?? "", /authorized|Authorized/);
 
   const eodSummary = buildEodReviewSummary({
     premarket: { ...bundle, interaction: { ok: true, values: interactionRun.values } },

@@ -2,6 +2,8 @@ import {
   getAdrZones,
   getCanonicalLevels,
   loadBridgeLevelset,
+  loadBridgeLevelsetForRequest,
+  type BridgeLevelsetRequest,
   type BridgeLevelsetArtifact,
   type CanonicalAdrZone,
   type CanonicalBridgeLevel,
@@ -14,6 +16,7 @@ import { levelInteraction } from "../strategy-lab/skills/interaction.ts";
 import type { SkillContext, SkillResult } from "../strategy-lab/types.ts";
 
 export interface PremarketContextOptions {
+  request?: BridgeLevelsetRequest;
   bridgeLevelsetId?: string;
   findingsTopic?: string;
   findingsStatus?: string;
@@ -31,6 +34,10 @@ export interface PremarketContextBundle {
   canonicalLevels: CanonicalBridgeLevel[];
   adrZones: CanonicalAdrZone[];
   findings: {
+    sourceCommit: string;
+    knowledgeMode: "current" | "decision-time";
+    withheldForKnowledgeTime: number;
+    notice: string;
     totalMatched: number;
     returned: number;
     entries: CompactFindingEntry[];
@@ -47,10 +54,14 @@ export interface PremarketContextBundle {
 export function buildPremarketContextBundle(
   options: PremarketContextOptions = {},
 ): PremarketContextBundle {
-  const artifact = loadBridgeLevelset(options.bridgeLevelsetId);
+  const artifact = options.request
+    ? loadBridgeLevelsetForRequest(options.request)
+    : loadBridgeLevelset(options.bridgeLevelsetId);
   const canonicalLevels = getCanonicalLevels(artifact);
   const adrZones = getAdrZones(artifact);
   const findings = runResearchFindings({
+    knowledgeMode: options.request ? "decision-time" : "current",
+    asOf: options.request?.asOf,
     topic: options.findingsTopic,
     status: options.findingsStatus ?? "all",
     limit: options.findingsLimit ?? 5,
@@ -68,6 +79,7 @@ export function buildPremarketContextBundle(
     `Session ${artifact.session_date} (cutoff ${artifact.cutoff_as_of}, ADR ${artifact.adr.value.toFixed(2)}, Globex open ${artifact.adr.anchor_globex_open.toFixed(2)})`,
     `Canonical levels: ${canonicalLevels.length} loaded; ADR proximity zones: ${adrZones.length}`,
     `Research findings: ${findings.returned} of ${findings.totalMatched} matched`,
+    `Research knowledge (${findings.knowledgeMode}): ${findings.notice}`,
   ];
 
   if (interaction) {

@@ -20,6 +20,15 @@
       "sourcePath": "docs/findings-export-v1.json",
       "localPath": "findings/findings-export-v1.json",
       "sha256": "45bff73353a5d70261de8fd8fe79cf7775e038ddeca3b43d14c5621a9bedf2d4"
+    },
+    {
+      "id": "findings-export-v2-916a7285b2fe",
+      "kind": "findings-export-v2",
+      "sourceRepo": "mogbridge",
+      "sourceCommit": "fb8293f509403b754ffe197e54be7d5821e68c17",
+      "sourcePath": "docs/findings-export-v2-916a7285b2fe.json",
+      "localPath": "findings/findings-export-v2-916a7285b2fe.json",
+      "sha256": "916a7285b2fe253966c046ea474ba544b67a2c432ac4289069f88e2d20063242"
     }
   ]
 }

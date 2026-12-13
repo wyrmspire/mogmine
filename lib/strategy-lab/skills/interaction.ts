@@ -3,7 +3,8 @@
  * This bounded line adapter has no episode state, directional score or volume baseline.
  */
 import { aggregate } from "../aggregate.ts";
-import { getCanonicalLevels, loadBridgeLevelset } from "../../bridge-artifacts/levelset-loader.ts";
+import { getCanonicalLevels, loadBridgeLevelsetForRequest } from "../../bridge-artifacts/levelset-loader.ts";
+import { sessionDate } from "../../session.ts";
 import type { AggregatedBar, LevelKey, Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
 
 const LEVELS = ["pdh", "pdl", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
@@ -20,7 +21,19 @@ function resolveLevel(ctx: SkillContext, key: unknown): { value: number; availab
     }
     let levels;
     try {
-      levels = getCanonicalLevels(loadBridgeLevelset(bridgeId));
+      const series = ctx.series;
+      if (!series || !Number.isInteger(ctx.i) || ctx.i < 0 || ctx.i >= series.time.length
+          || series.barMs !== 60_000 || ctx.spec.symbol !== series.symbol) {
+        return { ok: false, reason: "coverage", detail: "A matching instrument and visible closed minute bar are required for Bridge context." };
+      }
+      const close = series.time[ctx.i] + series.barMs;
+      const date = series.sessionDate[ctx.i];
+      if (!Number.isFinite(close) || date !== sessionDate(close - 1)) {
+        return { ok: false, reason: "coverage", detail: "Bridge session and visible bar clock disagree; context is withheld." };
+      }
+      levels = getCanonicalLevels(loadBridgeLevelsetForRequest({
+        artifactId: bridgeId, sessionDate: date, symbol: ctx.spec.symbol, asOf: new Date(close).toISOString(),
+      }));
     } catch (err) {
       return { ok: false, reason: "no-level", detail: err instanceof Error ? err.message : "Failed to load Bridge levelset." };
     }

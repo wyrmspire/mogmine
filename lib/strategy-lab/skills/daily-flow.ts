@@ -1,4 +1,5 @@
-import { buildEodReviewSummary } from "../../daily-flow/eod-review-summary.ts";
+import { sessionDate } from "../../session.ts";
+import { BridgeLevelsetSelectionError } from "../../bridge-artifacts/levelset-loader.ts";
 import { buildPremarketContextBundle } from "../../daily-flow/premarket-context.ts";
 import type {
   OutputSpec,
@@ -43,7 +44,7 @@ export const premarketContextMeta: SkillMeta = {
   kind: "label",
   title: "Premarket context",
   description:
-    "Read-only simulated premarket context bundle combining canonical Bridge levelset-5 levels, ADR zones, and research findings.",
+    "Read-only requested-session Bridge context at the visible closed-bar cutoff. Missing, future or incompatible artifacts are unavailable; research is decision-time qualified. Bundle mode remains simulated pending operational acceptance.",
   status: "active",
   params: findingsParams,
   outputs: premarketOutputs,
@@ -51,20 +52,39 @@ export const premarketContextMeta: SkillMeta = {
   knownAt: "bar-close",
 };
 
-function preflightAlwaysOk(_ctx: SkillContext): SkillPreflight {
-  return { ok: true };
+function requestedContext(ctx: SkillContext) {
+  const series = ctx.series;
+  if (!series || !Number.isInteger(ctx.i) || ctx.i < 0 || ctx.i >= series.time.length
+      || series.barMs !== 60_000 || ctx.spec?.symbol !== series.symbol) return null;
+  const open = series.time[ctx.i];
+  const close = open + series.barMs;
+  if (!Number.isFinite(open) || !Number.isFinite(close)) return null;
+  const date = series.sessionDate[ctx.i];
+  if (date !== sessionDate(close - 1)) return null;
+  return { sessionDate: date, symbol: ctx.spec.symbol, asOf: new Date(close).toISOString() };
+}
+
+function preflightContext(ctx: SkillContext): SkillPreflight {
+  return requestedContext(ctx) ? { ok: true } : {
+    ok: false, reason: "coverage", detail: "A visible closed one-minute bar with matching instrument and session is required; no default historical session is used.",
+  };
 }
 
 function computePremarketContext(ctx: SkillContext): SkillResult {
+  const request = requestedContext(ctx);
+  if (!request) return preflightContext(ctx) as Exclude<SkillPreflight, { ok: true }>;
   const findingsStatus =
     typeof ctx.params.findingsStatus === "string" ? ctx.params.findingsStatus : "all";
   const findingsLimit =
     typeof ctx.params.findingsLimit === "number" ? ctx.params.findingsLimit : 5;
 
-  const bundle = buildPremarketContextBundle({
-    findingsStatus,
-    findingsLimit,
-  });
+  let bundle;
+  try {
+    bundle = buildPremarketContextBundle({ request, findingsStatus, findingsLimit });
+  } catch (error) {
+    const code = error instanceof BridgeLevelsetSelectionError ? error.code : "artifact-error";
+    return { ok: false, reason: code === "not-known-yet" ? "not-known-yet" : "no-level", detail: `Requested Bridge context [${code}] unavailable for ${request.symbol} ${request.sessionDate} at ${request.asOf}: ${error instanceof Error ? error.message : "artifact loading failed"}` };
+  }
 
   return {
     ok: true,
@@ -81,12 +101,13 @@ function computePremarketContext(ctx: SkillContext): SkillResult {
       summaryText: bundle.summaryLines.join("\n"),
       bundleJson: JSON.stringify(bundle),
     },
+    notes: ["Session and as-of derive from the visible closed bar, never the first bundled artifact. Research attached to this historical context is decision-time qualified; current knowledge is a separate retrieval mode."],
   };
 }
 
 export const premarketContextSkill: Skill = {
   meta: premarketContextMeta,
-  preflight: preflightAlwaysOk,
+  preflight: preflightContext,
   compute: computePremarketContext,
 };
 
@@ -104,10 +125,10 @@ export const eodReviewMeta: SkillMeta = {
   id: "eodReview",
   version: "1.0.0",
   kind: "label",
-  title: "EOD simulated review",
+  title: "EOD review (authorized records required)",
   description:
-    "Read-only end-of-day simulated review summary reusing the premarket context bundle, explicitly marked mode: simulated.",
-  status: "active",
+    "Unavailable until the authenticated consumer supplies authorized session trade records. Never substitutes an empty trade array or infers an empty trading day. Explicit simulated builders remain separate.",
+  status: "degraded",
   params: findingsParams,
   outputs: eodReviewOutputs,
   needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
@@ -115,41 +136,17 @@ export const eodReviewMeta: SkillMeta = {
 };
 
 function computeEodReview(ctx: SkillContext): SkillResult {
-  const findingsStatus =
-    typeof ctx.params.findingsStatus === "string" ? ctx.params.findingsStatus : "all";
-  const findingsLimit =
-    typeof ctx.params.findingsLimit === "number" ? ctx.params.findingsLimit : 5;
-
-  const premarket = buildPremarketContextBundle({
-    findingsStatus,
-    findingsLimit,
-  });
-  const summary = buildEodReviewSummary({
-    premarket,
-    trades: [],
-  });
-
+  const request = requestedContext(ctx);
+  if (!request) return preflightContext(ctx) as Exclude<SkillPreflight, { ok: true }>;
   return {
-    ok: true,
-    values: {
-      mode: summary.mode,
-      sessionDate: summary.sessionDate,
-      plannedLevelsCount: summary.plannedLevelsCount,
-      adrZonesCount: summary.adrZonesCount,
-      tradesCount: summary.tradesCount,
-      wins: summary.wins,
-      losses: summary.losses,
-      scratches: summary.scratches,
-      totalNetR: summary.totalNetR,
-      summaryMarkdown: summary.summaryMarkdown,
-      summaryJson: JSON.stringify(summary),
-    },
+    ok: false,
+    reason: "coverage",
+    detail: `Authorized session trade context has not been supplied for ${request.symbol} ${request.sessionDate} at ${request.asOf}; an absent trade list is not a verified empty session. Use the explicit simulated builder only for demonstrations.`,
   };
 }
-
 export const eodReviewSkill: Skill = {
   meta: eodReviewMeta,
-  preflight: preflightAlwaysOk,
+  preflight: preflightContext,
   compute: computeEodReview,
 };
 

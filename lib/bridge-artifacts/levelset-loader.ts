@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ARTIFACT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -80,6 +80,7 @@ export interface BridgeLevelsetArtifact {
     code_sha: string;
     inputs_hash: string;
     params_hash: string;
+    params?: { symbol?: string };
   };
 }
 
@@ -101,6 +102,7 @@ export function loadBridgeLevelsetManifest(): BridgeArtifactManifest {
   return JSON.parse(raw) as BridgeArtifactManifest;
 }
 
+/** Historical fixture compatibility only. Operational callers must request a session. */
 export function loadBridgeLevelset(id?: string): BridgeLevelsetArtifact {
   const manifest = loadBridgeLevelsetManifest();
   const entry = id
@@ -119,6 +121,96 @@ export function loadBridgeLevelset(id?: string): BridgeLevelsetArtifact {
   }
   return JSON.parse(rawBytes.toString("utf8")) as BridgeLevelsetArtifact;
 }
+
+export interface BridgeLevelsetRequest {
+  sessionDate: string;
+  symbol: string;
+  asOf: string;
+  artifactId?: string;
+}
+
+export type BridgeLevelsetErrorCode = "invalid-request" | "unavailable" | "ambiguous" | "integrity" | "not-known-yet";
+export class BridgeLevelsetSelectionError extends Error {
+  readonly code: BridgeLevelsetErrorCode;
+  constructor(code: BridgeLevelsetErrorCode, message: string) {
+    super(message);
+    this.code = code;
+    this.name = "BridgeLevelsetSelectionError";
+  }
+}
+
+function refuse(code: BridgeLevelsetErrorCode, message: string): never {
+  throw new BridgeLevelsetSelectionError(code, message);
+}
+function clock(value: unknown): number {
+  if (typeof value !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
+  const ms = Date.parse(value);
+  // Date.parse normalizes impossible calendar dates; never accept that silently.
+  const day = value.slice(0, 10);
+  const hh = Number(value.slice(11, 13)), mm = Number(value.slice(14, 16)), ss = Number(value.slice(17, 19));
+  return validDay(day) && hh < 24 && mm < 60 && ss < 60 && Number.isFinite(ms) ? ms : NaN;
+}
+function validDay(day: unknown): day is string {
+  return typeof day === "string" && /^\d{4}-\d\d-\d\d$/.test(day)
+    && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day;
+}
+
+/** Trusted application configuration, useful for isolated artifact validation tests.
+ * Neither this directory nor manifest paths are accepted from an API request.
+ */
+export function createBridgeLevelsetReader(artifactDirectory: string) {
+  return (request: BridgeLevelsetRequest): BridgeLevelsetArtifact => {
+    if (!request || !validDay(request.sessionDate) || !Number.isFinite(clock(request.asOf))
+        || typeof request.symbol !== "string" || !/^[A-Z][A-Z0-9]*$/.test(request.symbol)
+        || (request.artifactId !== undefined && (typeof request.artifactId !== "string" || !request.artifactId))) {
+      refuse("invalid-request", "A valid sessionDate, exact instrument symbol and timezone-qualified asOf are required.");
+    }
+    try {
+      const root = realpathSync(artifactDirectory);
+      const manifest = JSON.parse(readFileSync(resolve(root, "manifest.json"), "utf8")) as BridgeArtifactManifest;
+      if (manifest.schemaVersion !== "1.0.0" || !Array.isArray(manifest.artifacts)) refuse("integrity", "Unsupported Bridge manifest.");
+      const entries = manifest.artifacts.filter(a => a.kind === "levelset-5"
+        && a.sessionDate === request.sessionDate && a.symbol === request.symbol
+        && (request.artifactId === undefined || a.id === request.artifactId));
+      if (entries.length === 0) refuse("unavailable", "No Bridge levelset matches the requested session and instrument.");
+      if (entries.length !== 1) refuse("ambiguous", "Multiple Bridge levelsets match; select a unique artifact version.");
+      const entry = entries[0];
+      if (!/^[a-f0-9]{64}$/.test(entry.sha256) || typeof entry.localPath !== "string" || isAbsolute(entry.localPath)) {
+        refuse("integrity", "Invalid Bridge artifact manifest identity or path.");
+      }
+      const path = resolve(root, entry.localPath);
+      const contained = (candidate: string) => {
+        const rel = relative(root, candidate);
+        return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+      };
+      if (!contained(path) || !contained(realpathSync(path))) refuse("integrity", "Bridge artifact path escapes its trusted directory.");
+      const bytes = readFileSync(path);
+      if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256) refuse("integrity", "Bridge levelset SHA-256 mismatch.");
+      const artifact = JSON.parse(bytes.toString("utf8")) as BridgeLevelsetArtifact;
+      if (artifact.provenance?.schema_version !== "mogbridge-levelset-5"
+          || !/^[a-f0-9]{64}$/.test(artifact.provenance.inputs_hash)
+          || !/^[a-f0-9]{64}$/.test(artifact.provenance.params_hash)
+          || artifact.session_date !== entry.sessionDate || artifact.provenance.params?.symbol !== entry.symbol
+          || !Number.isFinite(clock(artifact.cutoff_as_of)) || !Array.isArray(artifact.levels_used)
+          || !Array.isArray(artifact.drawings) || !Number.isFinite(artifact.adr?.value)
+          || !Number.isFinite(artifact.adr?.anchor_globex_open)) {
+        refuse("integrity", "Bridge levelset schema, session, instrument or cutoff disagrees with its manifest.");
+      }
+      if (clock(artifact.cutoff_as_of) > clock(request.asOf)) refuse("not-known-yet", "Bridge levelset cutoff is after the requested analysis time.");
+      if (artifact.levels_used.some(level => !Number.isFinite(level.price))
+          || artifact.drawings.some(d => d.type === "line" ? !Number.isFinite(d.price)
+            : d.type !== "zone" || !Number.isFinite(d.low) || !Number.isFinite(d.high) || d.low! > d.high!)) {
+        refuse("integrity", "Bridge levelset contains invalid drawing or level prices.");
+      }
+      return artifact;
+    } catch (error) {
+      if (error instanceof BridgeLevelsetSelectionError) throw error;
+      refuse("integrity", "Bridge levelset files are missing, unreadable or malformed.");
+    }
+  };
+}
+
+export const loadBridgeLevelsetForRequest = createBridgeLevelsetReader(ARTIFACT_DIR);
 
 export function getCanonicalLevels(artifact: BridgeLevelsetArtifact): CanonicalBridgeLevel[] {
   const availableAt = Date.parse(artifact.cutoff_as_of);
