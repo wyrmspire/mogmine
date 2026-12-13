@@ -19,7 +19,7 @@ test("daily-flow skills retain discovery ids and disclose review gate", () => {
   assert.equal(getSkill("eodReview@1"), eodReviewSkill);
   assert.ok(SKILLS["premarketContext@1"] && SKILLS["eodReview@1"]);
   assert.ok(listSkills().some(m => m.id === "premarketContext"));
-  assert.equal(eodReviewSkill.meta.status, "degraded");
+  assert.equal(eodReviewSkill.meta.status, "active");
 });
 
 test("premarket returns only the matching visible session's bundle", () => {

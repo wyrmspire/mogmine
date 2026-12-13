@@ -1,5 +1,6 @@
 import { sessionDate } from "../../session.ts";
 import { BridgeLevelsetSelectionError } from "../../bridge-artifacts/levelset-loader.ts";
+import { summarizeSessionTrades } from "../../daily-flow/session-trades.ts";
 import { buildPremarketContextBundle } from "../../daily-flow/premarket-context.ts";
 import type {
   OutputSpec,
@@ -112,23 +113,29 @@ export const premarketContextSkill: Skill = {
 };
 
 const eodReviewOutputs: readonly OutputSpec[] = [
-  { key: "plannedLevelsCount", type: "number", label: "Planned canonical levels count" },
-  { key: "adrZonesCount", type: "number", label: "ADR zones count" },
-  { key: "tradesCount", type: "number", label: "Simulated trades count" },
-  { key: "wins", type: "number", label: "Winning simulated trades" },
-  { key: "losses", type: "number", label: "Losing simulated trades" },
-  { key: "scratches", type: "number", label: "Scratch simulated trades" },
-  { key: "totalNetR", type: "number", label: "Total simulated net R" },
+  { key: "sessionState", type: "category", label: "Session state", categories: ["verified-empty", "has-trades"] },
+  { key: "sessionClosed", type: "boolean", label: "Session closed at the decision time" },
+  { key: "workspace", type: "category", label: "Workspace", categories: ["trading", "practice"] },
+  { key: "tradesCount", type: "number", label: "Trades entered by the decision time" },
+  { key: "closedCount", type: "number", label: "Trades closed by the decision time" },
+  { key: "openCount", type: "number", label: "Trades still open at the decision time" },
+  { key: "wins", type: "number", label: "Winning closed trades" },
+  { key: "losses", type: "number", label: "Losing closed trades" },
+  { key: "scratches", type: "number", label: "Scratch closed trades" },
+  { key: "unknownResultCount", type: "number", label: "Closed trades with no computable R" },
+  { key: "totalResultR", type: "number", unit: "r", label: "Total gross result in R (before fees); null when any closed trade is unknown" },
+  { key: "plannedLevelsCount", type: "number", label: "Planned canonical levels count (null without Bridge levels)" },
+  { key: "adrZonesCount", type: "number", label: "ADR zones count (null without Bridge levels)" },
 ];
 
 export const eodReviewMeta: SkillMeta = {
   id: "eodReview",
-  version: "1.0.0",
+  version: "1.1.0",
   kind: "label",
-  title: "EOD review (authorized records required)",
+  title: "EOD review of real session trades",
   description:
-    "Unavailable until the authenticated consumer supplies authorized session trade records. Never substitutes an empty trade array or infers an empty trading day. Explicit simulated builders remain separate.",
-  status: "degraded",
+    "Read-only summary of the owner's real journal trades for the requested session, as of the decision time: later entries are left out and trades not yet exited are open. Needs a point-in-time request (not trade_id). A verified empty session is reported as such; an absent trade read is unavailable. Results are gross R, before fees. Bridge level counts are null when levels are missing.",
+  status: "active",
   params: findingsParams,
   outputs: eodReviewOutputs,
   needs: { baseTimeframe: "1m", lookbackMinutes: 0, volume: false },
@@ -138,11 +145,34 @@ export const eodReviewMeta: SkillMeta = {
 function computeEodReview(ctx: SkillContext): SkillResult {
   const request = requestedContext(ctx);
   if (!request) return preflightContext(ctx) as Exclude<SkillPreflight, { ok: true }>;
-  return {
-    ok: false,
-    reason: "coverage",
-    detail: `Authorized session trade context has not been supplied for ${request.symbol} ${request.sessionDate} at ${request.asOf}; an absent trade list is not a verified empty session. Use the explicit simulated builder only for demonstrations.`,
-  };
+  const where = `${request.symbol} ${request.sessionDate} at ${request.asOf}`;
+  const trades = ctx.sessionTrades;
+  if (!trades) {
+    return {
+      ok: false, reason: "coverage",
+      detail: ctx.entryMs !== undefined
+        ? `eodReview needs a point-in-time request with at, not trade_id (${where}).`
+        : `Authorized session trade context has not been supplied for ${where}; an absent trade list is not a verified empty session.`,
+    };
+  }
+  if (trades.sessionDate !== request.sessionDate || Date.parse(request.asOf) > trades.asOfMs) {
+    return { ok: false, reason: "coverage", detail: `The supplied session trades (${trades.sessionDate} as of ${new Date(trades.asOfMs).toISOString()}) do not match the request for ${where}.` };
+  }
+  const summary = summarizeSessionTrades(trades);
+  const notes = ["Real journal trades, read only, as known at the decision time. Results are gross R (before fees); open trades are not in the total."];
+  let plannedLevelsCount: number | null = null;
+  let adrZonesCount: number | null = null;
+  try {
+    const findingsStatus = typeof ctx.params.findingsStatus === "string" ? ctx.params.findingsStatus : "all";
+    const findingsLimit = typeof ctx.params.findingsLimit === "number" ? ctx.params.findingsLimit : 5;
+    const bundle = buildPremarketContextBundle({ request, findingsStatus, findingsLimit });
+    plannedLevelsCount = bundle.canonicalLevels.length;
+    adrZonesCount = bundle.adrZones.length;
+  } catch (error) {
+    const code = error instanceof BridgeLevelsetSelectionError ? error.code : "artifact-error";
+    notes.push(`Bridge levels are unavailable for ${request.sessionDate} [${code}], so plannedLevelsCount and adrZonesCount are null. The trade summary does not depend on them.`);
+  }
+  return { ok: true, values: { ...summary, plannedLevelsCount, adrZonesCount }, notes };
 }
 export const eodReviewSkill: Skill = {
   meta: eodReviewMeta,

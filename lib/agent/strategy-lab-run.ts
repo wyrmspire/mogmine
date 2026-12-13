@@ -19,6 +19,7 @@ import type { SourceBar } from "../strategy-lab/types.ts";
 import { agentError, agentOk, isIsoTimestamp, statusFor } from "./http.ts";
 import type { AgentErrorCode } from "./http.ts";
 import { defaultCandleLoader, loadAgentCandles, mergeProviderNames } from "./candles.ts";
+import { loadSessionTradeContext } from "./session-trades.ts";
 import { gate, recentSessions, respond, CONTEXT_SESSIONS } from "./strategy-lab.ts";
 import type { StrategyLabRequestOptions } from "./strategy-lab.ts";
 
@@ -188,7 +189,18 @@ export async function handleSkillsRunRequest(req: Request, options: StrategyLabR
         }
       }
     }
-    const done = executeSkills({ skillRefs: parsed.skills, params: parsed.params, bars: loaded.bars, at: new Date(atMs).toISOString(), trade, rSizeUsd });
+    // Real journal trades are read only for a point-in-time eodReview; in trade_id mode the skill says it needs `at`.
+    let sessionTrades;
+    if (parsed.mode === "point" && parsed.skills.some((ref) => getSkill(ref)?.meta.id === "eodReview")) {
+      const loadedTrades = await loadSessionTradeContext({ commands, userId: ctx.userId, atMs, practiceSessionId: passId ?? null });
+      if (!loadedTrades.ok) {
+        if (loadedTrades.code === "invalid") return invalid(loadedTrades.message);
+        await audit(statusFor(loadedTrades.code), loadedTrades.code);
+        return respond(agentError(loadedTrades.code, loadedTrades.message));
+      }
+      sessionTrades = loadedTrades.value;
+    }
+    const done = executeSkills({ skillRefs: parsed.skills, params: parsed.params, bars: loaded.bars, at: new Date(atMs).toISOString(), trade, rSizeUsd, sessionTrades });
     if (!done.ok) return invalid(done.errors.map((e) => e.message).join(" "));
     await audit(200, "ok");
     return respond(agentOk({

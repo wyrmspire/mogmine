@@ -13,6 +13,7 @@ import type { SkillRegistry } from "./registry.ts";
 import { buildBarSeries } from "./series.ts";
 import { recentCoverage } from "./coverage.ts";
 import { vwapLevelsAt } from "./vwap.ts";
+import type { SessionTradeContext } from "../daily-flow/session-trades.ts";
 import type { BarSeries, LabStopMove, ParamSpec, SkillContext, SourceBar, Value } from "./types.ts";
 
 const BAR_MS = 60_000;
@@ -52,6 +53,8 @@ export interface ExecuteInput {
   trade?: TradeEvidence;
   /** Fixed account R size; required for measures that report R. */
   rSizeUsd?: number;
+  /** Real session trades for eodReview; passed through untouched. */
+  sessionTrades?: SessionTradeContext;
 }
 
 export interface ExecuteInputs {
@@ -196,6 +199,7 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
     const ctx: SkillContext = {
       series, i, params: effective, spec: { ...SPEC },
       rSizeUsd: input.rSizeUsd ?? 0,
+      ...(input.sessionTrades ? { sessionTrades: input.sessionTrades } : {}),
       levels: withLevels(levelBookAt(index, i), vwapLevelsAt(series, i)),
       ...(trade ? {
         stopMoves: trade.stopMoves ?? [],

@@ -1,4 +1,5 @@
 /** Frozen domain contracts for the Strategy Lab. Pure: no I/O and no DOM. */
+import type { SessionTradeContext } from "../daily-flow/session-trades.ts";
 
 export type OutputType = "number" | "category" | "boolean";
 export type Unit = "points" | "ticks" | "usd" | "r" | "ratio" | "pct" | "contracts" | "minutes" | "bars";
@@ -156,6 +157,8 @@ export interface SkillContext {
   /** The trade's recorded exit time (UTC ms, trade runs only). Reconstruction measures use it
    * to name supplied data that ends before the exit instead of silently absorbing the shortfall. */
   exitMs?: number;
+  /** Real journal trades for the session (read-only), supplied only by the authenticated handler. Absent is not empty. */
+  sessionTrades?: SessionTradeContext;
 }
 
 export type SkillResult =
