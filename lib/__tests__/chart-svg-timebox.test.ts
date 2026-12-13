@@ -48,16 +48,16 @@ test("timebox parser: a canonical { key } entry carries its extent into level_ke
     ...BASE,
     layers: {
       levels: [
-        { key: "pdh", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" },
-        { key: "pdl" },
-        { key: "pdl" },
+        { key: "pdh_globex", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" },
+        { key: "pdl_globex" },
+        { key: "pdl_globex" },
       ],
     },
   });
   assert.ok(parsed.ok);
   assert.deepEqual(parsed.value.level_keys, [
-    { key: "pdh", from: "2026-11-23T15:00:00.000Z", to: "2026-11-23T15:30:00.000Z" },
-    { key: "pdl" },
+    { key: "pdh_globex", from: "2026-11-23T15:00:00.000Z", to: "2026-11-23T15:30:00.000Z" },
+    { key: "pdl_globex" },
   ]);
 });
 
@@ -86,7 +86,7 @@ test("timebox parser: refusals — from must be before to, and both must be ISO 
     [{ ...BASE, layers: { levels: [{ ...level, from: "2026-11-23T16:00:00Z", to: "2026-11-23T15:30:00Z" }] } }, /levels\[\]\.from must be before levels\[\]\.to/],
     [{ ...BASE, layers: { shelves: [{ ...shelf, from: "2026-11-23T16:00:00Z", to: "2026-11-23T15:30:00Z" }] } }, /shelves\[\]\.from must be before shelves\[\]\.to/],
     [{ ...BASE, layers: { levels: [{ ...level, from: "tomorrow" }] } }, /levels\[\]\.from must be an ISO-8601 time/],
-    [{ ...BASE, layers: { levels: [{ key: "pdh", to: "2026-11-23 15:30" }] } }, /levels\[\]\.to must be an ISO-8601 time/],
+    [{ ...BASE, layers: { levels: [{ key: "pdh_globex", to: "2026-11-23 15:30" }] } }, /levels\[\]\.to must be an ISO-8601 time/],
     [{ ...BASE, layers: { shelves: [{ ...shelf, to: 42 }] } }, /shelves\[\]\.to must be an ISO-8601 time/],
   ];
   for (const [raw, pattern] of cases) {
@@ -99,12 +99,12 @@ test("timebox parser: refusals — from must be before to, and both must be ISO 
 // ---- resolution: the extent rides onto the canonical level -------------------------------------------------------
 
 const PAYLOAD = {
-  computed: [{ key: "pdh", label: "PDH", value: 6000.5 }],
+  computed: [{ key: "pdh_globex", label: "PDH", value: 6000.5 }],
   withheld: [],
 } as unknown as AgentLevelsPayload;
 
 test("timebox resolution: levelsFromPayload carries the entry extent onto the resolved level", () => {
-  const parsed = parse({ ...BASE, layers: { levels: [{ key: "pdh", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }, { key: "pdh" }] } });
+  const parsed = parse({ ...BASE, layers: { levels: [{ key: "pdh_globex", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }, { key: "pdh_globex" }] } });
   assert.ok(parsed.ok);
   const resolved = levelsFromPayload(parsed.value.level_keys!, PAYLOAD, 5995);
   assert.ok(resolved.ok);
@@ -114,7 +114,7 @@ test("timebox resolution: levelsFromPayload carries the entry extent onto the re
     [["2026-11-23T15:00:00.000Z", "2026-11-23T15:30:00.000Z"], [undefined, undefined]],
   );
   // Plain string keys (older callers) still resolve unbounded.
-  const legacy = levelsFromPayload(["pdh"], PAYLOAD, 5995);
+  const legacy = levelsFromPayload(["pdh_globex"], PAYLOAD, 5995);
   assert.ok(legacy.ok);
   assert.equal(legacy.levels[0].from, undefined);
 });
@@ -152,7 +152,7 @@ test("timebox render: a shelf clipped by the window edge starts at the edge", ()
 });
 
 test("timebox render: a canonical level's ray and name both stop at its to", () => {
-  const parsed = parse({ ...BASE, layers: { levels: [{ key: "pdh", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }] } });
+  const parsed = parse({ ...BASE, layers: { levels: [{ key: "pdh_globex", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }] } });
   assert.ok(parsed.ok);
   const resolved = levelsFromPayload(parsed.value.level_keys!, PAYLOAD, 5995);
   assert.ok(resolved.ok);

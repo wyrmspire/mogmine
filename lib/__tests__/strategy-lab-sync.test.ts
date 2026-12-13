@@ -24,8 +24,8 @@ const RECIPE_B = {
   symbol: "MES", side: "long",
   window: { startEt: "09:31", endEt: "10:30" },
   trigger: { all: [
-    { skill: "levelMap", params: { level: "pdl", toleranceTicks: 2 }, out: "touch", op: "==", value: true },
-    { skill: "levelMap", params: { level: "pdl", toleranceTicks: 2 }, out: "closeDistTicks", op: ">=", value: 0 },
+    { skill: "levelMap", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "touch", op: "==", value: true },
+    { skill: "levelMap", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "closeDistTicks", op: ">=", value: 0 },
   ]},
   entry: { at: "trigger-close" },
   stop: { type: "points", points: 4 },

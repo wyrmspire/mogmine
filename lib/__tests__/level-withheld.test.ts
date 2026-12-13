@@ -20,16 +20,16 @@ const priorBars = [
 ];
 const todayBars = flat("2026-11-18T23:00:00Z", "2026-11-19T15:50:00Z", 7400);
 
-test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH, PDL, ONH, ONL; the week, ADR history and settlement were never loaded", () => {
+test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH Globex, PDL Globex, ONH, ONL; the week, ADR history and settlement were never loaded", () => {
   // Yahoo leaves overnight minutes out (OD-55): three in the prior session's evening, two this morning.
   const prior = without(priorBars, "2026-11-18T02:13:00Z", "2026-11-18T02:14:00Z", "2026-11-18T07:41:00Z");
   const today = without(todayBars, "2026-11-19T03:02:00Z", "2026-11-19T09:30:00Z");
   const report = tradeLevelReport(trade, { candles: prior, baseTimeframe: "1m" }, { candles: today, baseTimeframe: "1m" })!;
   const drawn = report.levels.map((level) => level.key).sort();
-  assert.deepEqual(drawn, ["globex_open", "rth_close", "rth_high", "rth_low", "rth_open"]);
+  assert.deepEqual(drawn, ["globex_open", "pdh_rth", "pdl_rth", "rth_close", "rth_open"]);
   const adrMissing = report.withheld[6].missingBars;
   assert.deepEqual(report.withheld.map((level) => [level.key, level.reason, level.missingBars]), [
-    ["pdh", "gaps", 3], ["pdl", "gaps", 3], ["onh", "gaps", 2], ["onl", "gaps", 2],
+    ["pdh_globex", "gaps", 3], ["pdl_globex", "gaps", 3], ["onh", "gaps", 2], ["onl", "gaps", 2],
     ["week_high", "not-loaded", report.withheld[4].missingBars], ["week_low", "not-loaded", report.withheld[5].missingBars],
     ["adr_high", "gaps", adrMissing], ["adr_low", "gaps", adrMissing],
     ["adr_inner_high", "gaps", adrMissing], ["adr_inner_low", "gaps", adrMissing],
@@ -37,7 +37,7 @@ test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH, PDL, ONH, ONL; the
     ["s1", "no-settlement", 0], ["r2", "no-settlement", 0], ["s2", "no-settlement", 0],
   ]);
   assert.equal(withheldText(report.withheld),
-    `PDH, PDL: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded · ADR High, ADR Low, ADR inner high, ADR inner low: ${adrMissing} bars missing across the prior 14 sessions · PDC, PP, R1, S1, R2, S2: no settlement from any source (prior session)`);
+    `PDH Globex, PDL Globex: Yahoo skipped 3 bars (prior session) · ONH, ONL: Yahoo skipped 2 bars (overnight) · Wk high, Wk low: earlier sessions this week not loaded · ADR High, ADR Low, ADR inner high, ADR inner low: ${adrMissing} bars missing across the prior 14 sessions · PDC, PP, R1, S1, R2, S2: no settlement from any source (prior session)`);
 });
 
 test("whole windows still draw every candle level except the unloaded week, ADR history and settlement", () => {

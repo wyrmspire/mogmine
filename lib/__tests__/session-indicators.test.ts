@@ -83,12 +83,12 @@ test("Globex resets on Sunday, selects last Friday and uses the dated settlement
   assert.equal(result.sessionDate, "2026-11-09");
   assert.equal(result.previousSessionDate, "2026-11-06");
   assert.deepEqual(prices(result), {
-    pdh: 110, pdl: 90, week_high: 106, week_low: 102,
+    pdh_globex: 110, pdl_globex: 90, week_high: 106, week_low: 102,
     pdc: 98.25, poc: 102, val: 102, vah: 102,
   });
   assert.deepEqual(result.vwap, [{ time: globex + hour, value: 102 }, { time: globex + 2 * hour, value: 103 }]);
-  assert.deepEqual(result.levels.find(({ key }) => key === "pdh"), {
-    key: "pdh", label: "PDH", price: 110, priceTicks: 440, formedAt: fridayOpen + hour, availableAt: fridayClose,
+  assert.deepEqual(result.levels.find(({ key }) => key === "pdh_globex"), {
+    key: "pdh_globex", label: "PDH Globex", price: 110, priceTicks: 440, formedAt: fridayOpen + hour, availableAt: fridayClose,
   });
 });
 
@@ -102,12 +102,12 @@ test("week-to-date combines trading days and excludes maintenance and unfinished
   assert.equal(result.coverage.week.presentBars, 24);
   assert.equal(prices(result).week_high, 110);
   assert.equal(prices(result).week_low, 95);
-  assert.equal(prices(result).pdl, 100);
+  assert.equal(prices(result).pdl_globex, 100);
 
   const missingDay = calculate(candles.slice(23), tueOpen + 1.5 * hour, { timeframe: "1h", anchor: "globex" });
   assert.equal(missingDay.coverage.week.presentBars, 1);
   assert.equal(prices(missingDay).week_high, undefined);
-  assert.equal(prices(missingDay).pdh, undefined);
+  assert.equal(prices(missingDay).pdh_globex, undefined);
   assert.equal(prices(missingDay).onl, undefined, "the overnight window has not reached the RTH open");
 });
 
@@ -249,7 +249,7 @@ test("VWAP slope uses elapsed minutes over the requested lookback", () => {
 
 test("price position handles point levels, fixture-shaped ranges and strict nearest neighbors", () => {
   assert.deepEqual(pricePosition(100, [
-    { key: "pdh", price: 110 }, { key: "onl", price: 99.5 }, { key: "poc", price: 100 },
+    { key: "pdh_globex", price: 110 }, { key: "onl", price: 99.5 }, { key: "poc", price: 100 },
     { key: "above", price_low: 100.25, price_high: 102 }, { key: "tie", price: 100.25 },
     { key: "below", price_low: 96, price_high: 98 }, { key: "inside", price_low: 99, price_high: 100 },
     { key: "hidden", price: 100.125, hidden: true }, { key: "invalid", price_low: 101, price_high: 99 },
@@ -257,7 +257,7 @@ test("price position handles point levels, fixture-shaped ranges and strict near
     nearestAbove: { key: "above", points: 0.25 },
     nearestBelow: { key: "onl", points: -0.5 },
     distances: [
-      { key: "pdh", points: 10 }, { key: "onl", points: -0.5 }, { key: "poc", points: 0 },
+      { key: "pdh_globex", points: 10 }, { key: "onl", points: -0.5 }, { key: "poc", points: 0 },
       { key: "above", points: 0.25 }, { key: "tie", points: 0.25 }, { key: "below", points: -2 }, { key: "inside", points: 0 },
     ],
   });
@@ -346,4 +346,28 @@ test("bars after the cutoff never move levels or VWAP", () => {
   const withLater = globexCalc([...candles, ...later], "globex-tolerant");
   assert.deepEqual(prices(withLater), prices(clean));
   assert.deepEqual(withLater.vwap, clean.vwap);
+});
+
+test("prior-day extremes are scope-explicit and weekly VWAP flags a missing earlier session", () => {
+  const priorBounds = equityIndexSessionBounds("2026-11-06"); // Friday, prior to Monday 2026-11-09
+  const priorBars = barsFrom(priorBounds.open, (priorBounds.close - priorBounds.open) / minute, minute);
+  priorBars[0] = { ...priorBars[0], high: 120, low: 80 }; // overnight print: Globex scope only
+  const rthIndex = (priorBounds.rthOpen - priorBounds.open) / minute;
+  priorBars[rthIndex] = { ...priorBars[rthIndex], high: 110, low: 90 };
+  const todayBars = barsFrom(globex, 60, minute);
+  const result = calculate([...priorBars, ...todayBars], globex + 60 * minute, { anchor: "globex" });
+  const found = prices(result);
+  assert.equal(found.pdh_globex, 120);
+  assert.equal(found.pdl_globex, 80);
+  assert.equal(found.pdh_rth, 110);
+  assert.equal(found.pdl_rth, 90);
+  assert.equal(result.coverage.previousRth.complete, true);
+
+  // Tuesday with no Monday bars loaded: weekly VWAP anchors from what is present and says partial.
+  const tueOpen = Date.parse("2026-11-09T23:00:00Z");
+  const tuesday = calculate(barsFrom(tueOpen, 120, minute), tueOpen + 120 * minute, { anchor: "globex" });
+  assert.ok(tuesday.weeklyVwap.length > 0);
+  assert.equal(tuesday.weeklyVwap.at(-1)?.partial, true);
+  assert.equal(tuesday.coverage.week.complete, false);
+  assert.ok(tuesday.coverage.week.missingBars > 0);
 });

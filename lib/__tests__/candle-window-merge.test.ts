@@ -91,8 +91,8 @@ test("cross-surface: agent levels and client trade chart agree when overlapping 
   const clientLevels = Object.fromEntries(report.levels.map((level) => [level.key, level.price]));
 
   // The first copy wins on both surfaces: PDH is the genuine prior-window print, not the history copy's.
-  assert.equal(agentLevels.pdh, 7430);
-  assert.equal(clientLevels.pdh, 7430);
+  assert.equal(agentLevels.pdh_globex, 7430);
+  assert.equal(clientLevels.pdh_globex, 7430);
   // And the surfaces agree on every level they compute from this evidence.
   assert.deepEqual(agentLevels, clientLevels);
 });

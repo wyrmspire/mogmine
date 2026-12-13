@@ -54,8 +54,8 @@ const EXAMPLE_B = {
   symbol: "MES", side: "long",
   window: { startEt: "09:31", endEt: "10:30" },
   trigger: { all: [
-    { skill: "levelMap", params: { level: "pdl", toleranceTicks: 2 }, out: "touch", op: "==", value: true },
-    { skill: "levelMap", params: { level: "pdl", toleranceTicks: 2 }, out: "closeDistTicks", op: ">=", value: 0 },
+    { skill: "levelMap", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "touch", op: "==", value: true },
+    { skill: "levelMap", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "closeDistTicks", op: ">=", value: 0 },
   ]},
   entry: { at: "trigger-close" },
   stop: { type: "points", points: 4 },
@@ -66,8 +66,8 @@ const EXAMPLE_B = {
   slippageTicks: { stop: 1, market: 1 },
   dedupe: { maxPerSession: 1, cooldownMinutes: 60, oneAtATime: true },
   sliceBy: [
-    { skill: "volumeAtLevel", params: { level: "pdl", toleranceTicks: 2 }, out: "touches" },
-    { skill: "volumeAtLevel", params: { level: "pdl", toleranceTicks: 2 }, out: "volumeShareBucket" },
+    { skill: "volumeAtLevel", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "touches" },
+    { skill: "volumeAtLevel", params: { level: "pdl_globex", toleranceTicks: 2 }, out: "volumeShareBucket" },
     { skill: "entryVolume", params: { k: 5 }, out: "entryVsMedianBucket" },
     { skill: "contextRanges", out: "overnightTrend" },
     { skill: "openingRange", params: { minutes: 15 }, out: "widthBucket" },
@@ -102,7 +102,7 @@ const EXAMPLE_C = {
     { skill: "structure5m", out: "structure" },
     { skill: "sessionClock", out: "todBucket" },
   ],
-  measure: { levelReach: ["pdh", "onh"], forwardMinutes: [15, 30, 60] },
+  measure: { levelReach: ["pdh_globex", "onh"], forwardMinutes: [15, 30, 60] },
 };
 
 const EXAMPLE_D = {
@@ -131,7 +131,7 @@ const EXAMPLE_D = {
     { skill: "contextRanges", out: "yesterdayDirection" },
     { skill: "deltaProxy", out: "sign" },
   ],
-  measure: { levelReach: ["or_low", "vwap_rth", "pdl"], forwardMinutes: [15, 30] },
+  measure: { levelReach: ["or_low", "vwap_rth", "pdl_globex"], forwardMinutes: [15, 30] },
 };
 
 /** A minimal valid recipe; tests override one field at a time. */
@@ -249,7 +249,7 @@ test("unknown skills, unknown outputs and operators that do not fit the output t
   assert.ok(!badOp.ok && badOp.errors.some((e) => e.message.includes("does not apply")));
 
   // A category compared to a value it does not have.
-  const badCategory = validateRecipe(minimal({ trigger: { skill: "volumeAtLevel", params: { level: "pdl" }, out: "volumeShareBucket", op: "==", value: "huge" } }));
+  const badCategory = validateRecipe(minimal({ trigger: { skill: "volumeAtLevel", params: { level: "pdl_globex" }, out: "volumeShareBucket", op: "==", value: "huge" } }));
   assert.ok(!badCategory.ok);
 });
 

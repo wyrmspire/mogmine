@@ -44,7 +44,7 @@ test("formatLevelCardData formats merged members with tabular prices, source, an
   const lines: LevelLine[] = [
     makeLine({ price: 7340.75, price_ticks: 29363, names: "PDC / 3 PM close", keys: ["pdc", "close_3pm"], proxy: true }),
     makeLine({ price: 7341.0, price_ticks: 29364, names: "Globex open", keys: ["plan:p1:l1"] }),
-    makeLine({ price: 7341.25, price_ticks: 29365, names: "PDH / Key resistance", keys: ["pdh", "plan:p1:l2"] }),
+    makeLine({ price: 7341.25, price_ticks: 29365, names: "PDH / Key resistance", keys: ["pdh_globex", "plan:p1:l2"] }),
   ];
   const view = formatLevelCardData({ kind: "group", price: 7340.75, x: 100, y: 120, lines }, "MES");
   assert.equal(view.title, "Session level");
@@ -93,7 +93,7 @@ test("levelHitForTick groups merged neighbours within MERGE_TICKS and returns nu
   const lines: LevelLine[] = [
     makeLine({ price: 7340.75, price_ticks: 29363, names: "PDC", keys: ["pdc"] }),
     makeLine({ price: 7341.0, price_ticks: 29364, names: "Globex open", keys: ["globex_open"] }),
-    makeLine({ price: 7350.0, price_ticks: 29400, names: "PDH", keys: ["pdh"] }),
+    makeLine({ price: 7350.0, price_ticks: 29400, names: "PDH", keys: ["pdh_globex"] }),
   ];
   const hit = levelHitForTick(lines, 29363, 48, (price) => (price === 7340.75 ? 140 : 100));
   assert.ok(hit);

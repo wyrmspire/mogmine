@@ -195,12 +195,12 @@ test("route: trade_id frames automatically, draws the stored position and cites 
   assert.equal((await run({ trade_id: "nope", layers: {} }, { loadTrade: async () => null })).res.status, 404);
 });
 
-const PAYLOAD = { computed: [{ key: "pdh", label: "PDH", value: 6001, formed_at: null, coverage: {} }], withheld: [{ key: "onh", label: "ONH", reason: "incomplete", window: "overnight", missing_bars: 3 }] } as unknown as AgentLevelsPayload;
+const PAYLOAD = { computed: [{ key: "pdh_globex", label: "PDH", value: 6001, formed_at: null, coverage: {} }], withheld: [{ key: "onh", label: "ONH", reason: "incomplete", window: "overnight", missing_bars: 3 }] } as unknown as AgentLevelsPayload;
 
 test("route: canonical level keys resolve at the chart's time; agent prices are labelled; unknown keys are 422", async () => {
   const asks: string[] = [];
   const resolveLevels = async (q: { asOfIso: string }) => { asks.push(q.asOfIso); return PAYLOAD; };
-  const { res, json } = await run({ ...BASE, layers: { levels: [{ key: "pdh" }, { price: 5997, label: "mine", role: "support" }] } }, { resolveLevels });
+  const { res, json } = await run({ ...BASE, layers: { levels: [{ key: "pdh_globex" }, { price: 5997, label: "mine", role: "support" }] } }, { resolveLevels });
   assert.equal(res.status, 200);
   // W14 (docs/35 §5): with no trade, canonical levels resolve at chart end, which is hindsight and labelled.
   assert.match(json.data!.svg, />PDH \(hindsight\)</);
@@ -216,7 +216,7 @@ test("route: a Practice pass seals bars, scale, levels and hidden text at the cu
   const asks: string[] = [];
   const body = { ...BASE, practice_session_id: "p1", layers: {
     vwap: true,
-    levels: [{ key: "pdh" }],
+    levels: [{ key: "pdh_globex" }],
     positions: [{ side: "long", entry: 5999, exit: 6050, entry_at: "2026-11-23T14:40:00Z", exit_at: "2026-11-23T15:30:00Z" }],
     annotations: [{ at: "2026-11-23T15:30:00Z", price: 6001, text: "HINDSIGHT" }],
   } };

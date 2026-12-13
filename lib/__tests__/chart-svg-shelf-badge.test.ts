@@ -81,7 +81,7 @@ test("a clustered shelf wholly above the domain badges at the top edge at its lo
 
 test("an in-domain clustered shelf still draws as a band and does not badge", () => {
   const inside: ClusterLevelInput[] = [
-    { key: "pdh", label: "PDH", price: 7213, role: "support" },
+    { key: "pdh_globex", label: "PDH", price: 7213, role: "support" },
     { key: "onh", label: "ONH", price: 7210, role: "support" },
   ];
   const { shelves } = clusterShelves(inside, { center: 7200 });

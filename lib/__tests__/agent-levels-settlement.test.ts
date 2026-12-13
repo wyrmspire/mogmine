@@ -47,7 +47,7 @@ test("settlement supplies PDC and floor pivots at both cutoffs", async () => {
 test("missing or failed settlement is withheld without failing the read", async () => {
   for (const source of [null, async () => null, async () => { throw new Error("upstream"); }]) {
     const result = await read(source as LevelsSettlementSource | null);
-    assert.equal(result.computed.some((x) => x.key === "pdh"), true);
+    assert.equal(result.computed.some((x) => x.key === "pdh_globex"), true);
     assert.deepEqual(result.withheld.filter((x) => ["pdc", "pp", "r1", "s1", "r2", "s2"].includes(x.key)), ["pdc", "pp", "r1", "s1", "r2", "s2"].map((key) => ({ key, label: key.toUpperCase(), reason: "no-settlement", window: "prior session", missing_bars: 0 })));
   }
 });

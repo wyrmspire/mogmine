@@ -53,7 +53,7 @@ export function PlanLevelsEditor({
     }
     const trimmedLabel = levelLabel.trim();
     if (!trimmedLabel) {
-      setLevelError("Enter a label (e.g. PDH, S1, Gap)");
+      setLevelError("Enter a label (e.g. PDH Globex, S1, Gap)");
       return;
     }
     if (levels.length >= PLAN_LIMITS.maxLevels) {
@@ -148,7 +148,7 @@ export function PlanLevelsEditor({
               id="plan-level-label"
               type="text"
               maxLength={PLAN_LIMITS.label}
-              placeholder="e.g. PDH, S1, Gap"
+              placeholder="e.g. PDH Globex, S1, Gap"
               value={levelLabel}
               onChange={(e) => {
                 setLevelLabel(e.target.value);

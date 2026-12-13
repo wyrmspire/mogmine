@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { adrHistoryDates, calculateAdrValue, computeLevelsFromInputs, extractSessionInputsFromCandles } from "../levels.ts";
+import { adrHistoryDates, calculateAdrValue, canonicalLevelKey, computeLevelsFromInputs, extractSessionInputsFromCandles } from "../levels.ts";
 import { equityIndexSessionBounds } from "../session.ts";
 import type { Candle } from "../trades.ts";
 import fixture from "../../fixtures/levelsets/MES-2026-11-12.json" with { type: "json" };
@@ -22,14 +22,16 @@ test("LV-1 matches the November 12 markup, using raw PP in the derived pivot for
     symbol: fixture.symbol, sessionDate: fixture.session_date, inputs: fixture.inputs,
   });
   const expected = {
-    pdh: 7671.5, pdl: 7547.5, pdc: 7640.5, rth_open: 7612, rth_high: 7671.5,
-    rth_low: 7593, rth_close: 7642.75, globex_open: 7616.5, onh: 7628.75, onl: 7572.5,
+    pdh_globex: 7671.5, pdl_globex: 7547.5, pdc: 7640.5, rth_open: 7612, pdh_rth: 7671.5,
+    pdl_rth: 7593, rth_close: 7642.75, globex_open: 7616.5, onh: 7628.75, onl: 7572.5,
     pp: 7619.75, r1: 7692.25, s1: 7568.25, r2: 7743.75, s2: 7495.75,
     adr_high: 7687.25, adr_low: 7545.75, adr_inner_high: 7640, adr_inner_low: 7593,
   };
   assert.deepEqual(Object.fromEntries(levels.map(({ key, price }) => [key, price])), expected);
   for (const row of fixture.levels) {
-    if (row.key in expected) assert.equal(byKey(levels)[row.key].price, row.price);
+    // The fixture predates the scope-explicit keys; canonicalize its legacy keys to check prices.
+    const key = canonicalLevelKey(row.key);
+    if (key && key in expected) assert.equal(byKey(levels)[key].price, row.price);
   }
   for (const level of levels) assert.equal(level.price_ticks, level.price / 0.25);
   assert.equal(byKey(levels).onl.formed_at, fixture.inputs.overnight.onl_at);
@@ -41,8 +43,8 @@ test("An unsourced settlement cannot supply PDC or pivots even with complete ran
       symbol: fixture.symbol, sessionDate: fixture.session_date,
       inputs: { ...fixture.inputs, prior_session: { ...fixture.inputs.prior_session, settle_provenance: provenance } },
     }));
-    assert.equal(levels.pdh.price, 7671.5);
-    assert.equal(levels.pdl.price, 7547.5);
+    assert.equal(levels.pdh_globex.price, 7671.5);
+    assert.equal(levels.pdl_globex.price, 7547.5);
     for (const key of ["pdc", "pp", "r1", "s1", "r2", "s2"]) assert.equal(levels[key], undefined, key);
   }
 });
@@ -138,8 +140,8 @@ for (const { sessionDate, previousDate, priorOpen, priorClose, globexOpen, rthOp
     assert.equal(snapshot.inputs.prior_session.session_date, previousDate);
     assert.equal(snapshot.coverage.previous.presentBars, 1380);
     assert.equal(snapshot.coverage.overnight.presentBars, 5);
-    assert.equal(levels.pdh.price, 6101);
-    assert.equal(levels.pdh.formed_at, new Date(prior[2].time).toISOString());
+    assert.equal(levels.pdh_globex.price, 6101);
+    assert.equal(levels.pdh_globex.formed_at, new Date(prior[2].time).toISOString());
     assert.equal(levels.pdc.price, 6001.25);
     assert.equal(levels.globex_open.price, 6005);
     assert.equal(levels.rth_open.price, 6000);
@@ -193,7 +195,7 @@ test("Weekly extremes exclude maintenance and use only complete session coverage
     ...options, candles: [...candles, all[8]],
   })));
   assert.equal(duplicate.week_low, undefined);
-  assert.equal(duplicate.pdl, undefined);
+  assert.equal(duplicate.pdl_globex, undefined);
   assert.equal(duplicate.onh.price, 6100);
 });
 
@@ -207,7 +209,7 @@ test("Hourly bars cannot supply RTH opens, RTH closes or overnight extremes acro
     ...mesSource, symbol: "MES", timeframe: "1h", asOf: Date.parse("2026-11-12T15:00Z"), sessionDate: "2026-11-12", candles,
   });
   const levels = byKey(computeLevelsFromInputs(snapshot));
-  assert.equal(levels.pdh.price, 6000);
+  assert.equal(levels.pdh_globex.price, 6000);
   assert.equal(levels.globex_open.price, 6000);
   assert.equal(levels.rth_open, undefined);
   assert.equal(levels.rth_close, undefined);
@@ -245,4 +247,33 @@ test("LV-04: extract derives the ADR history from the candles themselves when no
   assert.equal(gappy.coverage.adr.sessionsComplete, 13);
   const gappyLevels = byKey(computeLevelsFromInputs({ symbol: "MES", sessionDate, inputs: gappy.inputs }));
   for (const key of ["adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]) assert.equal(gappyLevels[key], undefined, key);
+});
+
+test("prior-day extremes are scope-explicit: Globex and RTH print different prices under different keys", () => {
+  const levels = byKey(computeLevelsFromInputs({
+    symbol: "MES", sessionDate: "2026-11-12",
+    inputs: {
+      prior_session: { session_date: "2026-11-11", high: 7700, low: 7500 },
+      prior_rth: { open: 7600, high: 7650, low: 7550, close_1500: 7625 },
+    },
+  }));
+  assert.equal(levels.pdh_globex.price, 7700);
+  assert.equal(levels.pdl_globex.price, 7500);
+  assert.equal(levels.pdh_rth.price, 7650);
+  assert.equal(levels.pdl_rth.price, 7550);
+  assert.equal(levels.pdh_globex.label, "PDH Globex");
+  assert.equal(levels.pdh_rth.label, "PDH RTH");
+  assert.match(levels.pdh_globex.formula, /prior Globex session/);
+  assert.match(levels.pdh_rth.formula, /prior RTH/);
+  assert.equal(levels.pdh, undefined, "no bare pdh key is emitted");
+  assert.equal(levels.rth_high, undefined, "the prior RTH extreme is pdh_rth now");
+});
+
+test("legacy level keys resolve to the scope they always meant, and only at input boundaries", () => {
+  assert.equal(canonicalLevelKey("pdh"), "pdh_globex");
+  assert.equal(canonicalLevelKey("pdl"), "pdl_globex");
+  assert.equal(canonicalLevelKey("rth_high"), "pdh_rth");
+  assert.equal(canonicalLevelKey("rth_low"), "pdl_rth");
+  assert.equal(canonicalLevelKey("pdh_rth"), "pdh_rth");
+  assert.equal(canonicalLevelKey("nope"), null);
 });

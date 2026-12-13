@@ -6,17 +6,36 @@ import {
 import { snapToTick, specFor, TIMEFRAME_MINUTES, toTicks } from "./trades.ts";
 import type { Candle, Timeframe } from "./trades.ts";
 
+// Prior-day extremes carry their session scope in the key and label: `pdh_globex`/`pdl_globex`
+// span the whole prior Globex session, `pdh_rth`/`pdl_rth` only its RTH hours. There is no bare
+// `pdh`/`pdl`: the two scopes print different prices, so a consumer must say which one it means.
 const LABELS = {
-  pdh: "PDH", pdl: "PDL", pdc: "PDC", rth_open: "RTH open", rth_high: "RTH high",
-  rth_low: "RTH low", rth_close: "3 PM close", globex_open: "Globex open", onh: "ONH", onl: "ONL",
+  pdh_globex: "PDH Globex", pdl_globex: "PDL Globex", pdh_rth: "PDH RTH", pdl_rth: "PDL RTH",
+  pdc: "PDC", rth_open: "RTH open", rth_close: "3 PM close", globex_open: "Globex open", onh: "ONH", onl: "ONL",
   pp: "PP", r1: "R1", s1: "S1", r2: "R2", s2: "S2", adr_high: "ADR High", adr_low: "ADR Low",
   adr_inner_high: "ADR inner high", adr_inner_low: "ADR inner low", week_high: "Wk high", week_low: "Wk low",
 } as const;
 
 export type ComputedLevelType = keyof typeof LABELS;
 
-/** Display name of a level type (`PDH`, `Wk high`). */
+/** Display name of a level type (`PDH Globex`, `Wk high`). */
 export const levelLabel = (type: ComputedLevelType) => LABELS[type];
+
+/**
+ * Legacy keys from before the scope-explicit rename, accepted only at input boundaries
+ * (chart documents, saved recipes) so an old request keeps its meaning: bare `pdh`/`pdl`
+ * always meant the full prior Globex session, and `rth_high`/`rth_low` were the prior
+ * RTH extremes. Canonical output never emits these keys.
+ */
+const LEGACY_LEVEL_KEYS: Record<string, ComputedLevelType> = {
+  pdh: "pdh_globex", pdl: "pdl_globex", rth_high: "pdh_rth", rth_low: "pdl_rth",
+};
+
+/** The canonical key for a requested level key, resolving legacy aliases; null when unknown. */
+export function canonicalLevelKey(key: string): ComputedLevelType | null {
+  if (key in LABELS) return key as ComputedLevelType;
+  return LEGACY_LEVEL_KEYS[key] ?? null;
+}
 
 export interface ComputedLevel {
   key: ComputedLevelType;
@@ -181,14 +200,14 @@ export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: Compute
     ? computeAdrBands(on.globex_open, average, symbol, adr?.inner_multiplier, on.open_at)
     : [];
   return [
-    ...level(symbol, "pdh", high, `Globex high ${prior.session_date}`, prior.high_at),
-    ...level(symbol, "pdl", low, `Globex low ${prior.session_date}`, prior.low_at),
+    ...level(symbol, "pdh_globex", high, `High of prior Globex session ${prior.session_date}`, prior.high_at),
+    ...level(symbol, "pdl_globex", low, `Low of prior Globex session ${prior.session_date}`, prior.low_at),
     ...level(symbol, "pdc", settle,
       `${isSettlementProxy ? "Settlement proxy" : "Settlement"} ${prior.session_date}`, prior.settle_at,
       isSettlementProxy ? "PDC (proxy)" : "PDC"),
     ...level(symbol, "rth_open", rth?.open, "Open of prior 08:30 CT bar", rth?.open_at),
-    ...level(symbol, "rth_high", rth?.high, "Prior RTH high", rth?.high_at),
-    ...level(symbol, "rth_low", rth?.low, "Prior RTH low", rth?.low_at),
+    ...level(symbol, "pdh_rth", rth?.high, `High of prior RTH ${prior.session_date}`, rth?.high_at),
+    ...level(symbol, "pdl_rth", rth?.low, `Low of prior RTH ${prior.session_date}`, rth?.low_at),
     ...level(symbol, "rth_close", rth?.close_1500, "Close of prior 14:59 CT bar", rth?.close_at),
     ...level(symbol, "globex_open", on?.globex_open, "Open of 17:00 CT bar", on?.open_at),
     ...level(symbol, "onh", on?.onh, "Overnight high as of cutoff", on?.onh_at),

@@ -2,7 +2,7 @@
 // A recipe is data. It is validated here before any run, so the runner can trust its shape. Errors carry a
 // path ("trigger.all[1].op") so the editor (SL-12) can point at the field. Defaults are filled in here.
 
-import { LEVEL_KEYS } from "./levels.ts";
+import { canonicalLabLevelKey } from "./levels.ts";
 import { getSkill, SKILLS } from "./registry.ts";
 import type { SkillRegistry } from "./registry.ts";
 import type {
@@ -95,18 +95,24 @@ function checkParams(meta: SkillMeta, params: unknown, path: string, errors: Rec
   if (params === undefined) return {};
   if (!isRecord(params)) { errors.push({ path, message: "params must be an object" }); return null; }
   let ok = true;
-  for (const [key, value] of Object.entries(params)) {
+  const out: Record<string, Value> = {};
+  for (const [key, rawValue] of Object.entries(params)) {
     const spec = meta.params.find((p) => p.key === key);
     if (!spec) {
       errors.push({ path: `${path}.${key}`, message: `Unknown parameter "${key}" for ${meta.id}` });
       ok = false;
     } else {
+      // A saved recipe may carry a legacy level key (`pdh`); it meant the Globex scope, so
+      // normalize it to the canonical key the enum now declares instead of rejecting the recipe.
+      const canonical = key === "level" ? canonicalLabLevelKey(rawValue) : null;
+      const value = canonical && (spec.options ?? []).includes(canonical) ? canonical : rawValue;
       const before = errors.length;
       checkParamValue(spec, value, `${path}.${key}`, errors);
       if (errors.length !== before) ok = false;
+      else out[key] = value as Value;
     }
   }
-  return ok ? (params as Record<string, Value>) : null;
+  return ok ? out : null;
 }
 
 /** Checks the operator and comparison value against the output's type (§5.2). */
@@ -231,10 +237,10 @@ function checkTarget(value: unknown, errors: RecipeIssue[]): Recipe["target"] | 
     return { type: "rr", multiple: value.multiple };
   }
   if (value.type === "level") {
-    const ok = typeof value.level === "string" && (LEVEL_KEYS as readonly string[]).includes(value.level)
-      && isFiniteNumber(value.fallbackPoints) && value.fallbackPoints > 0;
-    if (!ok) { errors.push({ path, message: "level target needs a known level key and fallbackPoints above zero" }); return null; }
-    return { type: "level", level: value.level as LevelKey, fallbackPoints: value.fallbackPoints as number };
+    const level = canonicalLabLevelKey(value.level);
+    const ok = level !== null && isFiniteNumber(value.fallbackPoints) && value.fallbackPoints > 0;
+    if (!ok || level === null) { errors.push({ path, message: "level target needs a known level key and fallbackPoints above zero" }); return null; }
+    return { type: "level", level, fallbackPoints: value.fallbackPoints as number };
   }
   errors.push({ path: "target.type", message: 'target.type must be "points", "rr" or "level"' });
   return null;
@@ -268,9 +274,10 @@ function checkMeasure(value: unknown, errors: RecipeIssue[]): Recipe["measure"] 
   const out: Recipe["measure"] = {};
   if (value.levelReach !== undefined) {
     const list = value.levelReach;
-    const ok = Array.isArray(list) && list.every((k) => typeof k === "string" && (LEVEL_KEYS as readonly string[]).includes(k));
+    const keys = Array.isArray(list) ? list.map((k) => canonicalLabLevelKey(k)) : [];
+    const ok = Array.isArray(list) && keys.every((k) => k !== null);
     if (!ok) { errors.push({ path: "measure.levelReach", message: "levelReach must list known level keys" }); return null; }
-    out.levelReach = [...(list as LevelKey[])];
+    out.levelReach = keys as LevelKey[];
   }
   if (value.forwardMinutes !== undefined) {
     const list = value.forwardMinutes;

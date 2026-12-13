@@ -25,8 +25,8 @@ test("roles follow docs/12 §5: ADR yellow, opens/pivot/settlement neutral, othe
   assert.equal(levelRole(at("adr_low"), 7600), "adr");
   assert.equal(levelRole(at("pdc"), 7600), "neutral");
   assert.equal(levelRole(at("globex_open"), 7600), "neutral");
-  assert.equal(levelRole(at("pdh"), 7600), "resistance");
-  assert.equal(levelRole(at("pdl"), 7600), "support");
+  assert.equal(levelRole(at("pdh_globex"), 7600), "resistance");
+  assert.equal(levelRole(at("pdl_globex"), 7600), "support");
   assert.equal(levelRole({ type: "onh", price: 7600 }, 7600), "neutral");
 });
 
@@ -35,17 +35,17 @@ test("levels at one tick share one pill, highest price first, ADR wins the colou
   const ticks = lines.map((line) => line.price_ticks);
   assert.deepEqual(ticks, [...ticks].sort((a, b) => b - a));
   assert.equal(new Set(ticks).size, ticks.length);
-  // PDH and RTH high both printed 7671.50; ADR inner low and RTH low share 7593.
-  assert.equal(lines.find((line) => line.price === 7671.5)?.label, "7671.50 PDH / RTH high");
+  // PDH Globex and PDH RTH both printed 7671.50; ADR inner low and PDL RTH share 7593.
+  assert.equal(lines.find((line) => line.price === 7671.5)?.label, "7671.50 PDH Globex / PDH RTH");
   const shared = lines.find((line) => line.price === 7593)!;
   assert.equal(shared.role, "adr");
-  assert.deepEqual(shared.keys.sort(), ["adr_inner_low", "rth_low"]);
+  assert.deepEqual(shared.keys.sort(), ["adr_inner_low", "pdl_rth"]);
 });
 
 test("same-session levels start at the bar that formed them; prior-day levels run from the left edge", () => {
   const lines = levelLines(nov12, 7600, "MES");
   assert.equal(lines.find((line) => line.keys.includes("onl"))?.startAt, Date.parse("2026-11-12T07:17:00-06:00"));
-  assert.equal(lines.find((line) => line.keys.includes("pdl"))?.startAt, null);
+  assert.equal(lines.find((line) => line.keys.includes("pdl_globex"))?.startAt, null);
   // A group with any prior-day member draws from the edge.
   assert.equal(lines.find((line) => line.price === 7593)?.startAt, null);
 });
@@ -88,8 +88,8 @@ test("trade levels read prior-session and overnight bars as of entry, never afte
   ];
   const levels = tradeLevels(trade, { candles: prior, baseTimeframe: "1m" }, { candles: today, baseTimeframe: "1m" })!;
   const price = Object.fromEntries(levels.map((level) => [level.key, level.price]));
-  assert.equal(price.pdh, 7650);
-  assert.equal(price.pdl, 7600);
+  assert.equal(price.pdh_globex, 7650);
+  assert.equal(price.pdl_globex, 7600);
   assert.equal(price.rth_open, 7650);
   assert.equal(price.globex_open, 7620);
   assert.equal(price.onh, 7620);
@@ -290,8 +290,8 @@ test("tradeLevelReport withholds ADR bands with reason gaps or no-bars when hist
     i === 4 ? { candles: day.candles.filter((_, idx) => idx % 5 === 0), baseTimeframe: "5m" as const } : day
   ));
   const mixedReport = tradeLevelReport(trade, prior, today, undefined, mixedHistory)!;
-  assert.ok(mixedReport.levels.some((level) => level.key === "pdh"));
-  assert.ok(mixedReport.levels.some((level) => level.key === "pdl"));
+  assert.ok(mixedReport.levels.some((level) => level.key === "pdh_globex"));
+  assert.ok(mixedReport.levels.some((level) => level.key === "pdl_globex"));
   assert.equal(mixedReport.levels.filter((level) => level.key.startsWith("adr_")).length, 0);
   assert.ok(mixedReport.withheld.filter((item) => item.key.startsWith("adr_")).every(
     (item) => item.reason === "gaps" && item.window === "prior 14 sessions" && item.missingBars === 1380,
@@ -323,8 +323,8 @@ test("tradeLevelReport deduplicates overlapping history bars without corrupting 
   const report = tradeLevelReport(trade, prior, today, undefined, history)!;
   const byKey = Object.fromEntries(report.levels.map((level) => [level.key, level.price]));
   // Prior copy wins over the overlapping history[0] bars, and no duplicate timestamp corrupts the index.
-  assert.equal(byKey.pdh, 7430);
-  assert.equal(byKey.pdl, 7370);
+  assert.equal(byKey.pdh_globex, 7430);
+  assert.equal(byKey.pdl_globex, 7370);
   assert.ok(byKey.adr_high !== undefined && byKey.adr_low !== undefined);
   assert.equal(report.withheld.filter((item) => item.key.startsWith("adr_")).length, 0);
 });

@@ -9,7 +9,7 @@ import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import { isPracticeAccount } from "../accounts.ts";
 import { equityIndexSessionBounds, sessionDate, sessionWeekMonday } from "../session.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
-import type { ComputedLevelType } from "../levels.ts";
+import { canonicalLevelKey } from "../levels.ts";
 import { buildAgentLevels } from "../agent/levels.ts";
 import { defaultSettlementSource } from "../agent/settlement.ts";
 import type { LevelsSettlementSource } from "../agent/settlement.ts";
@@ -79,10 +79,12 @@ export type KeyedLevelResolution = { ok: true; levels: ClusterLevelInput[] } | {
 export function keyedLevelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[], payload: AgentLevelsPayload, referencePrice: number): KeyedLevelResolution {
   const levels: ClusterLevelInput[] = [];
   for (const entry of keys) {
-    const key = typeof entry === "string" ? entry : entry.key;
+    const requested = typeof entry === "string" ? entry : entry.key;
+    // Legacy keys (`pdh`, `rth_high`) resolve to their scope-explicit canonical key, same price.
+    const key = canonicalLevelKey(requested) ?? requested;
     const hit = payload.computed.find((c) => c.key === key);
     if (hit) {
-      const role: LevelRole = levelRole({ type: key as ComputedLevelType, price: hit.value }, referencePrice);
+      const role: LevelRole = levelRole({ type: hit.key, price: hit.value }, referencePrice);
       levels.push({ key, price: hit.value, label: hit.label, role });
       continue;
     }

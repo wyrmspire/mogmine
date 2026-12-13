@@ -116,8 +116,9 @@ export interface AggregatedBar {
   forming: boolean;
 }
 
+/** Prior-day extremes are scope-explicit: `_globex` = whole prior Globex session, `_rth` = its RTH hours only. */
 export type LevelKey =
-  | "pdh" | "pdl" | "pdc" | "onh" | "onl" | "rth_open"
+  | "pdh_globex" | "pdl_globex" | "pdh_rth" | "pdl_rth" | "pdc" | "onh" | "onl" | "rth_open"
   | "week_high" | "week_low" | "vwap_globex" | "vwap_rth"
   | "or_high" | "or_low" | "or_mid";
 

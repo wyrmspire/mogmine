@@ -4,7 +4,7 @@
  * Pure and synchronous. Both read only the decision bar and earlier, and levels
  * arrive pre-filtered by availableAt through ctx.levels.
  */
-import { LEVEL_KEYS, LEVEL_LABELS } from "../levels.ts";
+import { canonicalLabLevelKey, LEVEL_KEYS, LEVEL_LABELS } from "../levels.ts";
 import type {
   LevelKey, OutputSpec, ParamSpec, Skill, SkillContext, SkillMeta, SkillPreflight, SkillResult, Value,
 } from "../types.ts";
@@ -73,7 +73,8 @@ const levelMapMeta: SkillMeta = {
 function levelMapPreflight(ctx: SkillContext): SkillPreflight {
   const rSize = checkRSize(ctx);
   if (rSize) return rSize;
-  const key = stringParam(ctx.params, "level", "");
+  const rawKey = stringParam(ctx.params, "level", "");
+  const key = rawKey === "" ? "" : (canonicalLabLevelKey(rawKey) ?? rawKey);
   if (!LEVEL_OPTIONS.includes(key)) return badParams(`Unknown level: ${key}`);
   const tolerance = numberParam(ctx.params, "toleranceTicks", 2);
   if (!Number.isInteger(tolerance) || tolerance < 0 || tolerance > 20) {
@@ -90,7 +91,8 @@ function levelMapCompute(ctx: SkillContext): SkillResult {
   const { series, i, params, spec, rSizeUsd, levels, mark } = ctx;
   const tick = spec.tickSize;
   const reference = mark?.price ?? series.close[i];
-  const key = stringParam(params, "level", "");
+  const rawKey = stringParam(params, "level", "");
+  const key = rawKey === "" ? "" : (canonicalLabLevelKey(rawKey) ?? rawKey);
   const nothing = {
     closeDistTicks: null, touch: null, distPoints: null, distUsd: null, distR: null,
     nearestAboveKey: null, nearestAboveTicks: null, nearestBelowKey: null, nearestBelowTicks: null,

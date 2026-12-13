@@ -37,7 +37,8 @@ export interface AdrCoverage {
 }
 
 const WINDOW: Record<string, WithheldLevel["window"]> = {
-  pdh: "prior session", pdl: "prior session", rth_open: "prior RTH", rth_high: "prior RTH", rth_low: "prior RTH",
+  pdh_globex: "prior session", pdl_globex: "prior session", pdh_rth: "prior RTH", pdl_rth: "prior RTH",
+  rth_open: "prior RTH",
   rth_close: "prior RTH", globex_open: "overnight", onh: "overnight", onl: "overnight",
   week_high: "week", week_low: "week",
 };
@@ -69,7 +70,7 @@ export function withheldReasons(
     } else if (key === "globex_open") {
       why = coverage.overnight.presentBars === 0 ? fromWindow(coverage.overnight) : { reason: "gaps", missingBars: 1 };
     } else {
-      why = fromWindow(key === "pdh" || key === "pdl" ? coverage.previous : key === "onh" || key === "onl" ? coverage.overnight : coverage.rth);
+      why = fromWindow(key === "pdh_globex" || key === "pdl_globex" ? coverage.previous : key === "onh" || key === "onl" ? coverage.overnight : coverage.rth);
     }
     return { key, window, ...why };
   });
@@ -113,7 +114,7 @@ function reasonText(reason: WithheldReason, window: WithheldLevel["window"], mis
   }
 }
 
-/** `PDH, PDL: Yahoo skipped 18 bars (prior session) · Wk high, Wk low: earlier sessions this week not loaded`. */
+/** `PDH Globex, PDL Globex: Yahoo skipped 18 bars (prior session) · Wk high, Wk low: earlier sessions this week not loaded`. */
 export function withheldText(withheld: readonly WithheldLevel[]): string {
   const groups = new Map<string, { names: string[]; text: string }>();
   for (const level of withheld) {

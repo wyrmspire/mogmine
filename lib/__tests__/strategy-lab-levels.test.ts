@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { equityIndexSessionBounds } from "../session.ts";
-import { createLevelIndex, levelBookAt, resolveLevelsAt, withLevels } from "../strategy-lab/levels.ts";
+import { canonicalLabLevelKey, createLevelIndex, levelBookAt, resolveLevelsAt, withLevels } from "../strategy-lab/levels.ts";
 import { createSkillRegistry, getSkill, listSkills } from "../strategy-lab/registry.ts";
 import { levelMap, structureStop } from "../strategy-lab/skills/levels.ts";
 import { buildBarSeries, truncateSeries } from "../strategy-lab/series.ts";
@@ -82,8 +82,8 @@ test("prior-session extremes are exact and pdc is always approximate (≈)", () 
   });
   const index = createLevelIndex(series);
   const book = levelBookAt(index, series.byTime.get(at(MONDAY, 10 * 60))!);
-  const pdh = levelOf(book, "pdh");
-  const pdl = levelOf(book, "pdl");
+  const pdh = levelOf(book, "pdh_globex");
+  const pdl = levelOf(book, "pdl_globex");
   const pdc = levelOf(book, "pdc");
   assert.equal(pdh?.value, 5100);
   assert.equal(pdl?.value, 4900);
@@ -104,23 +104,23 @@ test("extremes are withheld when the prior session misses more than 3% of bars o
 
   // 28 of 1,380 bars (2.0%) missing in scattered single minutes: usable and approximate.
   const twoPercent = pdhAt(priorOnly((time, date) => offsetOf(time, date) % 50 === 0));
-  assert.equal(levelOf(twoPercent.book, "pdh")?.approx, true);
-  assert.equal(twoPercent.withheld.pdh, undefined);
+  assert.equal(levelOf(twoPercent.book, "pdh_globex")?.approx, true);
+  assert.equal(twoPercent.withheld.pdh_globex, undefined);
 
   // 69 of 1,380 bars (5.0%) missing: withheld.
   const fivePercent = pdhAt(priorOnly((time, date) => offsetOf(time, date) % 20 === 5));
-  assert.equal(levelOf(fivePercent.book, "pdh"), undefined);
-  assert.equal(levelOf(fivePercent.book, "pdl"), undefined);
-  assert.match(fivePercent.withheld.pdh ?? "", /missing/);
+  assert.equal(levelOf(fivePercent.book, "pdh_globex"), undefined);
+  assert.equal(levelOf(fivePercent.book, "pdl_globex"), undefined);
+  assert.match(fivePercent.withheld.pdh_globex ?? "", /missing/);
 
   // A single 16-minute gap (1.2% of bars) exceeds the 15-minute limit: withheld.
   const sixteenGap = pdhAt(priorOnly((time, date) => offsetOf(time, date) >= 300 && offsetOf(time, date) < 316));
-  assert.equal(levelOf(sixteenGap.book, "pdh"), undefined);
-  assert.match(sixteenGap.withheld.pdh ?? "", /longest gap 16 min/);
+  assert.equal(levelOf(sixteenGap.book, "pdh_globex"), undefined);
+  assert.match(sixteenGap.withheld.pdh_globex ?? "", /longest gap 16 min/);
 
   // A 15-minute gap is still inside the limit.
   const fifteenGap = pdhAt(priorOnly((time, date) => offsetOf(time, date) >= 300 && offsetOf(time, date) < 315));
-  assert.equal(levelOf(fifteenGap.book, "pdh")?.approx, true);
+  assert.equal(levelOf(fifteenGap.book, "pdh_globex")?.approx, true);
 });
 
 test("opening range exists only after its 15th bar closes and is withheld when incomplete", () => {
@@ -208,7 +208,7 @@ function ctxOf(series: ReturnType<typeof singleBar>, params: Record<string, Valu
 
 test("S5 level mode: 6.25 pt gap is 25 ticks, $31.25 per contract, 0.104 R at $300", () => {
   const series = singleBar(5000, 5001, 4999.5);
-  const ctx = ctxOf(series, { level: "pdl", toleranceTicks: 2 }, bookOf([["pdl", 4993.75]]));
+  const ctx = ctxOf(series, { level: "pdl_globex", toleranceTicks: 2 }, bookOf([["pdl_globex", 4993.75]]));
   assert.deepEqual(levelMap.preflight(ctx), { ok: true });
   const result = levelMap.compute(ctx);
   assert.equal(result.ok, true);
@@ -223,32 +223,32 @@ test("S5 level mode: 6.25 pt gap is 25 ticks, $31.25 per contract, 0.104 R at $3
 
 test("S5 level mode: touch is true when the bar range reaches the level ± tolerance", () => {
   const series = singleBar(5000, 5001, 4994);
-  const result = levelMap.compute(ctxOf(series, { level: "pdl", toleranceTicks: 2 }, bookOf([["pdl", 4993.75]])));
+  const result = levelMap.compute(ctxOf(series, { level: "pdl_globex", toleranceTicks: 2 }, bookOf([["pdl_globex", 4993.75]])));
   assert.equal(result.ok && result.values.touch, true);
 });
 
 test("S5 with a level that is not available yet is a counted no-level skip", () => {
   const series = singleBar(5000);
-  const result = levelMap.preflight(ctxOf(series, { level: "onh", toleranceTicks: 2 }, bookOf([["pdl", 4993.75]])));
+  const result = levelMap.preflight(ctxOf(series, { level: "onh", toleranceTicks: 2 }, bookOf([["pdl_globex", 4993.75]])));
   assert.equal(result.ok, false);
   if (!result.ok) assert.equal(result.reason, "no-level");
 });
 
 test("S5 context mode lists the nearest level above and below, signed in ticks", () => {
-  const levels = bookOf([["pdc", 5000], ["pdh", 5010], ["onh", 5018.25], ["pdl", 4993.75]]);
+  const levels = bookOf([["pdc", 5000], ["pdh_globex", 5010], ["onh", 5018.25], ["pdl_globex", 4993.75]]);
   const result = levelMap.compute(ctxOf(singleBar(5000), {}, levels));
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.values.nearestAboveKey, "pdc");
   assert.equal(result.values.nearestAboveTicks, 0);
-  assert.equal(result.values.nearestBelowKey, "pdl");
+  assert.equal(result.values.nearestBelowKey, "pdl_globex");
   assert.equal(result.values.nearestBelowTicks, -25);
   assert.equal(result.notes?.length, 4, "the full list is in notes");
-  assert.ok(result.notes?.includes("PDL -25 ticks"));
+  assert.ok(result.notes?.includes("PDL Globex -25 ticks"));
 });
 
 test("S5 context mode measures from the mark, not the decision close", () => {
-  const levels = bookOf([["pdh", 5010], ["onh", 5018.25], ["pdl", 4993.75]]);
+  const levels = bookOf([["pdh_globex", 5010], ["onh", 5018.25], ["pdl_globex", 4993.75]]);
   const result = levelMap.compute(ctxOf(singleBar(5000), {}, levels, { mark: { price: 5012, side: "long" } }));
   assert.equal(result.ok && result.values.nearestAboveKey, "onh");
   assert.equal(result.ok && result.values.nearestAboveTicks, 25);
@@ -261,7 +261,7 @@ test("S6 long: stop 2 ticks below the low, $10 per contract, 7 contracts at 0.25
   }));
   bars[13] = { ...bars[13], low: 5910.75 };
   const series = buildBarSeries("MES", bars);
-  const levels = bookOf([["pdh", 5905], ["onh", 5930.25]]);
+  const levels = bookOf([["pdh_globex", 5905], ["onh", 5930.25]]);
   const ctx = ctxOf(series, {}, levels, { i: 15, mark: { price: 5912.25, side: "long" } });
   assert.deepEqual(structureStop.preflight(ctx), { ok: true });
   const result = structureStop.compute(ctx);
@@ -275,7 +275,7 @@ test("S6 long: stop 2 ticks below the low, $10 per contract, 7 contracts at 0.25
   assert.equal(result.values.riskR, 0.233333);
   assert.equal(result.values.oversized, false);
   assert.equal(result.values["rrTo.onh"], 9, "(5930.25 − 5912.25) ÷ 2.00");
-  assert.equal(result.values["rrTo.pdh"], null, "pdh is below a long entry, so it is not a target");
+  assert.equal(result.values["rrTo.pdh_globex"], null, "pdh is below a long entry, so it is not a target");
 });
 
 test("S6 sizes from the fixed account R, not from the stop width", () => {
@@ -308,13 +308,13 @@ test("S6 short mirrors long: stop above the highest high, targets below", () => 
   }));
   bars[13] = { ...bars[13], high: 5889.75 };
   const series = buildBarSeries("MES", bars);
-  const levels = bookOf([["pdl", 5870.25], ["pdh", 5900]]);
+  const levels = bookOf([["pdl_globex", 5870.25], ["pdh_globex", 5900]]);
   const result = structureStop.compute(ctxOf(series, {}, levels, { i: 15, mark: { price: 5888.25, side: "short" } }));
   assert.equal(result.ok && result.values.stopPrice, 5890.25);
   assert.equal(result.ok && result.values.stopPoints, 2);
   assert.equal(result.ok && result.values.qtyAtRiskR, 7);
-  assert.equal(result.ok && result.values["rrTo.pdl"], 9, "(5888.25 − 5870.25) ÷ 2.00");
-  assert.equal(result.ok && result.values["rrTo.pdh"], null);
+  assert.equal(result.ok && result.values["rrTo.pdl_globex"], 9, "(5888.25 − 5870.25) ÷ 2.00");
+  assert.equal(result.ok && result.values["rrTo.pdh_globex"], null);
 });
 
 // ---- Known-at harness for both skills ----
@@ -344,7 +344,7 @@ test("registry exposes both skills with unique output keys matching their values
     assert.equal(meta.kind, "feature");
     assert.equal(new Set(meta.outputs.map((output) => output.key)).size, meta.outputs.length);
   }
-  const ctx = ctxOf(singleBar(5000), {}, bookOf([["pdl", 4993.75]]), { mark: { price: 5000, side: "long" } });
+  const ctx = ctxOf(singleBar(5000), {}, bookOf([["pdl_globex", 4993.75]]), { mark: { price: 5000, side: "long" } });
   const result = levelMap.compute(ctx);
   assert.equal(result.ok, true);
   if (result.ok) {
@@ -352,4 +352,25 @@ test("registry exposes both skills with unique output keys matching their values
       assert.ok(levelMap.meta.outputs.some((output) => output.key === key), `undeclared output ${key}`);
     }
   }
+});
+
+test("prior-day extremes carry their scope: an overnight print moves Globex, not RTH", () => {
+  const series = buildSessions([PRIOR, MONDAY], {
+    patch: patchOf([
+      [at(PRIOR, 3 * 60), { high: 5200 }],   // overnight, inside the prior Globex session only
+      [at(PRIOR, 4 * 60), { low: 4800 }],
+      [at(PRIOR, 10 * 60), { high: 5100 }],  // inside the prior RTH
+      [at(PRIOR, 11 * 60), { low: 4900 }],
+    ]),
+  });
+  const book = levelBookAt(createLevelIndex(series), series.byTime.get(at(MONDAY, 10 * 60))!);
+  assert.equal(levelOf(book, "pdh_globex")?.value, 5200);
+  assert.equal(levelOf(book, "pdl_globex")?.value, 4800);
+  assert.equal(levelOf(book, "pdh_rth")?.value, 5100);
+  assert.equal(levelOf(book, "pdl_rth")?.value, 4900);
+  assert.equal(levelOf(book, "pdh_globex")?.label, "PDH Globex");
+  assert.equal(levelOf(book, "pdh_rth")?.label, "PDH RTH");
+  assert.equal(canonicalLabLevelKey("pdh"), "pdh_globex", "a saved recipe's bare pdh meant Globex");
+  assert.equal(canonicalLabLevelKey("pdh_rth"), "pdh_rth");
+  assert.equal(canonicalLabLevelKey("nope"), null);
 });

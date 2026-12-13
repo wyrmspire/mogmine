@@ -90,7 +90,7 @@ test("a missing Monday leaves PDH, PDL, ONH and ONL computed and week levels not
   const report = tradeLevelReport(trade, prior, today, [null, earlier.tue]);
   assert.ok(report);
   const keys = report.levels.map((level) => level.key);
-  for (const key of ["pdh", "pdl", "onh", "onl"] as const) assert.ok(keys.includes(key), `${key} should compute`);
+  for (const key of ["pdh_globex", "pdl_globex", "onh", "onl"] as const) assert.ok(keys.includes(key), `${key} should compute`);
   assert.ok(!keys.includes("week_high") && !keys.includes("week_low"));
   const withheld = (key: string) => report.withheld.find((item) => item.key === key)?.reason;
   assert.equal(withheld("week_high"), "not-loaded");
@@ -103,7 +103,7 @@ test("a Monday on 5m bars while prior is 1m is dropped: PDH/PDL still compute, w
   const report = tradeLevelReport(trade, prior, today, [monday5m, earlier.tue]);
   assert.ok(report);
   const keys = report.levels.map((level) => level.key);
-  assert.ok(keys.includes("pdh") && keys.includes("pdl") && keys.includes("onh") && keys.includes("onl"));
+  assert.ok(keys.includes("pdh_globex") && keys.includes("pdl_globex") && keys.includes("onh") && keys.includes("onl"));
   assert.equal(report.withheld.find((item) => item.key === "week_high")?.reason, "not-loaded");
 });
 

@@ -273,8 +273,8 @@ test("levelReach: reached on the bar that touches the level, with minutes from t
     [100, 100.5, 99.75, 100.25],
     [100.25, 100.75, 99.75, 100.5], // high 100.75 touches the pdh
   ]);
-  const levels = bookWith(T0, [{ key: "pdh", value: 100.75, availableAt: T0 - BAR_MS }]);
-  const params = { side: "long", stop: 99, level: "pdh", maxHoldMinutes: 60, flatMinuteEt: 1019 };
+  const levels = bookWith(T0, [{ key: "pdh_globex", value: 100.75, availableAt: T0 - BAR_MS }]);
+  const params = { side: "long", stop: 99, level: "pdh_globex", maxHoldMinutes: 60, flatMinuteEt: 1019 };
   const result = levelReach.compute(ctxFor(series, 0, params, levels));
   assert.deepEqual(result, {
     ok: true,
@@ -285,8 +285,8 @@ test("levelReach: reached on the bar that touches the level, with minutes from t
 });
 
 test("levelReach: a level reached only after the stop is not reached, and a stop in the touch bar wins", () => {
-  const levels = bookWith(T0, [{ key: "pdh", value: 100.75, availableAt: T0 - BAR_MS }]);
-  const params = { side: "long", stop: 99, level: "pdh", maxHoldMinutes: 60, flatMinuteEt: 1019 };
+  const levels = bookWith(T0, [{ key: "pdh_globex", value: 100.75, availableAt: T0 - BAR_MS }]);
+  const params = { side: "long", stop: 99, level: "pdh_globex", maxHoldMinutes: 60, flatMinuteEt: 1019 };
   const afterStop = seriesOf([
     [100, 100.25, 99.75, 100],
     [100, 100.25, 98.75, 99.25], // stop first
@@ -305,18 +305,18 @@ test("levelReach: a level reached only after the stop is not reached, and a stop
 
 test("levelReach: missing, not-yet-known and wrong-side levels are reported, never guessed", () => {
   const series = seriesOf([[100, 100.25, 99.75, 100], [100, 100.5, 99.75, 100.25]]);
-  const params = { side: "long", stop: 99, level: "pdh", maxHoldMinutes: 60, flatMinuteEt: 1019 };
+  const params = { side: "long", stop: 99, level: "pdh_globex", maxHoldMinutes: 60, flatMinuteEt: 1019 };
 
   const missing = levelReach.compute(ctxFor(series, 0, params, emptyBook(T0)));
   assert.equal(missing.ok, false);
   if (!missing.ok) assert.equal(missing.reason, "no-level");
 
-  const later = bookWith(T0, [{ key: "pdh", value: 100.75, availableAt: T0 + 2 * BAR_MS }]);
+  const later = bookWith(T0, [{ key: "pdh_globex", value: 100.75, availableAt: T0 + 2 * BAR_MS }]);
   const notYet = levelReach.compute(ctxFor(series, 0, params, later));
   assert.equal(notYet.ok, false);
   if (!notYet.ok) assert.equal(notYet.reason, "not-known-yet");
 
-  const wrongSide = bookWith(T0, [{ key: "pdh", value: 99.5, availableAt: T0 - BAR_MS }]);
+  const wrongSide = bookWith(T0, [{ key: "pdh_globex", value: 99.5, availableAt: T0 - BAR_MS }]);
   assert.deepEqual(levelReach.compute(ctxFor(series, 0, params, wrongSide)), {
     ok: true,
     values: { levelPrice: 99.5, levelOnTargetSide: false, reached: null, minutesToReach: null },
@@ -395,9 +395,9 @@ test("a series that ends at the exit: levelReach answers from the bars it has, b
     [99.25, 99.5, 98.75, 99],
     [99, 99.25, 98.5, 98.75],
   ]);
-  const book = bookWith(T0, [{ key: "pdl", value: 99, availableAt: T0 }]);
+  const book = bookWith(T0, [{ key: "pdl_globex", value: 99, availableAt: T0 }]);
   const reach = levelReach.compute(ctxFor(series, 0,
-    { side: "short", stop: 101, level: "pdl", maxHoldMinutes: 60, flatMinuteEt: 1019 }, book));
+    { side: "short", stop: 101, level: "pdl_globex", maxHoldMinutes: 60, flatMinuteEt: 1019 }, book));
   assert.ok(reach.ok);
   if (reach.ok) assert.equal(reach.values.reached, true);
   const bracket = bracketOutcome.compute(ctxFor(series, 0,
@@ -489,8 +489,8 @@ test("bracketOutcome and levelReach refuse a stop on the wrong side of the entry
     [99.75, 100, 99.25, 99.5],
   ]);
   const book = bookWith(T0, [
-    { key: "pdh", value: 101, availableAt: T0 },
-    { key: "pdl", value: 99, availableAt: T0 },
+    { key: "pdh_globex", value: 101, availableAt: T0 },
+    { key: "pdl_globex", value: 99, availableAt: T0 },
   ]);
   // Long entry 100 with the stop above it (101); short entry 100 with the stop below it (99).
   for (const [side, stop] of [["long", 101], ["short", 99]] as const) {
@@ -502,7 +502,7 @@ test("bracketOutcome and levelReach refuse a stop on the wrong side of the entry
       assert.match(bracket.detail, /stop/i);
     }
     const reach = levelReach.compute(ctxFor(series, 0,
-      { side, stop, level: side === "long" ? "pdh" : "pdl", maxHoldMinutes: 2, flatMinuteEt: 1019 }, book));
+      { side, stop, level: side === "long" ? "pdh_globex" : "pdl_globex", maxHoldMinutes: 2, flatMinuteEt: 1019 }, book));
     assert.equal(reach.ok, false, `${side} wrong-side stop must refuse`);
     if (!reach.ok) {
       assert.equal(reach.reason, "bad-params");
@@ -518,13 +518,13 @@ test("levelReach refuses a missing or zero stop instead of evaluating against st
     [99.75, 101.25, 99.25, 100.5],
   ]);
   const book = bookWith(T0, [
-    { key: "pdh", value: 101, availableAt: T0 },
-    { key: "pdl", value: 99, availableAt: T0 },
+    { key: "pdh_globex", value: 101, availableAt: T0 },
+    { key: "pdl_globex", value: 99, availableAt: T0 },
   ]);
   for (const side of ["long", "short"] as const) {
     for (const stop of [undefined, 0] as const) {
       const params: Record<string, Value> = {
-        side, level: side === "long" ? "pdh" : "pdl", maxHoldMinutes: 5, flatMinuteEt: 1019,
+        side, level: side === "long" ? "pdh_globex" : "pdl_globex", maxHoldMinutes: 5, flatMinuteEt: 1019,
       };
       if (stop !== undefined) params.stop = stop;
       const ctx = ctxFor(series, 0, params, book);
@@ -544,7 +544,7 @@ test("levelReach refuses a missing or zero stop instead of evaluating against st
   }
   // A valid stop still answers (control): pdh 101 is touched on the third bar.
   const okRun = levelReach.compute(ctxFor(series, 0,
-    { side: "long", stop: 99, level: "pdh", maxHoldMinutes: 5, flatMinuteEt: 1019 }, book));
+    { side: "long", stop: 99, level: "pdh_globex", maxHoldMinutes: 5, flatMinuteEt: 1019 }, book));
   assert.equal(okRun.ok, true);
   if (okRun.ok) assert.equal(okRun.values.reached, true);
 });

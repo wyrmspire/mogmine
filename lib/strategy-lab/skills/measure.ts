@@ -22,6 +22,7 @@ import type {
   BarSeries, LabLevel, LevelKey, Outcome, OutcomeExitReason, ParamSpec, Skill, SkillContext, SkillMeta,
   SkillResult, SkipReason, Value,
 } from "../types.ts";
+import { canonicalLabLevelKey } from "../levels.ts";
 
 const BAR_MS = 60_000;
 const MAX_GAP_MS = 15 * BAR_MS;
@@ -29,7 +30,7 @@ const DAY_MINUTES = 1440;
 const MAX_HOLD_MINUTES = DAY_MINUTES;
 
 export const LEVEL_KEYS: readonly LevelKey[] = [
-  "pdh", "pdl", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
+  "pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
   "vwap_globex", "vwap_rth", "or_high", "or_low", "or_mid",
 ];
 
@@ -370,7 +371,7 @@ const reachMeta: SkillMeta = {
   params: [
     SIDE_PARAM,
     STOP_PARAM,
-    { key: "level", type: "enum", default: "pdh", options: LEVEL_KEYS, label: "Level" },
+    { key: "level", type: "enum", default: "pdh_globex", options: LEVEL_KEYS, label: "Level" },
     HOLD_PARAM,
     FLAT_PARAM,
   ],
@@ -385,8 +386,10 @@ const reachMeta: SkillMeta = {
   warnings: [AFTER_ENTRY_WARNING],
 };
 
-function isLevelKey(value: Value): value is LevelKey {
-  return typeof value === "string" && (LEVEL_KEYS as readonly string[]).includes(value);
+/** Canonical level key for a param value, resolving the legacy `pdh`/`pdl` Globex aliases. */
+function levelKeyOf(value: Value): LevelKey | null {
+  const key = canonicalLabLevelKey(value);
+  return key !== null && LEVEL_KEYS.includes(key) ? key : null;
 }
 
 function levelReachCompute(ctx: SkillContext): SkillResult {
@@ -398,14 +401,15 @@ function levelReachCompute(ctx: SkillContext): SkillResult {
   const maxHold = numberParam(p, "maxHoldMinutes");
   const flat = numberParam(p, "flatMinuteEt");
   const { series, i, spec } = ctx;
-  if (side === null || maxHold === null || flat === null || !isLevelKey(p.level)) {
+  const levelKey = levelKeyOf(p.level);
+  if (side === null || maxHold === null || flat === null || levelKey === null) {
     return { ok: false, reason: "bad-params", detail: "Level reach parameters are missing or invalid." };
   }
   const decision = series.time[i] + BAR_MS;
-  const level: LabLevel | undefined = ctx.levels.byKey.get(p.level);
-  if (!level) return { ok: false, reason: "no-level", detail: `${p.level} is not in the level book.` };
+  const level: LabLevel | undefined = ctx.levels.byKey.get(levelKey);
+  if (!level) return { ok: false, reason: "no-level", detail: `${levelKey} is not in the level book.` };
   if (level.availableAt > decision) {
-    return { ok: false, reason: "not-known-yet", detail: `${p.level} is not known at the decision time.` };
+    return { ok: false, reason: "not-known-yet", detail: `${levelKey} is not known at the decision time.` };
   }
   const geo = geometry(series, i, side, stop, spec.tickSize);
   if (!geo) return { ok: false, reason: "bad-params", detail: "Stop must sit behind the entry, on the tick grid." };
@@ -448,7 +452,7 @@ export const levelReach: Skill = {
     const stopParsed = stopFrom(ctx.params, "levelReach");
     if (!stopParsed.ok) return stopParsed;
     const p = withDefaults(reachMeta.params, ctx.params);
-    return isLevelKey(p.level)
+    return levelKeyOf(p.level) !== null
       ? { ok: true }
       : { ok: false, reason: "bad-params", detail: "Level reach parameters are missing or invalid." };
   },

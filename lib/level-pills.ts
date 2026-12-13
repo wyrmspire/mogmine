@@ -63,7 +63,7 @@ function clusters(lines: readonly LevelLine[]): LevelLine[][] {
 
 /**
  * Pills for the right edge. Each anchor is its own pill; level lines within `MERGE_TICKS` of an anchor fold into
- * it (`Key 7389.75 · PDH / RTH high`). Other lines merge with each other. A merged pill shows the price of its most
+ * it (`Key 7389.75 · PDH Globex / PDH RTH`). Other lines merge with each other. A merged pill shows the price of its most
  * important member (planned first, then nearest the reference); the other members follow after ` · `.
  */
 export function levelPills(

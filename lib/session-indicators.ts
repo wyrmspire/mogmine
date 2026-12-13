@@ -30,8 +30,11 @@ const MINUTE_MS = 60_000;
 const VALUE_AREA_FRACTION = 0.7;
 /** VW-2: limits on the total missing share and longest continuous gap. */
 export const VWAP_TOLERANCE = { maxMissingShare: 0.03, maxGapMinutes: 15 } as const;
+// Prior-day extremes are scope-explicit, as in lib/levels.ts: `_globex` spans the whole prior
+// Globex session, `_rth` only its RTH hours. No bare `pdh`/`pdl` exists.
 const LABELS = {
-  pdh: "PDH", pdl: "PDL", pdc: "PDC", onh: "ONH", onl: "ONL",
+  pdh_globex: "PDH Globex", pdl_globex: "PDL Globex", pdh_rth: "PDH RTH", pdl_rth: "PDL RTH",
+  pdc: "PDC", onh: "ONH", onl: "ONL",
   week_high: "Wk high", week_low: "Wk low", poc: "POC", vah: "VAH", val: "VAL",
 } as const;
 type LevelKey = keyof typeof LABELS;
@@ -237,6 +240,7 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   const prior = equityIndexSessionBounds(priorDate);
   const read = (from: number, to: number) => readSessionWindow(index, from, to, asOf, barMs);
   const previousDay = read(prior.open, prior.close);
+  const previousRth = read(prior.rthOpen, prior.rthClose);
   const overnight = read(today.open, today.rthOpen);
   const anchored = anchor === "rth" ? read(today.rthOpen, today.rthClose) : read(today.open, today.close);
   const weekWindows: Window[] = [];
@@ -259,7 +263,8 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
     add(highKey, high.high, high.time, availableAt, !coverage.complete);
     add(lowKey, low.low, low.time, availableAt, !coverage.complete);
   };
-  if (previousDay.coverage.complete && previousDay.coverage.to === prior.close) addExtremes(previousDay, "pdh", "pdl");
+  if (previousDay.coverage.complete && previousDay.coverage.to === prior.close) addExtremes(previousDay, "pdh_globex", "pdl_globex");
+  if (previousRth.coverage.complete && previousRth.coverage.to === prior.rthClose) addExtremes(previousRth, "pdh_rth", "pdl_rth");
   if (overnight.coverage.expectedBars > 0 && overnight.coverage.to === today.rthOpen
     && (overnight.coverage.complete || overnight.bars.length > 0)) addExtremes(overnight, "onh", "onl");
   if (week.coverage.complete && week.coverage.expectedBars > 0 && week.coverage.to === anchored.coverage.to) addExtremes(week, "week_high", "week_low");
@@ -268,6 +273,13 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   }
 
   const gaps = gapMetrics(anchored, barMs, today.rthOpen, Math.min(today.rthClose, asOf));
+  // Week gaps are counted per session window: the merged week spans the daily maintenance
+  // break, which is not missing data.
+  const weekGapParts = weekWindows.map((window) => gapMetrics(window, barMs, today.rthOpen, Math.min(today.rthClose, asOf)));
+  const weekGaps = {
+    missingBars: weekGapParts.reduce((sum, part) => sum + part.missingBars, 0),
+    longestGapMin: Math.max(0, ...weekGapParts.map((part) => part.longestGapMin)),
+  };
   const volumesUsable = anchored.bars.every(({ volume }) => Number.isFinite(volume) && volume >= 0);
   const partial = !anchored.coverage.complete;
   const tolerated = anchor === "globex" && gapPolicy === "globex-tolerant" && anchored.coverage.expectedBars > 0
@@ -281,6 +293,9 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   const profile = (strictUsable || (!anchored.coverage.complete && anchored.bars.length > 0)) && volumesUsable && anchored.bars.some(({ volume }) => volume > 0)
     ? volumeProfile(anchored.bars, spec.tickSize) : null;
   const weekVwap = week.bars.length && volumesUsable ? weeklyVwap(week.bars, barMs) : [];
+  // A week with missing bars (an earlier session not loaded, a gap) anchors from what is present;
+  // say so on every point instead of presenting it as the full-week VWAP.
+  if (!week.coverage.complete) for (const point of weekVwap) point.partial = true;
   const overnightVwapPoints = overnight.bars.length && volumesUsable
     ? overnightVwap(overnight.bars, barMs, today.open, today.rthOpen) : [];
   const openingRange15 = openingRange(anchored.bars, today.rthOpen, barMs, 15);
@@ -299,8 +314,9 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
     coverage: {
       anchored: { ...anchored.coverage, ...gaps, approximate: partial && vwap.length > 0, partial },
       previousDay: { ...previousDay.coverage, partial: !previousDay.coverage.complete },
+      previousRth: { ...previousRth.coverage, partial: !previousRth.coverage.complete },
       overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
-      week: { ...week.coverage, partial: !week.coverage.complete },
+      week: { ...week.coverage, missingBars: weekGaps.missingBars, longestGapMin: weekGaps.longestGapMin, partial: !week.coverage.complete },
     },
     vwap, vwapBands, weeklyVwap: weekVwap, overnightVwap: overnightVwapPoints,
     valueArea: profile, openingRange: { fifteen: openingRange15, thirty: openingRange30 }, levels,

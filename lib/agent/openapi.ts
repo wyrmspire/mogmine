@@ -327,7 +327,8 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
           description:
             "symbol MES or MNQ (MES reads MES=F). session_date is the trading day (YYYY-MM-DD). as_of is an ISO time with a zone, not in " +
             "the future; it defaults to now. Only 1m bars that had closed by as_of are used, so nothing after it can leak in. " +
-            "computed: the LV-1 levels (PDH, PDL, RTH open/high/low, 3 PM close, Globex open, ONH, ONL, week high and low, and the " +
+            "computed: the LV-1 levels (pdh_globex/pdl_globex over the whole prior Globex session, pdh_rth/pdl_rth over its RTH hours only, " +
+            "prior RTH open, 3 PM close, Globex open, ONH, ONL, week high and low, and the " +
             "ADR bands \u2014 ADR High, ADR Low and the inner bands, from the average range of the 14 completed sessions before " +
             "session_date), each with value, formed_at and the coverage of its window. withheld: each level that cannot be stated " +
             "yet, with a reason (gaps, no-bars, not-loaded, needs-1m, not-yet, no-settlement) and missing_bars; the ADR bands are withheld with " +
@@ -336,7 +337,8 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             "owner's plan levels for the date as they stood at as_of, with plan_id, plan_name, revision_id (null when the current levels " +
             "were in force) and role (level, zone_low or zone_high). vwap.rth: Session VWAP from 09:30 ET, strict (approximate is always " +
             "false). vwap.globex: VWAP from 18:00 ET, approximate true when small overnight gaps were tolerated (at most 3% of expected " +
-            "bars, a single gap of at most 15 minutes, none after 09:30 ET). A value is null with unavailable_reason not-yet or gaps. " +
+            "bars, a single gap of at most 15 minutes, none after 09:30 ET). vwap.weekly: VWAP from Monday's 18:00 ET Globex open, " +
+            "approximate true when any bar of the week so far is missing, with the week's coverage. A value is null with unavailable_reason not-yet or gaps. " +
             "provenance: provider, timeframe, levels_calc_version (lv-1), indicators_calc_version, as_of and session_date. " +
             "Upstream Yahoo calls share the candle limit (429 when exceeded). Nothing is stored.",
           scope: "read",

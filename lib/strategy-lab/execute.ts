@@ -7,7 +7,7 @@
 // bars closed by its exit time, never later. A bar after the cutoff is dropped before the series is built, so passing
 // future bars cannot change a result.
 
-import { createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
+import { canonicalLabLevelKey, createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
 import { getSkill } from "./registry.ts";
 import { SERVER_SKILLS } from "./registry-server.ts";
 import type { SkillRegistry } from "./registry.ts";
@@ -148,9 +148,12 @@ export function executeSkills(input: ExecuteInput): ExecuteOutcome {
           : `Unknown parameter "${key}" for ${ref}. Declared: ${meta.params.map((p) => p.key).join(", ")}.` });
         continue;
       }
-      const problem = checkValue(spec, value);
+      // Legacy level keys (`pdh`) meant the Globex scope; normalize before the enum check.
+      const canonical = key === "level" ? canonicalLabLevelKey(value) : null;
+      const normalized = canonical && (spec.options ?? []).includes(canonical) ? canonical : value;
+      const problem = checkValue(spec, normalized);
       if (problem) errors.push({ skill: ref, message: `${ref}: ${problem}.` });
-      else effective[key] = value as Value;
+      else effective[key] = normalized as Value;
     }
     if (meta.knownAt === "after-entry" && !input.trade) {
       errors.push({ skill: ref, message: `${ref} is an after-entry measure: it needs a closed trade (send trade_id). It cannot be run at a point in time.` });

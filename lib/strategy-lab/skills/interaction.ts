@@ -7,9 +7,10 @@ import { getCanonicalLevels, loadBridgeLevelsetForRequest } from "../../bridge-a
 import { sessionDate } from "../../session.ts";
 import type { AggregatedBar, LevelKey, Skill, SkillContext, SkillPreflight, SkillResult } from "../types.ts";
 import { levelInteractionMeta } from "./server-metas.ts";
+import { canonicalLabLevelKey } from "../levels.ts";
 export { levelInteractionMeta } from "./server-metas.ts";
 
-const LEVELS = ["pdh", "pdl", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
+const LEVELS = ["pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
 const FIVE = 300_000;
 const position = (price: number, level: number) => price > level ? "above" : price < level ? "below" : "at_line";
 
@@ -43,11 +44,12 @@ function resolveLevel(ctx: SkillContext, key: unknown): { value: number; availab
     if (!found) return { ok: false, reason: "no-level", detail: `${key} is not present in Bridge levelset ${bridgeId}.` };
     return { value: found.price, availableAt: found.availableAt, approx: false };
   }
-  if (typeof key !== "string" || !LEVELS.includes(key as typeof LEVELS[number])) {
+  const canonical = canonicalLabLevelKey(key);
+  if (canonical === null || !LEVELS.includes(canonical as typeof LEVELS[number])) {
     return { ok: false, reason: "bad-params", detail: "Choose an existing static level; moving VWAP and week extrema are excluded." };
   }
-  const level = ctx.levels.byKey.get(key as LevelKey);
-  if (!level) return { ok: false, reason: "no-level", detail: `${key} is unavailable; no level is inferred.` };
+  const level = ctx.levels.byKey.get(canonical);
+  if (!level) return { ok: false, reason: "no-level", detail: `${canonical} is unavailable; no level is inferred.` };
   return { value: level.value, availableAt: level.availableAt, approx: level.approx ?? false };
 }
 

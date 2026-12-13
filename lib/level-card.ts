@@ -29,7 +29,7 @@ export interface LevelCardView {
   members: LevelCardMember[];
 }
 
-/** `PDL / ADR Low` reads as `PDL · ADR Low` in the card. */
+/** `PDL Globex / ADR Low` reads as `PDL Globex · ADR Low` in the card. */
 export const displayLevelNames = (names: string) => names.replace(/ \/ /g, " · ");
 
 function sourceOf(line: LevelLine): string {

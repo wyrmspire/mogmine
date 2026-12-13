@@ -230,7 +230,7 @@ test("entryVolume: fewer than 20 valid bars for the median is warmup", () => {
 // V3 volumeAtLevel
 // ---------------------------------------------------------------------------
 
-const PDH: LabLevel = { key: "pdh", value: 100, availableAt: Date.parse("2026-07-13T13:30:00Z") };
+const PDH: LabLevel = { key: "pdh_globex", value: 100, availableAt: Date.parse("2026-07-13T13:30:00Z") };
 
 /** One 1m bar per entry: "T" trades through 100 ± 0.5, "N" trades well away, "M" is a missing-volume touch. */
 function visitSeries(pattern: string, from = "09:30") {
@@ -255,27 +255,27 @@ function visitSeries(pattern: string, from = "09:30") {
 test("volumeAtLevel: two visits separated by three non-touching bars count as two touches", () => {
   const series = visitSeries("TTNNNTN");
   const i = series.time.length - 1;
-  const result = expectOk(volumeAtLevelSkill.compute(ctxAt(series, i, { level: "pdh" }, [PDH])));
+  const result = expectOk(volumeAtLevelSkill.compute(ctxAt(series, i, { level: "pdh_globex" }, [PDH])));
   assert.equal(result.values.touches, 2);
   assert.equal(result.values.volume, 300);
   assert.equal(result.values.volumeShare, 300 / 700);
   assert.equal(result.values.volumeShareBucket, "mid");
-  assertNoLookahead(volumeAtLevelSkill, ctxAt(series, i, { level: "pdh" }, [PDH]));
+  assertNoLookahead(volumeAtLevelSkill, ctxAt(series, i, { level: "pdh_globex" }, [PDH]));
 });
 
 test("volumeAtLevel: adjacent touches and two-bar gaps are one touch", () => {
   const adjacent = visitSeries("TTT");
-  const oneVisit = expectOk(volumeAtLevelSkill.compute(ctxAt(adjacent, 2, { level: "pdh" }, [PDH])));
+  const oneVisit = expectOk(volumeAtLevelSkill.compute(ctxAt(adjacent, 2, { level: "pdh_globex" }, [PDH])));
   assert.equal(oneVisit.values.touches, 1);
 
   const twoBarGap = visitSeries("TNNT");
-  const merged = expectOk(volumeAtLevelSkill.compute(ctxAt(twoBarGap, 3, { level: "pdh" }, [PDH])));
+  const merged = expectOk(volumeAtLevelSkill.compute(ctxAt(twoBarGap, 3, { level: "pdh_globex" }, [PDH])));
   assert.equal(merged.values.touches, 1);
 });
 
 test("volumeAtLevel: a missing-volume bar is excluded and noted, and does not break a visit", () => {
   const series = visitSeries("TMNNT");
-  const result = expectOk(volumeAtLevelSkill.compute(ctxAt(series, 4, { level: "pdh" }, [PDH])));
+  const result = expectOk(volumeAtLevelSkill.compute(ctxAt(series, 4, { level: "pdh_globex" }, [PDH])));
   // The M bar is excluded entirely, so only two non-touching bars separate the visits: one touch.
   assert.equal(result.values.touches, 1);
   assert.equal(result.values.volume, 200);
@@ -284,14 +284,14 @@ test("volumeAtLevel: a missing-volume bar is excluded and noted, and does not br
 
 test("volumeAtLevel: no level in the book is no-level, a later level is not-known-yet, RTH before 09:30 is out-of-session", () => {
   const series = visitSeries("TTNN");
-  expectSkip(volumeAtLevelSkill.compute(ctxAt(series, 3, { level: "pdh" }, [])), "no-level");
+  expectSkip(volumeAtLevelSkill.compute(ctxAt(series, 3, { level: "pdh_globex" }, [])), "no-level");
 
   const later: LabLevel = { ...PDH, availableAt: series.time[3] + 10 * MINUTE };
-  expectSkip(volumeAtLevelSkill.compute(ctxAt(series, 3, { level: "pdh" }, [later])), "not-known-yet");
+  expectSkip(volumeAtLevelSkill.compute(ctxAt(series, 3, { level: "pdh_globex" }, [later])), "not-known-yet");
 
   const premarket = visitSeries("TT", "07:00");
   const early: LabLevel = { ...PDH, availableAt: 0 };
-  expectSkip(volumeAtLevelSkill.compute(ctxAt(premarket, 1, { level: "pdh", since: "rth" }, [early])), "out-of-session");
+  expectSkip(volumeAtLevelSkill.compute(ctxAt(premarket, 1, { level: "pdh_globex", since: "rth" }, [early])), "out-of-session");
 });
 
 test("volumeAtLevel: is degraded, carries the whole-bar warning, and rejects an unknown level key", () => {
@@ -377,7 +377,7 @@ test("every skill is no-lookahead at several decision bars when future bars are 
     ...minuteBars("2026-07-14", "09:30", 10, 50),
   ];
   const series = buildBarSeries("MES", future);
-  const level: LevelKey = "pdh";
+  const level: LevelKey = "pdh_globex";
   const levels = [{ key: level, value: 100, availableAt: 0 }];
   for (const skill of [rvolSkill, volumeSpikeSkill, entryVolumeSkill]) {
     for (const i of [series.time.length - 40, series.time.length - 12, series.time.length - 1]) {

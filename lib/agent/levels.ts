@@ -99,7 +99,7 @@ export interface AgentLevelsPayload {
   /** Today's RTH extremes up to `as_of`. Not an LV-1 level (LV-1 reads the prior RTH); it shows the cutoff at work. */
   session_so_far: { rth_high: { price: number; formed_at: string } | null; rth_low: { price: number; formed_at: string } | null };
   planned: PlannedLevelOut[];
-  vwap: { rth: VwapOut; globex: VwapOut };
+  vwap: { rth: VwapOut; globex: VwapOut; weekly: VwapOut };
   /** IN-3: the 200 EMA on 1m closes at `as_of` (the last bar that had closed by then). Null value when warm-up is short. */
   ema200: Ema200Out;
   provenance: {
@@ -130,8 +130,8 @@ function windowCoverage(key: ComputedLevelType, coverage: LevelCoverage): Window
   const single = (window: WindowCoverageOut["window"], cov: { expectedBars: number; presentBars: number; complete: boolean }) => ({
     window, expected_bars: cov.expectedBars, present_bars: cov.presentBars, complete: cov.complete,
   });
-  if (key === "pdh" || key === "pdl" || key === "pdc" || key === "pp" || key === "r1" || key === "s1" || key === "r2" || key === "s2") return single("prior session", coverage.previous);
-  if (key.startsWith("rth_")) return single("prior RTH", coverage.rth);
+  if (key === "pdh_globex" || key === "pdl_globex" || key === "pdc" || key === "pp" || key === "r1" || key === "s1" || key === "r2" || key === "s2") return single("prior session", coverage.previous);
+  if (key === "pdh_rth" || key === "pdl_rth" || key.startsWith("rth_")) return single("prior RTH", coverage.rth);
   if (key === "globex_open" || key === "onh" || key === "onl") return single("overnight", coverage.overnight);
   if (key.startsWith("adr_")) {
     const adr = coverage.adr;
@@ -251,6 +251,27 @@ export async function buildAgentLevels(
   const rthExtremes = extremeOf(rthBars);
 
   // Session VWAP. Before today's open there is no session to read, and the indicators would name the wrong session.
+  // Weekly VWAP anchors at Monday's Globex open over the same loaded bars (earlier week days included);
+  // a week with missing bars reports approximate with its coverage instead of posing as complete.
+  const weeklyVwap = (): VwapOut => {
+    if (asOfMs < today.open) return { value: null, approximate: false, unavailable_reason: "not-yet", coverage: null };
+    const result = computeSessionIndicators(extractBars, { symbol, timeframe: "1m", asOf: cutoff, anchor: "globex", gapPolicy: "available" });
+    if (!result) return { value: null, approximate: false, unavailable_reason: "gaps", coverage: null };
+    const point = result.weeklyVwap.at(-1);
+    const cov = result.coverage.week;
+    return {
+      value: point?.value ?? null,
+      approximate: point !== undefined && (point.partial === true || !cov.complete),
+      unavailable_reason: point !== undefined ? null : cov.expectedBars === 0 ? "not-yet" : "gaps",
+      coverage: {
+        expected_bars: cov.expectedBars,
+        present_bars: cov.presentBars,
+        missing_bars: cov.missingBars,
+        longest_gap_min: cov.longestGapMin,
+        complete: cov.complete,
+      },
+    };
+  };
   const vwap = (anchor: "rth" | "globex", gapPolicy: GapPolicy): VwapOut => {
     if (asOfMs < today.open) return { value: null, approximate: false, unavailable_reason: "not-yet", coverage: null };
     const result = computeSessionIndicators(bars, { symbol, timeframe: "1m", asOf: cutoff, anchor, gapPolicy });
@@ -312,6 +333,7 @@ export async function buildAgentLevels(
       vwap: {
         rth: vwap("rth", "complete"),
         globex: vwap("globex", "globex-tolerant"),
+        weekly: weeklyVwap(),
       },
       ema200,
       provenance: {

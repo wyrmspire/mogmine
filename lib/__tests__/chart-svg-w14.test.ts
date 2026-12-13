@@ -88,7 +88,7 @@ const TRADE = {
   id: "t1", symbol: "MES", direction: "SHORT", entry_time: "2026-11-23T15:00:00.000Z", exit_time: "2026-11-23T15:20:00.000Z",
   entry_price: 6001, exit_price: 5998, stop_loss_price: 6004, initial_stop_price: 6003, planned_target_price: 5996, quantity: 3,
 } as unknown as TradeRecord;
-const PAYLOAD = { computed: [{ key: "pdh", label: "PDH", value: 6001, formed_at: null, coverage: {} }], withheld: [] } as unknown as AgentLevelsPayload;
+const PAYLOAD = { computed: [{ key: "pdh_globex", label: "PDH", value: 6001, formed_at: null, coverage: {} }], withheld: [] } as unknown as AgentLevelsPayload;
 
 // ---- the two production breaks: the default lookups read the record, not the envelope ---------------------------
 
@@ -202,7 +202,7 @@ test("symbol: a caller symbol that mismatches the stored trade is rejected; the 
 
 test("levels: with a trade, canonical levels resolve at entry by default and are stamped verified", async () => {
   const asks: string[] = [];
-  const { res, json } = await run({ trade_id: "t1", layers: { levels: [{ key: "pdh" }, { price: 5997, label: "mine", role: "support" }] } }, {
+  const { res, json } = await run({ trade_id: "t1", layers: { levels: [{ key: "pdh_globex" }, { price: 5997, label: "mine", role: "support" }] } }, {
     loadTrade: async () => TRADE,
     resolveLevels: async (q: { asOfIso: string }) => { asks.push(q.asOfIso); return PAYLOAD; },
   });
@@ -221,7 +221,7 @@ test("levels: with a trade, canonical levels resolve at entry by default and are
 
 test("levels: chart_end resolution with a trade is labelled hindsight", async () => {
   const asks: string[] = [];
-  const { res, json } = await run({ trade_id: "t1", levels_at: "chart_end", layers: { levels: [{ key: "pdh" }] } }, {
+  const { res, json } = await run({ trade_id: "t1", levels_at: "chart_end", layers: { levels: [{ key: "pdh_globex" }] } }, {
     loadTrade: async () => TRADE,
     resolveLevels: async (q: { asOfIso: string }) => { asks.push(q.asOfIso); return PAYLOAD; },
   });

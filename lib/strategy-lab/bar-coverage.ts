@@ -188,7 +188,7 @@ function nextRegularSessionDate(date: string): string {
 
 /**
  * Sessions a real MES trade needs: every regular session from its entry to its exit (an open trade runs to `now`),
- * plus the prior regular session, so PDH/PDL/PDC context around the trade is captured. Deduplicated, oldest first.
+ * plus the prior regular session, so prior-day (Globex and RTH) and PDC context around the trade is captured. Deduplicated, oldest first.
  */
 export function sessionsForTrade(trade: Pick<TradeRecord, "symbol" | "is_sample" | "entry_time" | "exit_time">, now: number = Date.now()): string[] {
   if (trade.is_sample || trade.symbol !== TRADE_SYMBOL) return [];

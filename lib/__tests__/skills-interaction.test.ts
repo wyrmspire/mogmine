@@ -23,10 +23,10 @@ function source(): SourceBar[] {
 }
 function context(bars = source()): SkillContext {
   const series = buildBarSeries("MES", bars);
-  const level = { key: "pdh" as const, value: 100, availableAt: start, approx: true };
-  return { series, i: series.time.length - 1, params: { level: "pdh" },
+  const level = { key: "pdh_globex" as const, value: 100, availableAt: start, approx: true };
+  return { series, i: series.time.length - 1, params: { level: "pdh_globex" },
     spec: { symbol: "MES", tickSize: .25, pointValueUsd: 5 }, rSizeUsd: 0,
-    levels: { asOf: start + 900_000, levels: [level], byKey: new Map([["pdh", level]]) } };
+    levels: { asOf: start + 900_000, levels: [level], byKey: new Map([["pdh_globex", level]]) } };
 }
 
 test("three closed bars describe exact line touch, shape and signed progress without risk inputs", () => {
@@ -48,9 +48,9 @@ test("missing interval, unavailable or late-born level and off-grid prices withh
   assert.equal(levelInteraction.compute(context(source().filter((_, i) => i !== 6))).ok, false);
   const ctx = context();
   ctx.levels = { asOf: start + 900_000, levels: [], byKey: new Map() };
-  assert.deepEqual(levelInteraction.preflight(ctx), { ok: false, reason: "no-level", detail: "pdh is unavailable; no level is inferred." });
+  assert.deepEqual(levelInteraction.preflight(ctx), { ok: false, reason: "no-level", detail: "pdh_globex is unavailable; no level is inferred." });
   const late = context();
-  late.levels = { ...late.levels, byKey: new Map([["pdh", { key: "pdh", value: 100, availableAt: start + 1 }]]) };
+  late.levels = { ...late.levels, byKey: new Map([["pdh_globex", { key: "pdh_globex", value: 100, availableAt: start + 1 }]]) };
   assert.equal(levelInteraction.compute(late).ok, false);
   const offGrid = source(); offGrid[3].close = 99.6;
   assert.equal(levelInteraction.compute(context(offGrid)).ok, false);
@@ -84,7 +84,7 @@ test("existing API registry exposes the skill and appended future bars cannot ch
 
 test("adopted facts match pinned Bridge observer on identical five-minute inputs", { skip: !process.env.MOGBRIDGE_REFERENCE_ROOT }, async () => {
   const reference = await import(pathToFileURL(resolve(process.env.MOGBRIDGE_REFERENCE_ROOT!, "lib/level-interactions/index.ts")).href);
-  const bridge = reference.observeLevelInteractions({ zone: { id: "pdh", label: "PDH", low: 100, high: 100, tickSize: .25 },
+  const bridge = reference.observeLevelInteractions({ zone: { id: "pdh_globex", label: "PDH", low: 100, high: 100, tickSize: .25 },
     bars: shapes.map((shape, i) => ({ ...shape, time: start + i * 300_000, volume: 50 })), barMinutes: 5 });
   const result = levelInteraction.compute(context());
   assert.equal(result.ok, true);
@@ -118,7 +118,7 @@ test("matched-input instrument and ADR14 executable boundary parity against pinn
   }
 });
 
-test("optional bridgeLevelsetId resolves canonical Bridge level while keeping 9 static levels as default", () => {
+test("optional bridgeLevelsetId resolves canonical Bridge level while keeping the static levels as default", () => {
   const bridgeBars: SourceBar[] = [
     { open: 7312, high: 7314, low: 7311, close: 7313, volume: 10 },
     { open: 7313, high: 7314.5, low: 7312.5, close: 7313, volume: 10 },
@@ -133,7 +133,7 @@ test("optional bridgeLevelsetId resolves canonical Bridge level while keeping 9 
   const ctx: SkillContext = {
     series,
     i: series.time.length - 1,
-    params: { level: "pdh", bridgeLevelsetId: "2026-11-24-levelset5-fe89c071931b" },
+    params: { level: "pdh", bridgeLevelsetId: "2026-11-24-levelset5-fe89c071931b" }, // artifact key, MogBridge namespace
     spec: { symbol: "MES", tickSize: 0.25, pointValueUsd: 5 },
     rSizeUsd: 0,
     levels: { asOf: start + 900_000, levels: [], byKey: new Map() },

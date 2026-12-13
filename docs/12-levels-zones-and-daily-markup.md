@@ -58,11 +58,11 @@ All prices are computed first, then snapped to the nearest tick (`MES` tick = `0
 
 | `type` | Label | Formula | `formed_at` |
 | :--- | :--- | :--- | :--- |
-| `pdh` | PDH | `max(high)` over the prior Globex session | Bar time of the high |
-| `pdl` | PDL | `min(low)` over the prior Globex session | Bar time of the low |
+| `pdh_globex` | PDH Globex | `max(high)` over the prior Globex session | Bar time of the high |
+| `pdl_globex` | PDL Globex | `min(low)` over the prior Globex session | Bar time of the low |
 | `pdc` | PDC / settle | Prior session's settlement | Settlement time |
 | `rth_open` | RTH open | Open of the prior session's 08:30 bar | 08:30 |
-| `rth_high` / `rth_low` | RTH high / low | High / low between 08:30 and 15:00 of the prior session | Bar time |
+| `pdh_rth` / `pdl_rth` | PDH RTH / PDL RTH | High / low between 08:30 and 15:00 of the prior session | Bar time |
 | `rth_close` | 3 PM close | Close of the 14:59 `1m` bar | 15:00 |
 | `globex_open` | Globex open | Open of the first bar at 17:00 | 17:00 |
 | `onh` / `onl` | ONH / ONL | High / low between 17:00 and 08:30, as of `computed_at` | Bar time. Always shown with its time. |
@@ -72,10 +72,10 @@ All prices are computed first, then snapped to the nearest tick (`MES` tick = `0
 | `adr_high` / `adr_low` | ADR High / Low | `Open ± ADR/2` | 17:00 |
 | `adr_inner_high` / `adr_inner_low` | ADR inner high / low | `Open ± 0.33 · ADR/2` | 17:00 |
 | `week_high` / `week_low` | Wk high / low | High / low of the current or prior week, as labelled | Bar time |
-| `day_high` / `day_low` / `day_settle` | e.g. "Tue high" | As `pdh` / `pdl` / `pdc` for an older session, named by `source_session_date` | Bar time |
+| `day_high` / `day_low` / `day_settle` | e.g. "Tue high" | As `pdh_globex` / `pdl_globex` / `pdc` for an older session, named by `source_session_date` | Bar time |
 
 > [!WARNING]
-> **Conflict with [02 §6](02-charting-position-boxes-and-divergence.md#6-automated-session-key-levels) and `mogprompt.md` §7.** Both define `PDH` / `PDL` / `PDC` as the previous **RTH** high, low and close. The owner's `PDH` / `PDL` span the whole Globex session: Tuesday's PDH of 7598.75 printed at 00:34 CT, overnight. The owner's `PDC` is the settlement. RTH values keep their own types (`rth_high`, `rth_low`, `rth_close`), so nothing is lost. Decision: `OD-21`.
+> **Conflict with [02 §6](02-charting-position-boxes-and-divergence.md#6-automated-session-key-levels) and `mogprompt.md` §7.** Both define `PDH` / `PDL` / `PDC` as the previous **RTH** high, low and close. The owner's `PDH` / `PDL` span the whole Globex session: Tuesday's PDH of 7598.75 printed at 00:34 CT, overnight. The owner's `PDC` is the settlement. RTH values keep their own types (`rth_close`, and the prior RTH extremes as `pdh_rth` / `pdl_rth`), so nothing is lost. Decision: `OD-21`. Prior-day extremes now carry their scope in the key itself (`pdh_globex` vs `pdh_rth`); there is no bare `pdh`, and legacy keys (`pdh`, `rth_high`) are accepted only at input boundaries, resolving to the scope they always meant.
 
 **ADR (LV-04).** This matches the *ADR Pivots* indicator by ArunKBhaskar on the owner's chart. Do not use `ONL + ADR` or `ONH − ADR` envelopes.
 

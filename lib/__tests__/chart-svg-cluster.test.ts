@@ -22,7 +22,7 @@ const CENTER = 7268;
 const NOV23: ClusterLevelInput[] = [
   { key: "r2", label: "R2", price: 7422.50, role: "resistance" },
   { key: "r1", label: "R1", price: 7309.75, role: "resistance" },
-  { key: "pdh", label: "PDH", price: 7216.50, role: "support" },
+  { key: "pdh_globex", label: "PDH", price: 7216.50, role: "support" },
   { key: "onh", label: "ONH", price: 7213.00, role: "support" },
   { key: "pdc", label: "PDC", price: 7197.25, role: "neutral" },
   { key: "adr_high", label: "ADR High", price: 7117.75, role: "adr" },
@@ -31,7 +31,7 @@ const NOV23: ClusterLevelInput[] = [
   { key: "s1", label: "S1", price: 6991.25, role: "support" },
   { key: "adr_low", label: "ADR Low", price: 6927.75, role: "adr" },
   { key: "onl", label: "ONL", price: 6901.50, role: "support" },
-  { key: "pdl", label: "PDL", price: 6898.00, role: "support" },
+  { key: "pdl_globex", label: "PDL", price: 6898.00, role: "support" },
 ];
 
 test("nov 23 set: crowded levels become shelves with combined labels, lone levels stay lines", () => {
@@ -83,9 +83,9 @@ test("no-cluster case: levels farther apart than the threshold all stay lines", 
 
 test("levels at the identical price merge into one line with the joined label, never a shelf", () => {
   const levels: ClusterLevelInput[] = [
-    { key: "pdh", label: "PDH", price: 5000, role: "neutral" },
+    { key: "pdh_globex", label: "PDH", price: 5000, role: "neutral" },
     { key: "week_high", label: "Wk high", price: 5000, role: "resistance" },
-    { key: "pdl", label: "PDL", price: 4900, role: "support" },
+    { key: "pdl_globex", label: "PDL", price: 4900, role: "support" },
   ];
   const out = clusterShelves(levels, { center: 4950 });
   assert.deepEqual(out.shelves, []);
@@ -102,7 +102,7 @@ test("the budget cuts the farthest drawings from the center and reports every cu
   // farthest first; the shelf reports both of its members.
   assert.deepEqual(out.cut, [
     { key: "onl", label: "ONL", price: 6901.5, as: "shelf" },
-    { key: "pdl", label: "PDL", price: 6898, as: "shelf" },
+    { key: "pdl_globex", label: "PDL", price: 6898, as: "shelf" },
     { key: "adr_low", label: "ADR Low", price: 6927.75, as: "line" },
     { key: "s1", label: "S1", price: 6991.25, as: "line" },
     { key: "pp", label: "PP", price: 7104, as: "line" },
@@ -132,7 +132,7 @@ test("empty input draws nothing and cuts nothing", () => {
 
 const BASE_DOC = {
   symbol: "MES", timeframe: "5m", from: "2026-11-23T14:00:00Z", to: "2026-11-23T16:00:00Z",
-  width: 800, height: 420, layers: { levels: [{ key: "pdh" }] },
+  width: 800, height: 420, layers: { levels: [{ key: "pdh_globex" }] },
 };
 
 test("document: cluster_shelves opts in as true or with knobs, and stays off by default", () => {
@@ -206,7 +206,7 @@ test("pipeline: budget cuts land in the manifest, named per level", async () => 
   const manifest = await build({ ...PIPE_DOC, cluster_shelves: { max_objects: 5 } });
   assert.equal((manifest.parameters.layers.shelves?.length ?? 0) + (manifest.parameters.layers.levels?.length ?? 0), 5);
   assert.deepEqual(manifest.levels?.clustered?.cut.map((cut) => [cut.key, cut.as]), [
-    ["onl", "shelf"], ["pdl", "shelf"], ["adr_low", "line"], ["s1", "line"], ["pp", "line"],
+    ["onl", "shelf"], ["pdl_globex", "shelf"], ["adr_low", "line"], ["s1", "line"], ["pp", "line"],
   ]);
 });
 
@@ -222,20 +222,20 @@ test("pipeline: without the flag the same document draws every level as a line, 
 test("document: top-level level_keys parse in both entry forms and merge with layers.levels keys", () => {
   const parsed = parseChartDocument({
     ...BASE_DOC,
-    level_keys: ["r1", { key: "pdh", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }],
+    level_keys: ["r1", { key: "pdh_globex", from: "2026-11-23T15:00:00Z", to: "2026-11-23T15:30:00Z" }],
   });
   assert.equal(parsed.ok, true, parsed.ok ? "" : parsed.error);
   if (parsed.ok) {
     assert.deepEqual(parsed.value.level_keys, [
       { key: "r1" },
-      { key: "pdh", from: "2026-11-23T15:00:00.000Z", to: "2026-11-23T15:30:00.000Z" },
-      { key: "pdh" },
+      { key: "pdh_globex", from: "2026-11-23T15:00:00.000Z", to: "2026-11-23T15:30:00.000Z" },
+      { key: "pdh_globex" },
     ]);
   }
 });
 
 test("document: malformed top-level level_keys are refused by name", () => {
-  for (const bad of ["pdh", [42], [{ key: "PDH" }], [{ price: 5 }], [{ key: "pdh", from: "2026-11-23T15:30:00Z", to: "2026-11-23T15:00:00Z" }]]) {
+  for (const bad of ["pdh_globex", [42], [{ key: "PDH" }], [{ price: 5 }], [{ key: "pdh_globex", from: "2026-11-23T15:30:00Z", to: "2026-11-23T15:00:00Z" }]]) {
     const parsed = parseChartDocument({ ...BASE_DOC, level_keys: bad });
     assert.equal(parsed.ok, false, JSON.stringify(bad));
     if (!parsed.ok) assert.match(parsed.error, /level_keys/);

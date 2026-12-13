@@ -7,7 +7,7 @@ import type {
 } from "../types.ts";
 
 export const LEVEL_KEYS: readonly LevelKey[] = [
-  "pdh", "pdl", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
+  "pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
   "vwap_globex", "vwap_rth", "or_high", "or_low", "or_mid",
 ];
 

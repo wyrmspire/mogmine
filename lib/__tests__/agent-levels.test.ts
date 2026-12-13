@@ -117,14 +117,14 @@ test("withheld reasons: prior-session gaps withhold PDH and PDL, overnight gaps 
 
   const withheld = Object.fromEntries(payload.withheld.map((item) => [item.key, item]));
   assert.deepEqual(
-    [withheld.pdh, withheld.pdl, withheld.onh, withheld.onl].map((item) => item && [item.reason, item.missing_bars]),
+    [withheld.pdh_globex, withheld.pdl_globex, withheld.onh, withheld.onl].map((item) => item && [item.reason, item.missing_bars]),
     [["gaps", 5], ["gaps", 5], ["gaps", 5], ["gaps", 5]],
   );
   assert.equal(withheld.onh?.window, "overnight");
   assert.equal(withheld.week_high?.reason, "not-loaded", "Monday has no bars in sessionBars(), so week levels stay not-loaded");
 
   const computed = payload.computed.map((level) => level.key);
-  for (const key of ["pdh", "pdl", "onh", "onl", "week_high"]) {
+  for (const key of ["pdh_globex", "pdl_globex", "onh", "onl", "week_high"]) {
     assert.ok(!computed.includes(key as never), `${key} is withheld, so it has no value`);
   }
   assert.ok(computed.includes("rth_open"), "the prior RTH open is complete, so it is still computed");
@@ -273,4 +273,37 @@ test("ADR (LV-04): with no history loaded the bands are withheld as gaps over th
     assert.equal(item.window, "prior 14 sessions");
     assert.equal(item.missing_bars, 13 * 1380);
   }
+});
+
+test("computed prior-day extremes name their scope, and legacy chart keys resolve to the same prices", async () => {
+  let bars = sessionBars();
+  bars = setBar(bars, prior.open + 60 * MIN, { open: 7400, high: 7500, low: 7399.75, close: 7400 }); // overnight
+  bars = setBar(bars, prior.rthOpen + 60 * MIN, { open: 7400, high: 7450, low: 7350, close: 7400 }); // prior RTH
+  const payload = await levelsAt("2026-11-25T15:16:00.000Z", bars);
+  const computed = Object.fromEntries(payload.computed.map((level) => [level.key, level]));
+  assert.equal(computed.pdh_globex.value, 7500);
+  assert.equal(computed.pdh_globex.label, "PDH Globex");
+  assert.equal(computed.pdh_globex.coverage.window, "prior session");
+  assert.equal(computed.pdh_rth.value, 7450);
+  assert.equal(computed.pdh_rth.label, "PDH RTH");
+  assert.equal(computed.pdh_rth.coverage.window, "prior RTH");
+  assert.equal(computed.pdl_rth.value, 7350);
+  assert.equal(computed.pdh, undefined, "no bare pdh key is emitted");
+
+  const legacy = levelsFromPayload(["pdh", "rth_high"], payload, 7400);
+  assert.ok(legacy.ok);
+  assert.deepEqual(legacy.levels.map((level) => [level.label, level.price]), [["PDH Globex", 7500], ["PDH RTH", 7450]]);
+});
+
+test("weekly VWAP anchors at Monday's Globex open and reports approximate when a week day is missing", async () => {
+  const missingMonday = await levelsAt("2026-11-25T15:16:00.000Z");
+  assert.ok(Math.abs((missingMonday.vwap.weekly.value ?? 0) - 7400) < 0.1, "flat 7400 bars anchor the weekly VWAP");
+  assert.equal(missingMonday.vwap.weekly.approximate, true, "Monday was never loaded");
+  assert.equal(missingMonday.vwap.weekly.coverage?.complete, false);
+  assert.ok((missingMonday.vwap.weekly.coverage?.missing_bars ?? 0) > 0);
+
+  const wholeWeek = await levelsAt("2026-11-25T15:16:00.000Z", [...flat(monday.open, monday.close), ...sessionBars()]);
+  assert.equal(wholeWeek.vwap.weekly.approximate, false);
+  assert.equal(wholeWeek.vwap.weekly.coverage?.complete, true);
+  assert.equal(wholeWeek.vwap.weekly.coverage?.missing_bars, 0);
 });

@@ -21,9 +21,9 @@ export interface LevelLine {
   price: number;
   price_ticks: number;
   role: LevelRole;
-  /** `7547.50 PDL / ADR Low`: one pill for every level at this price (LV-09). */
+  /** `7547.50 PDL Globex / ADR Low`: one pill for every level at this price (LV-09). */
   label: string;
-  /** The label without its price: `PDL / ADR Low`. */
+  /** The label without its price: `PDL Globex / ADR Low`. */
   names: string;
   keys: string[];
   /** A member is a settlement proxy (LV-1): the ray is dashed. */
@@ -113,7 +113,7 @@ export function levelLines(levels: readonly LineSource[], referencePrice: number
 
 // Levels the trade's own candles can supply. Settlement, pivots and ADR need other inputs (docs/12 §3A).
 const CANDLE_LEVELS: readonly ComputedLevelType[] = [
-  "pdh", "pdl", "rth_open", "rth_high", "rth_low", "rth_close", "globex_open", "onh", "onl", "week_high", "week_low",
+  "pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "rth_open", "rth_close", "globex_open", "onh", "onl", "week_high", "week_low",
 ];
 
 /** Candle levels withheld for missing bars. Docs/12 §5: missing-level warnings show at every preset. */
@@ -196,7 +196,7 @@ export function tradeLevelReport(
   if (symbol !== "MES" && symbol !== "MNQ") return null;
   // Both windows must be one native series and timeframe. Mixing 1m and 5m would mis-read coverage.
   if (today && today.baseTimeframe !== prior.baseTimeframe) return null;
-  // Earlier week and ADR history days on another timeframe are dropped: they stay missing/withheld, and PDH/PDL/ONH/ONL still compute.
+  // Earlier week and ADR history days on another timeframe are dropped: they stay missing/withheld, and the prior-day and overnight levels still compute.
   const matchingEarlier = (earlierWeek ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
   const matchingHistory = (adrHistory ?? []).filter((day): day is LevelCandles => day !== null && day.baseTimeframe === prior.baseTimeframe);
   const windows = tradeLevelWindows(trade.entry_time);

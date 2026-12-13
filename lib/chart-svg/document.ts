@@ -43,7 +43,7 @@ export interface ClusterShelvesRequest {
  * Either side may be omitted (unbounded on that side). No extent = the drawing spans the render window. */
 export interface ChartExtent { from?: string; to?: string }
 export interface ChartLevelInput extends ChartExtent { price: number; label: string; role: LevelRole; truth?: TruthClass }
-/** A canonical level named by key (pdh, pdl, onh, ...). The server resolves its price at the chart's time. */
+/** A canonical level named by key (pdh_globex, pdh_rth, onh, ...). The server resolves its price at the chart's time. */
 export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
 export interface ChartLevelKeyInput extends ChartExtent { key: string }
 export interface ChartShelfInput extends ChartExtent { low: number; high: number; label: string; constituents: string[] }
@@ -221,12 +221,12 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     if (raw.level_keys.length > CHART_LIMITS.maxItems) return fail(`level_keys has at most ${CHART_LIMITS.maxItems} entries.`);
     for (const entry of raw.level_keys) {
       if (typeof entry === "string") {
-        if (!LEVEL_KEY.test(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh\") or { key } objects.");
+        if (!LEVEL_KEY.test(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh_globex\") or { key } objects.");
         levelKeys.push({ key: entry });
         continue;
       }
-      if (!isRec(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh\") or { key } objects.");
-      if (typeof entry.key !== "string" || !LEVEL_KEY.test(entry.key)) return fail("level_keys[].key must be a canonical level key (for example \"pdh\").");
+      if (!isRec(entry)) return fail("level_keys[] entries are canonical level keys (for example \"pdh_globex\") or { key } objects.");
+      if (typeof entry.key !== "string" || !LEVEL_KEY.test(entry.key)) return fail("level_keys[].key must be a canonical level key (for example \"pdh_globex\").");
       const extent = extentOf(entry, "level_keys[]");
       if ("error" in extent) return fail(extent.error);
       levelKeys.push({ key: entry.key, ...extent });

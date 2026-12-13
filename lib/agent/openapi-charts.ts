@@ -28,8 +28,8 @@ export const CHART_DOCUMENT_SCHEMA = {
         volume: { oneOf: [{ type: "string", enum: ["overlay", "pane"] }, { type: "boolean", enum: [false] }] },
         vwap: { type: "boolean", description: "Session-anchored VWAP (needs real volume). Seeded from the session start before the window, so a value at a timestamp does not depend on the viewport." },
         ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
-        levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh, pdl, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
-          { type: "object", additionalProperties: false, required: ["key"], properties: { key: { type: "string", example: "pdh" } } },
+        levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh_globex, pdl_globex, pdh_rth, pdl_rth, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
+          { type: "object", additionalProperties: false, required: ["key"], properties: { key: { type: "string", example: "pdh_globex" } } },
           { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] }, truth } },
         ] } },
         shelves: { type: "array", maxItems: 50, items: { type: "object", required: ["low", "high", "label"], properties: { low: price, high: price, label: { type: "string" }, constituents: { type: "array", maxItems: 20, items: { type: "string" } } } } },

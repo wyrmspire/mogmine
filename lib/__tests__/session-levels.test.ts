@@ -35,7 +35,7 @@ test("a settlement proxy is carried to the line so its ray is dashed", () => {
   const pdc = levelLines(computed, 7600, "MES").find((line) => line.keys.includes("pdc"));
   assert.equal(pdc?.label, "7640.50 PDC (proxy)");
   assert.equal(pdc?.proxy, true);
-  assert.equal(levelLines(computed, 7600, "MES").find((line) => line.keys.includes("pdh"))?.proxy, false);
+  assert.equal(levelLines(computed, 7600, "MES").find((line) => line.keys.includes("pdh_globex"))?.proxy, false);
 });
 
 test("settlement-type levels are tagged for the quiet dotted ray (Q-7, LB-4)", () => {
@@ -43,7 +43,7 @@ test("settlement-type levels are tagged for the quiet dotted ray (Q-7, LB-4)", (
   const settlement = (key: string) => lines.find((line) => line.keys.includes(key))?.settlement;
   assert.equal(settlement("pdc"), true);
   assert.equal(settlement("rth_close"), true);
-  assert.equal(settlement("pdh"), false);
+  assert.equal(settlement("pdh_globex"), false);
   const planned = levelLines([{ key: "plan:1:s", type: "planned", price: 7600, price_ticks: 76000, label: "Settle" }], 7600, "MES");
   assert.equal(planned[0].settlement, true);
   const plainPlan = levelLines([{ key: "plan:1:r", type: "planned", price: 7610, price_ticks: 76100, label: "Breakout" }], 7600, "MES");
@@ -90,7 +90,7 @@ test("rightOffset reserves the pill column only when pills exist (OD-55a)", () =
 
 test("rays stop at the last bar plus 4px, and settlement rays are 1px dotted turquoise at 0.6 (LB-4, Q-7, LV-08)", () => {
   const settlementLine = levelLines([{ key: "pdc", type: "pdc", price: 7600, price_ticks: 76000, label: "PDC", formed_at: undefined }], 7600, "MES");
-  const lines = [...settlementLine, { ...levelLines([{ key: "pdh", type: "pdh", price: 7620, price_ticks: 76200, label: "PDH" }], 7600, "MES")[0] }];
+  const lines = [...settlementLine, { ...levelLines([{ key: "pdh_globex", type: "pdh_globex", price: 7620, price_ticks: 76200, label: "PDH" }], 7600, "MES")[0] }];
   const lastBarTime = Date.parse("2026-11-12T15:00:00Z");
   const lastX = 120;
   const strokes: { right: number; alpha: number; style: unknown; dash: number[] }[] = [];
@@ -125,8 +125,8 @@ test("rays stop at the last bar plus 4px, and settlement rays are 1px dotted tur
 // One line per colour case the grammar names: a high, a low, settlement, a named ADR band each way,
 // and an ADR band whose name reads neither way (the ambiguous case: never guessed red or green).
 const GRAMMAR_LINES: LevelLine[] = [
-  { price: 7620, price_ticks: 76200, role: "resistance", label: "7620.00 PDH", names: "PDH", keys: ["pdh"], proxy: false, startAt: null },
-  { price: 7580, price_ticks: 75800, role: "support", label: "7580.00 PDL", names: "PDL", keys: ["pdl"], proxy: false, startAt: null },
+  { price: 7620, price_ticks: 76200, role: "resistance", label: "7620.00 PDH", names: "PDH", keys: ["pdh_globex"], proxy: false, startAt: null },
+  { price: 7580, price_ticks: 75800, role: "support", label: "7580.00 PDL", names: "PDL", keys: ["pdl_globex"], proxy: false, startAt: null },
   { price: 7600, price_ticks: 76000, role: "neutral", label: "7600.00 PDC", names: "PDC", keys: ["pdc"], proxy: false, startAt: null, settlement: true },
   { price: 7610, price_ticks: 76100, role: "adr", label: "7610.00 ADR High", names: "ADR High", keys: ["adr_high"], proxy: false, startAt: null },
   { price: 7590, price_ticks: 75900, role: "adr", label: "7590.00 ADR Low", names: "ADR Low", keys: ["adr_low"], proxy: false, startAt: null },

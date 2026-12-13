@@ -6,7 +6,7 @@
 import { DEFAULT_FINDINGS_LIMIT, MAX_FINDINGS_LIMIT } from "../../bridge-artifacts/findings-constants.ts";
 import type { OutputSpec, ParamSpec, SkillMeta } from "../types.ts";
 
-const LEVELS = ["pdh", "pdl", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
+const LEVELS = ["pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "pdc", "onh", "onl", "rth_open", "or_high", "or_low", "or_mid"] as const;
 
 const findingsParams: readonly ParamSpec[] = [
   { key: "topic", type: "enum", default: "all", options: ["all", "ADR", "settlement", "rejection", "retest", "structure", "capacity", "volume", "timing", "data"], label: "Research topic" },
@@ -52,7 +52,7 @@ export const levelInteractionMeta: SkillMeta = {
     description: "Closed 5m price interaction at an existing static level: three touches/close positions, inside/outside/equal range, opposite-body engulfing, signed close travel and raw volume. Descriptive Bridge-style facts, not a signal.",
     status: "active", knownAt: "bar-close",
     needs: { baseTimeframe: "1m", lookbackMinutes: 20, priorSessions: 4, volume: false },
-    params: [{ key: "level", type: "enum", default: "pdh", options: LEVELS, label: "Existing static level" }],
+    params: [{ key: "level", type: "enum", default: "pdh_globex", options: LEVELS, label: "Existing static level" }],
     outputs: [
       { key: "levelPrice", type: "number", label: "Existing level price" },
       { key: "levelAvailableAt", type: "number", label: "Level known at (UTC ms)" },

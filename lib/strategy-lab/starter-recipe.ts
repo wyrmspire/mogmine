@@ -37,7 +37,7 @@ const RAW_STARTERS: readonly Omit<Recipe, "playbookId">[] = [
       { skill: "deltaProxy", params: { method: "clv", bars: 10 }, out: "sign" },
       { skill: "sessionClock", out: "todBucket" },
     ],
-    measure: { levelReach: ["pdh", "onh", "or_high"], forwardMinutes: [15, 30, 60] },
+    measure: { levelReach: ["pdh_globex", "onh", "or_high"], forwardMinutes: [15, 30, 60] },
   },
   {
     schema: "mogmine.strategy-recipe.v1",
@@ -70,7 +70,7 @@ const RAW_STARTERS: readonly Omit<Recipe, "playbookId">[] = [
       { skill: "rangeRegime", out: "regime" },
       { skill: "sessionClock", out: "todBucket" },
     ],
-    measure: { levelReach: ["vwap_rth", "or_low", "pdl"], forwardMinutes: [15, 30, 60] },
+    measure: { levelReach: ["vwap_rth", "or_low", "pdl_globex"], forwardMinutes: [15, 30, 60] },
   },
 ];
 

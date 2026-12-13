@@ -12,12 +12,13 @@ import type { BarSeries, LabLevel, LevelBook, LevelKey } from "./types.ts";
 
 /** Level keys in display order. `vwap_*` are supplied by SL-4b through `withLevels`. */
 export const LEVEL_KEYS: readonly LevelKey[] = [
-  "pdh", "pdl", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
+  "pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "pdc", "onh", "onl", "rth_open", "week_high", "week_low",
   "vwap_globex", "vwap_rth", "or_high", "or_low", "or_mid",
 ];
 
 export const LEVEL_LABELS: Readonly<Record<LevelKey, string>> = {
-  pdh: "PDH", pdl: "PDL", pdc: "PDC", onh: "ONH", onl: "ONL", rth_open: "RTH open",
+  pdh_globex: "PDH Globex", pdl_globex: "PDL Globex", pdh_rth: "PDH RTH", pdl_rth: "PDL RTH",
+  pdc: "PDC", onh: "ONH", onl: "ONL", rth_open: "RTH open",
   week_high: "Wk high", week_low: "Wk low", vwap_globex: "Globex VWAP", vwap_rth: "RTH VWAP",
   or_high: "OR high", or_low: "OR low", or_mid: "OR mid",
 };
@@ -151,19 +152,28 @@ export function resolveLevelsAt(index: LevelIndex, i: number): ResolvedLevels {
   };
   const barEnd = (j: number) => series.time[j] + barMs;
 
-  // Prior session: the full Globex day (18:00 two days back to 17:00 prior trading day).
+  // Prior session, Globex scope: the full Globex day (18:00 two days back to 17:00 prior trading day).
   const priorDay = scanWindow(index, prior.open, prior.close);
   const priorUsable = usable(priorDay);
   if (priorUsable.ok) {
     const availableAt = barEnd(priorDay.lastIndex);
-    put("pdh", priorDay.high, availableAt, priorUsable.approx);
-    put("pdl", priorDay.low, availableAt, priorUsable.approx);
+    put("pdh_globex", priorDay.high, availableAt, priorUsable.approx);
+    put("pdl_globex", priorDay.low, availableAt, priorUsable.approx);
   } else {
-    hold(["pdh", "pdl"], `prior session: ${priorUsable.reason}`);
+    hold(["pdh_globex", "pdl_globex"], `prior session: ${priorUsable.reason}`);
   }
 
+  // Prior session, RTH scope: extremes of the regular hours only, under the same tolerance.
   // PDC is the last regular-hours 1m close. It is always labelled approximate.
   const priorRth = scanWindow(index, prior.rthOpen, prior.rthClose);
+  const priorRthUsable = usable(priorRth);
+  if (priorRthUsable.ok) {
+    const availableAt = barEnd(priorRth.lastIndex);
+    put("pdh_rth", priorRth.high, availableAt, priorRthUsable.approx);
+    put("pdl_rth", priorRth.low, availableAt, priorRthUsable.approx);
+  } else {
+    hold(["pdh_rth", "pdl_rth"], `prior RTH: ${priorRthUsable.reason}`);
+  }
   if (priorRth.lastIndex >= 0) put("pdc", series.close[priorRth.lastIndex], barEnd(priorRth.lastIndex), true);
   else hold(["pdc"], "prior session has no regular-hours bars");
 
@@ -227,6 +237,20 @@ export function resolveLevelsAt(index: LevelIndex, i: number): ResolvedLevels {
 /** The LevelBook handed to a skill for bar i. Contains only levels with availableAt ≤ decision time. */
 export function levelBookAt(index: LevelIndex, i: number): LevelBook {
   return resolveLevelsAt(index, i).book;
+}
+
+/**
+ * Legacy level keys from before the scope-explicit rename, accepted only where a saved recipe
+ * or skill parameter is read, so it keeps its meaning: bare `pdh`/`pdl` always meant the full
+ * prior Globex session. Canonical output never emits these keys.
+ */
+const LEGACY_LEVEL_KEYS: Record<string, LevelKey> = { pdh: "pdh_globex", pdl: "pdl_globex" };
+
+/** The canonical lab level key for a requested key, resolving legacy aliases; null when unknown. */
+export function canonicalLabLevelKey(key: unknown): LevelKey | null {
+  if (typeof key !== "string") return null;
+  if ((LEVEL_KEYS as readonly string[]).includes(key)) return key as LevelKey;
+  return LEGACY_LEVEL_KEYS[key] ?? null;
 }
 
 /** Add externally computed levels (e.g. VWAP from SL-4b). Levels not yet available at the book's time are dropped. */

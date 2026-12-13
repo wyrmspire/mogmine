@@ -12,14 +12,14 @@ const source = (key: string, type: LineSource["type"], price: number, label: str
 const thursday: LineSource[] = [
   source("onh", "onh", 7440.75, "ONH"),
   source("plan:p:a", "planned", 7400, "Round 7400"),
-  source("pdh", "pdh", 7389.75, "PDH"),
-  source("rth_high", "rth_high", 7389, "RTH high"),
+  source("pdh_globex", "pdh_globex", 7389.75, "PDH"),
+  source("pdh_rth", "pdh_rth", 7389, "RTH high"),
   source("rth_open", "rth_open", 7371.5, "RTH open"),
   source("globex_open", "globex_open", 7341, "Globex open"),
   source("plan:p:b", "planned", 7340.75, "PDC"),
   source("rth_close", "rth_close", 7340, "3 PM close"),
-  source("rth_low", "rth_low", 7305.25, "RTH low"),
-  source("pdl", "pdl", 7305.25, "PDL"),
+  source("pdl_rth", "pdl_rth", 7305.25, "RTH low"),
+  source("pdl_globex", "pdl_globex", 7305.25, "PDL"),
   source("plan:p:c", "planned", 7300, "Round 7300"),
 ];
 const trade = {

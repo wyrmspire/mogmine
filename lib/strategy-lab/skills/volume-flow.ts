@@ -7,6 +7,7 @@ import type {
 import {
   LEVEL_KEYS, entryVolumeSkill, intParam, ok, rvolSkill, skip, volumeSkill, volumeSpikeSkill,
 } from "./volume.ts";
+import { canonicalLabLevelKey } from "../levels.ts";
 
 // ---------------------------------------------------------------------------
 // V3 volumeAtLevel: volume and visits within `toleranceTicks` of a level.
@@ -51,16 +52,16 @@ function volumeShareBucket(share: number): string {
 export const volumeAtLevelSkill: Skill = volumeSkill<AtLevelParams>(
   VOLUME_AT_LEVEL_META,
   (ctx) => {
-    const level = ctx.params.level;
+    const level = canonicalLabLevelKey(ctx.params.level);
     const toleranceTicks = intParam(ctx.params, "toleranceTicks", 2, 0, 20);
     const since = ctx.params.since ?? "session";
-    if (typeof level !== "string" || !LEVEL_KEYS.includes(level as LevelKey)) {
+    if (level === null || !LEVEL_KEYS.includes(level)) {
       return { ok: false, detail: "level is required and must be a known level key" };
     }
     if (toleranceTicks === null || (since !== "session" && since !== "rth")) {
       return { ok: false, detail: "toleranceTicks 0–20; since is session or rth" };
     }
-    return { ok: true, p: { level: level as LevelKey, toleranceTicks, since } };
+    return { ok: true, p: { level, toleranceTicks, since } };
   },
   (ctx, p) => atLevel(ctx, p),
 );
