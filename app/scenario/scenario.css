@@ -159,3 +159,5 @@
 }
 .scn-inbox-id { font-weight: 700; overflow-wrap: anywhere; }
 .scn-inbox-meta { margin-left: auto; color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; }
+.scn-inbox-open { min-height: 36px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 0.8125rem; cursor: pointer; }
+.scn-inbox-card { flex-basis: 100%; min-width: 0; display: grid; gap: 8px; }
