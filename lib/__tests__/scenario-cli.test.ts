@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runMogCli, type CliIo } from "../scenario/cli.ts";
 import { canonicalSha256 } from "../scenario/persistence.ts";
+import { ROOM_BLOCK_GALLERY } from "../teaching/gallery.ts";
 
 const EXPORT = readFileSync("lib/scenario/fixtures/mech-runner-export.json", "utf8");
 
@@ -473,4 +474,47 @@ test("pack validates the whole set, refuses duplicates, never prints reveal", ()
 
   assert.equal(run(io, "scenario", "pack", "a.json", "--api").body.code, "usage");
   assert.equal(run(io, "scenario", "pack", "nope.json").body.code, "not_found");
+});
+
+test("teaching validate prints identity only, refuses a public artifact", () => {
+  const io = memIo({ "lesson.json": JSON.stringify(ROOM_BLOCK_GALLERY) });
+  const v = run(io, "teaching", "validate", "lesson.json");
+  assert.equal(v.exitCode, 0);
+  assert.equal(v.body.id, "mogmine-room-block-gallery-v1");
+  assert.equal(v.body.visibility, "private");
+  assert.equal(v.body.blockCount, ROOM_BLOCK_GALLERY.blocks.length);
+  assert.ok(v.body.blockTypes.includes("annotated-figure"));
+  assert.ok(!JSON.stringify(v.body).includes("hindsight"),
+    "artifact body text never prints on validate");
+
+  const pub = JSON.parse(JSON.stringify(ROOM_BLOCK_GALLERY));
+  pub.visibility = "public";
+  const io2 = memIo({ "pub.json": JSON.stringify(pub), "junk.json": "{" });
+  const bad = run(io2, "teaching", "validate", "pub.json");
+  assert.equal(bad.exitCode, 2);
+  assert.equal(bad.body.code, "invalid_teaching_artifact");
+  assert.equal(bad.body.file, "pub.json");
+  assert.ok(bad.body.errors.length > 0, "path errors named for self-correction");
+  assert.equal(run(io2, "teaching", "validate", "junk.json").body.code, "bad_json");
+  assert.equal(run(io2, "teaching", "validate", "nope.json").body.code, "not_found");
+  assert.equal(run(io2, "teaching", "validate").body.code, "usage");
+  assert.equal(run(io2, "teaching", "validate", "pub.json", "extra").body.code, "usage");
+});
+
+test("teaching gallery is the validated specimen covering every block type", async () => {
+  const io = memIo();
+  const g = run(io, "teaching", "gallery");
+  assert.equal(g.exitCode, 0);
+  assert.equal(g.body.artifact.id, "mogmine-room-block-gallery-v1");
+  assert.deepEqual(g.body.missingBlockTypes, []);
+  assert.equal(g.body.blockTypes.length, 14, "every docs/41 block type present");
+  assert.equal(run(io, "teaching", "gallery", "extra.json").body.code, "usage");
+  assert.equal(run(io, "teaching", "bogus").body.code, "usage");
+
+  // No teaching endpoint exists, so API mode refuses rather than guessing.
+  const api = fakeApi(() => ({ status: 200, body: { ok: true, data: {} } }));
+  const r = await runApi(api, "teaching", "validate", "lesson.json",
+    "--api", "https://mogmine.test");
+  assert.equal(r.body.code, "usage");
+  assert.equal(api.calls.length, 0, "no request sent");
 });

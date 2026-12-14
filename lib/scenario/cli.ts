@@ -16,6 +16,9 @@ import {
   RESPONSE_ACTIONS, type ScenarioExport, type ScenarioRevision,
 } from "./persistence.ts";
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
+import { validateTeachingArtifact } from "../teaching/validate.ts";
+import { ROOM_BLOCK_GALLERY } from "../teaching/gallery.ts";
+import { TEACHING_BLOCK_TYPES } from "../teaching/schema.ts";
 
 export interface CliIo {
   /** Return file text, or null when the file does not exist. */
@@ -53,6 +56,8 @@ export const MOG_USAGE = [
     + "  (token: MOG_API_TOKEN env; --scenario defaults to the export decisionId)",
   "mog scenario list --api <base-url> [--limit <1-200>]"
     + "  (token: MOG_API_TOKEN env, read scope; inbox, newest first)",
+  "mog teaching validate <artifact.json>  (docs/41 contract, identity only)",
+  "mog teaching gallery  (validated room-block specimen, every block type)",
 ].join("\n");
 
 function loadExport(io: Pick<CliIo, "read">, path: string):
@@ -103,6 +108,53 @@ function flag(args: string[], name: string): string | undefined {
 
 export function runMogCli(argv: string[], io: CliIo): CliResult {
   const [group, command, exportPath, chainPath, ...rest] = argv;
+  if (group === "teaching") {
+    // docs/41 teaching artifacts, local only: there is no teaching endpoint,
+    // so --api teaching stays a usage error in API mode. Validate prints
+    // identity and block shape only, never artifact body text (worked
+    // answers ride in blocks); gallery is the one deliberate exception --
+    // the private specimen is the vocabulary reference an agent copies.
+    if (command === "gallery") {
+      if (exportPath || chainPath || rest.length) return fail(2, "usage", MOG_USAGE);
+      const checked = validateTeachingArtifact(ROOM_BLOCK_GALLERY);
+      if (!checked.ok) {
+        return fail(2, "gallery_invalid",
+          "room block gallery failed its own contract", { errors: checked.errors });
+      }
+      const blockTypes = [...new Set(checked.artifact.blocks.map((b) => b.type))];
+      const missingBlockTypes = TEACHING_BLOCK_TYPES.filter(
+        (t) => !blockTypes.includes(t));
+      if (missingBlockTypes.length) {
+        return fail(2, "gallery_incomplete",
+          "room block gallery no longer covers every block type",
+          { missingBlockTypes });
+      }
+      return ok({ artifact: checked.artifact,
+        blockCount: checked.artifact.blocks.length, blockTypes,
+        missingBlockTypes });
+    }
+    if (command !== "validate" || !exportPath || chainPath || rest.length
+      || exportPath.startsWith("--")) {
+      return fail(2, "usage", MOG_USAGE);
+    }
+    const text = io.read(exportPath);
+    if (text === null) return fail(2, "not_found", `no such file: ${exportPath}`);
+    let raw: unknown;
+    try { raw = JSON.parse(text); } catch {
+      return fail(2, "bad_json", `${exportPath}: not valid JSON`);
+    }
+    const checked = validateTeachingArtifact(raw);
+    if (!checked.ok) {
+      return fail(2, "invalid_teaching_artifact",
+        "teaching artifact failed the docs/41 contract",
+        { file: exportPath, errors: checked.errors });
+    }
+    const a = checked.artifact;
+    return ok({ id: a.id, schemaVersion: a.schemaVersion,
+      visibility: a.visibility, grade: a.grade,
+      blockCount: a.blocks.length,
+      blockTypes: [...new Set(a.blocks.map((b) => b.type))].sort() });
+  }
   if (group !== "scenario" || !command || !exportPath) {
     return fail(2, "usage", MOG_USAGE);
   }

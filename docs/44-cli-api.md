@@ -126,6 +126,19 @@ as `validate`. The first failing file is named (`file`) with no partial
 ok. Local only; there is no pack endpoint, so `--api` pack is a usage
 error. Import stays one export at a time, now against a checked set.
 
-Not yet: teaching validate/gallery, runner run/export, journal export
-from the original sketch.
+## Implemented: teaching validate/gallery (2026-12-13)
+
+`mog teaching validate <artifact.json>` runs the docs/41 fail-closed
+validator locally and prints identity and block shape only (id, schema
+version, visibility, grade, block count, sorted block types) — artifact
+body text, worked answers included, never prints; failures carry the
+validator's path errors and name the file, so an agent can self-correct
+without a repo checkout. `mog teaching gallery` prints the private
+room-block specimen after re-validating it and checking it still covers
+every block type (`gallery_incomplete` names any missing type): the
+vocabulary reference an agent copies when composing a teaching artifact.
+Local only; there is no teaching endpoint, so `--api` teaching is a
+usage error and sends no request.
+
+Not yet: runner run/export, journal export from the original sketch.
 No journal writes, no live data in this slice.
