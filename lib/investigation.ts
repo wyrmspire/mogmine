@@ -14,7 +14,13 @@
 //   levels known by then -- after-entry bars live in `observation`,
 //   labelled hindsight, and are never painted;
 // - no verdict: a document declaring a better/winning lens is refused.
-//   Both lenses are reported; judgment stays with the trader.
+//   Both lenses are reported; judgment stays with the trader;
+// - clocks agree (Astra harm 10): every required time is finite, ISO
+//   and epoch-ms forms of the same instant agree, bars last exactly
+//   the stated timeframe and run in order without overlap, picture
+//   bars open and close by decision time, observation bars open at
+//   or after it.  Malformed/contradictory clocks refuse, never parse
+//   as NaN comparisons that quietly pass.
 
 export interface InvestigationBar {
   index: number;
@@ -139,6 +145,62 @@ function findVerdictKeys(v: unknown, path: string, out: string[]): void {
   }
 }
 
+function parseTimeMs(v: unknown): number {
+  return typeof v === "string" && v ? Date.parse(v) : NaN;
+}
+
+/** Bar duration from the stated timeframe ("5m" -> 300000). NaN if unstated. */
+function timeframeMs(timeframe: unknown): number {
+  const m = typeof timeframe === "string" ? /^(\d+)m$/.exec(timeframe) : null;
+  return m ? Number(m[1]) * 60_000 : NaN;
+}
+
+function validateBars(
+  bars: unknown, path: string, durationMs: number, errors: string[],
+): InvestigationBar[] {
+  if (!Array.isArray(bars)) {
+    errors.push(`${path} must be a sequence of bars`);
+    return [];
+  }
+  let prev: { index: number; openMs: number; knownMs: number } | null = null;
+  for (const [i, bar] of bars.entries()) {
+    const at = `${path}[${i}]`;
+    if (!isRecord(bar)) { errors.push(`${at} must be a bar object`); continue; }
+    const openMs = parseTimeMs(bar.open_at);
+    const knownMs = parseTimeMs(bar.known_at);
+    if (!Number.isFinite(openMs)) errors.push(`${at}.open_at must be a finite time`);
+    if (!Number.isFinite(knownMs)) errors.push(`${at}.known_at must be a finite time`);
+    if (!Number.isInteger(bar.index)) errors.push(`${at}.index must be an integer`);
+    if (Number.isFinite(openMs) && Number.isFinite(knownMs)) {
+      if (knownMs <= openMs)
+        errors.push(`${at} closes at or before it opens`);
+      else if (Number.isFinite(durationMs) && knownMs - openMs !== durationMs)
+        errors.push(`${at} duration ${knownMs - openMs}ms does not match the stated timeframe`);
+      if (prev && Number.isFinite(prev.openMs)) {
+        if (openMs <= prev.openMs || knownMs <= prev.knownMs)
+          errors.push(`${at} is out of order after ${path}[${i - 1}]`);
+        else if (openMs < prev.knownMs)
+          errors.push(`${at} overlaps the previous bar`);
+      }
+    }
+    if (prev && Number.isInteger(bar.index) && (bar.index as number) <= prev.index)
+      errors.push(`${at}.index is out of order`);
+    prev = { index: bar.index as number, openMs, knownMs };
+  }
+  return bars as InvestigationBar[];
+}
+
+function validateLevelTime(level: unknown, path: string, errors: string[]): number {
+  if (!isRecord(level)) { errors.push(`${path} must be a level object`); return NaN; }
+  const ms = level.known_at_ms;
+  const isoMs = parseTimeMs(level.known_at);
+  if (!Number.isFinite(ms)) errors.push(`${path}.known_at_ms must be a finite epoch ms`);
+  if (!Number.isFinite(isoMs)) errors.push(`${path}.known_at must be a finite time`);
+  if (Number.isFinite(ms) && Number.isFinite(isoMs) && ms !== isoMs)
+    errors.push(`${path} known_at and known_at_ms disagree`);
+  return Number.isFinite(ms) ? (ms as number) : NaN;
+}
+
 /** Validate an investigation document. Refuses, never repairs. */
 export function parseInvestigation(input: unknown): ParseResult {
   const errors: string[] = [];
@@ -152,25 +214,48 @@ export function parseInvestigation(input: unknown): ParseResult {
   if (doc.journal_ref !== null) errors.push("journal_ref must be null: no real journal entry may be attached");
   if (!doc.trade_shape?.instrument || !doc.trade_shape?.timeframe)
     errors.push("trade_shape needs instrument and timeframe");
+  if (doc.trade_shape?.side !== "long" && doc.trade_shape?.side !== "short")
+    errors.push("trade_shape.side must be long or short");
+  const durationMs = timeframeMs(doc.trade_shape?.timeframe);
+  if (!Number.isFinite(durationMs) || durationMs <= 0)
+    errors.push("trade_shape.timeframe must state a bar duration like 5m");
   const decisionMs = doc.decision?.at_ms;
   if (!Number.isFinite(decisionMs)) errors.push("decision.at_ms must be a finite epoch ms");
+  const decisionIsoMs = parseTimeMs(doc.decision?.at);
+  if (!Number.isFinite(decisionIsoMs)) errors.push("decision.at must be a finite time");
+  if (Number.isFinite(decisionMs) && Number.isFinite(decisionIsoMs) && decisionMs !== decisionIsoMs)
+    errors.push("decision.at and decision.at_ms disagree");
 
-  // Decision-time truthfulness: nothing in the picture may be known later.
+  // Decision-time truthfulness: nothing in the picture may be known later,
+  // and no picture bar may open at/after the decision it informs.
   if (doc.picture?.kind !== "decision_time") errors.push("picture.kind must be decision_time");
-  for (const bar of doc.picture?.bars ?? []) {
-    if (Date.parse(bar.known_at) > decisionMs)
+  const pictureBars = validateBars(doc.picture?.bars, "picture.bars", durationMs, errors);
+  for (const bar of pictureBars) {
+    if (parseTimeMs(bar.known_at) > decisionMs)
       errors.push(`picture bar ${bar.index} is known after decision time (future leak)`);
+    if (parseTimeMs(bar.open_at) >= decisionMs)
+      errors.push(`picture bar ${bar.index} opens at or after decision time`);
   }
-  for (const level of doc.picture?.levels ?? []) {
-    if (level.known_at_ms > decisionMs)
+  if (!Array.isArray(doc.picture?.levels)) errors.push("picture.levels must be a sequence");
+  for (const [i, level] of (doc.picture?.levels ?? []).entries()) {
+    const knownMs = validateLevelTime(level, `picture.levels[${i}]`, errors);
+    if (knownMs > decisionMs)
       errors.push(`picture level ${level.name} is known after decision time (future leak)`);
   }
   if (doc.observation?.kind !== "after_entry_hindsight")
     errors.push("observation.kind must be after_entry_hindsight");
-  for (const bar of doc.observation?.bars ?? []) {
-    if (Date.parse(bar.known_at) <= decisionMs)
+  const observationBars = validateBars(doc.observation?.bars, "observation.bars", durationMs, errors);
+  for (const bar of observationBars) {
+    if (parseTimeMs(bar.known_at) <= decisionMs)
       errors.push(`observation bar ${bar.index} closes by decision time; it belongs in the picture`);
+    if (parseTimeMs(bar.open_at) < decisionMs)
+      errors.push(`observation bar ${bar.index} opens before decision time; it straddles the cutoff`);
   }
+  const lastPicture = pictureBars[pictureBars.length - 1];
+  const firstObservation = observationBars[0];
+  if (lastPicture && firstObservation
+      && parseTimeMs(firstObservation.open_at) < parseTimeMs(lastPicture.known_at))
+    errors.push("observation bars overlap the decision picture");
 
   // Settings and evidence are part of the result, not metadata to drop.
   for (const key of ["premise", "exit_lenses", "level_contact", "target"] as const) {
@@ -190,6 +275,19 @@ export function parseInvestigation(input: unknown): ParseResult {
     errors.push("results.level_contact must carry at least one contact report");
   if (!Array.isArray(doc.results?.target?.obstacles_in_path))
     errors.push("results.target.obstacles_in_path must be disclosed (possibly empty)");
+  for (const [i, t] of (doc.results?.premise?.transitions ?? []).entries())
+    if (!Number.isFinite(t?.known_at_ms))
+      errors.push(`results.premise.transitions[${i}].known_at_ms must be a finite epoch ms`);
+  for (const lensName of ["structural", "statistical"] as const) {
+    const exit = lenses?.[lensName]?.exit;
+    if (exit != null && !Number.isFinite(exit.known_at_ms))
+      errors.push(`results.exit_lenses.${lensName}.exit.known_at_ms must be a finite epoch ms`);
+  }
+  for (const [i, report] of (doc.results?.level_contact ?? []).entries())
+    validateLevelTime(report?.level, `results.level_contact[${i}].level`, errors);
+  const targetPrice = doc.results?.target?.price;
+  if (targetPrice !== null && !Number.isFinite(targetPrice))
+    errors.push("results.target.price must be finite or null (absent target)");
 
   const verdicts: string[] = [];
   findVerdictKeys(input, "$", verdicts);
@@ -249,10 +347,12 @@ export function summarizeInvestigation(inv: Investigation): string[] {
  */
 export function renderDecisionPictureSvg(inv: Investigation, width = 720, height = 360): string {
   const bars = inv.picture.bars;
-  const { entry, stop } = inv.trade_shape;
-  const targetPrice = inv.results.target.price ?? entry;
+  const { entry, stop, side } = inv.trade_shape;
+  // Absent target stays absent: never replaced with entry (harm 10).
+  const targetPrice = inv.results.target.price;
   const prices = [
-    ...bars.flatMap((b) => [b.high, b.low]), entry, stop, targetPrice,
+    ...bars.flatMap((b) => [b.high, b.low]), entry, stop,
+    ...(targetPrice === null ? [] : [targetPrice]),
     ...inv.picture.levels.map((l) => l.price),
   ];
   const lo = Math.min(...prices) - 2;
@@ -266,9 +366,13 @@ export function renderDecisionPictureSvg(inv: Investigation, width = 720, height
   const parts: string[] = [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img">`,
     `<rect width="${width}" height="${height}" fill="#101418"/>`,
-    `<text x="${padL}" y="18" fill="#c8d0d8" font-size="12" font-family="monospace">${esc(inv.decision.label)} · long ${entry} · stop ${stop} · target ${targetPrice}</text>`,
-    // Position box behind candles: muted opaque washes, target above entry, stop below.
-    `<rect x="${boxX}" y="${y(Math.max(entry, targetPrice))}" width="${slot * 2}" height="${Math.abs(y(entry) - y(targetPrice))}" fill="#2e5d43"/>`,
+    `<text x="${padL}" y="18" fill="#c8d0d8" font-size="12" font-family="monospace">${esc(inv.decision.label)} · ${side} ${entry} · stop ${stop}${targetPrice === null ? " · target can't tell" : ` · target ${targetPrice}`}</text>`,
+    // Position box behind candles: muted opaque washes.  Reward wash
+    // only when a target exists; risk wash follows the supplied side
+    // (stop above entry on a short, below on a long).
+    ...(targetPrice === null ? [] : [
+      `<rect x="${boxX}" y="${y(Math.max(entry, targetPrice))}" width="${slot * 2}" height="${Math.abs(y(entry) - y(targetPrice))}" fill="#2e5d43"/>`,
+    ]),
     `<rect x="${boxX}" y="${y(Math.max(entry, stop))}" width="${slot * 2}" height="${Math.abs(y(entry) - y(stop))}" fill="#6d3436"/>`,
   ];
   for (const level of inv.picture.levels) {

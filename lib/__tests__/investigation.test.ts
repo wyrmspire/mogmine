@@ -88,3 +88,89 @@ test("refuses verdict fields and dropped settings", () => {
   assert.ok(!result.ok && result.errors.some((e) => e.includes("better_lens")));
   assert.ok(!result.ok && result.errors.some((e) => e.includes("settings.level_contact")));
 });
+
+// Astra harm 10 counterexamples: malformed clocks must refuse, the
+// renderer must use the supplied side and omit an absent target.
+
+test("refuses an invalid bar close time instead of NaN-passing it", () => {
+  const doc = structuredClone(raw);
+  doc.picture.bars[0].known_at = "not a time";
+  const result = parseInvestigation(doc);
+  assert.equal(result.ok, false);
+  assert.ok(!result.ok && result.errors.some((e) => e.includes("picture.bars[0].known_at")));
+});
+
+test("refuses a level with a missing or disagreeing time", () => {
+  const missing = structuredClone(raw);
+  delete missing.picture.levels[0].known_at_ms;
+  delete missing.picture.levels[0].known_at;
+  const r1 = parseInvestigation(missing);
+  assert.equal(r1.ok, false);
+  assert.ok(!r1.ok && r1.errors.some((e) => e.includes("picture.levels[0].known_at_ms")));
+
+  const disagreeing = structuredClone(raw);
+  disagreeing.picture.levels[0].known_at_ms += 60_000;
+  const r2 = parseInvestigation(disagreeing);
+  assert.equal(r2.ok, false);
+  assert.ok(!r2.ok && r2.errors.some((e) => e.includes("disagree")));
+});
+
+test("refuses a bar opening after the decision with an earlier claimed close", () => {
+  const doc = structuredClone(raw);
+  const last = doc.picture.bars[doc.picture.bars.length - 1];
+  last.open_at = new Date(doc.decision.at_ms + 60_000).toISOString();
+  last.known_at = new Date(doc.decision.at_ms).toISOString();
+  const result = parseInvestigation(doc);
+  assert.equal(result.ok, false);
+  assert.ok(!result.ok && result.errors.some((e) => e.includes("opens at or after decision")));
+});
+
+test("refuses wrong bar duration, out-of-order bars, and cutoff straddles", () => {
+  const duration = structuredClone(raw);
+  duration.picture.bars[1].known_at =
+    new Date(Date.parse(duration.picture.bars[1].known_at) + 60_000).toISOString();
+  const r1 = parseInvestigation(duration);
+  assert.equal(r1.ok, false);
+  assert.ok(!r1.ok && r1.errors.some((e) => e.includes("duration")));
+
+  const order = structuredClone(raw);
+  [order.picture.bars[2], order.picture.bars[3]] =
+    [order.picture.bars[3], order.picture.bars[2]];
+  const r2 = parseInvestigation(order);
+  assert.equal(r2.ok, false);
+  assert.ok(!r2.ok && r2.errors.some((e) => e.includes("out of order")));
+
+  const straddle = structuredClone(raw);
+  straddle.observation.bars[0].open_at =
+    new Date(straddle.decision.at_ms - 5 * 60_000).toISOString();
+  straddle.observation.bars[0].known_at =
+    new Date(straddle.decision.at_ms).toISOString();
+  const r3 = parseInvestigation(straddle);
+  assert.equal(r3.ok, false);
+  assert.ok(!r3.ok && r3.errors.some((e) => e.includes("straddles the cutoff")));
+});
+
+test("refuses disagreeing decision clocks and non-finite result times", () => {
+  const doc = structuredClone(raw);
+  doc.decision.at = new Date(doc.decision.at_ms + 60_000).toISOString();
+  doc.results.premise.transitions[0].known_at_ms = NaN;
+  doc.results.exit_lenses.structural.exit.known_at_ms = Infinity;
+  const result = parseInvestigation(doc);
+  assert.equal(result.ok, false);
+  assert.ok(!result.ok && result.errors.some((e) => e.includes("decision.at and decision.at_ms disagree")));
+  assert.ok(!result.ok && result.errors.some((e) => e.includes("transitions[0].known_at_ms")));
+  assert.ok(!result.ok && result.errors.some((e) => e.includes("structural.exit.known_at_ms")));
+});
+
+test("renderer uses the supplied side and omits an absent target", () => {
+  const inv = parsed();
+  inv.trade_shape.side = "short";
+  inv.trade_shape.stop = inv.trade_shape.entry + 15;
+  inv.results.target.price = null;
+  const svg = renderDecisionPictureSvg(inv);
+  assert.match(svg, /· short 7000 · stop 7015 · target can't tell/);
+  assert.doesNotMatch(svg, /· long /);
+  // No reward wash and no target priced at entry.
+  assert.doesNotMatch(svg, /#2e5d43/);
+  assert.doesNotMatch(svg, /target 7000/);
+});
