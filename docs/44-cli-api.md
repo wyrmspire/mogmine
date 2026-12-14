@@ -104,6 +104,17 @@ outcome bytes; the card still comes from `GET /scenario/{id}` and the seal
 only from reveal. OpenAPI parity now 40 ops. Until the docs/43 migration is
 applied it fails closed `503 unavailable`, like the rest.
 
+## Implemented: CLI API mode for the inbox list (2026-12-13)
+
+`scenario list --api <base-url> [--limit 1-200]` (read scope) GETs the
+inbox above, newest first, so an agent can see what awaits judgment
+without repo access — the first step of the complete experience from the
+CLI side. `--limit` is validated locally (omitted = server default 50),
+a stray `--scenario` is refused rather than ignored, and the reply is
+shape-checked before printing: an item carrying a blind body or outcome
+bytes fails closed (`bad_list`) instead of printing. There is no local
+inbox, so list is API-only; without `--api` it is a usage error.
+
 Not yet: pack commands (`scenario pack`, teaching validate/gallery, runner
 run/export, journal export) from the original sketch.
 No journal writes, no live data in this slice.

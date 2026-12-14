@@ -377,3 +377,68 @@ test("api import fails closed before any request: tampered or missing file, no t
     "--api", "https://mogmine.test", "--scenario", "s");
   assert.equal(stray.body.code, "usage");
 });
+
+test("api list GETs the inbox, passes --limit, prints identity/revision only", async () => {
+  const io = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { items: [
+      { id: "scn-2", decisionId: "d2", blindSha256: "a".repeat(64),
+        currentRevision: 0, awaitingJudgment: true, createdAt: null },
+      { id: "scn-1", decisionId: "d1", blindSha256: "b".repeat(64),
+        currentRevision: 2, awaitingJudgment: false, createdAt: null },
+    ], awaitingJudgment: 1 } },
+  }));
+  const r = await runApi(io, "scenario", "list",
+    "--api", "https://mogmine.test/", "--limit", "10");
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.body.mode, "api");
+  assert.equal(r.body.awaitingJudgment, 1);
+  assert.equal(r.body.items[0].awaitingJudgment, true);
+  assert.equal(io.calls[0].method, "GET");
+  assert.equal(io.calls[0].url, "https://mogmine.test/api/v1/scenario?limit=10");
+  assert.ok(!JSON.stringify(r.body).includes("mmk_test"), "token never prints");
+
+  const bare = await runApi(io, "scenario", "list", "--api", "https://mogmine.test");
+  assert.equal(bare.exitCode, 0);
+  assert.equal(io.calls[1].url, "https://mogmine.test/api/v1/scenario",
+    "no --limit leaves the server default in charge");
+});
+
+test("api list fails closed before any request: bad limit, stray --scenario, no token", async () => {
+  const io = fakeApi(() => ({ status: 200, body: { ok: true, data: {} } }));
+  for (const bad of ["0", "201", "2.5", "many"]) {
+    const r = await runApi(io, "scenario", "list",
+      "--api", "https://mogmine.test", "--limit", bad);
+    assert.equal(r.body.code, "bad_limit", bad);
+  }
+  const stray = await runApi(io, "scenario", "list",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(stray.body.code, "usage");
+  assert.equal(io.calls.length, 0, "no request sent on local refusal");
+
+  const noToken = fakeApi(() => ({ status: 200, body: { ok: true, data: {} } }), null);
+  const nt = await runApi(noToken, "scenario", "list", "--api", "https://mogmine.test");
+  assert.equal(nt.body.code, "missing_token");
+  assert.ok(JSON.stringify(nt.body).includes("read scope"));
+  assert.equal(noToken.calls.length, 0);
+});
+
+test("api list refuses a malformed inbox or one carrying blind/outcome bytes", async () => {
+  const leaking = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { items: [{ id: "scn-1", reveal: { outcome: "x" } }],
+      awaitingJudgment: 0 } },
+  }));
+  const r = await runApi(leaking, "scenario", "list", "--api", "https://mogmine.test");
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.body.code, "bad_list");
+  assert.ok(!JSON.stringify(r.body).includes("outcome"), "leaking list not printed");
+
+  const down = fakeApi(() => ({
+    status: 503,
+    body: { ok: false, error: { code: "unavailable", reason: "rpc_missing", message: "unavailable" } },
+  }));
+  const d = await runApi(down, "scenario", "list", "--api", "https://mogmine.test");
+  assert.equal(d.exitCode, 2);
+  assert.equal(d.body.code, "rpc_missing", "server code kept (migration unapplied = 503)");
+});

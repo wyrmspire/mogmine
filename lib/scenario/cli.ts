@@ -50,6 +50,8 @@ export const MOG_USAGE = [
   "mog scenario validate --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
   "mog scenario import <export.json> --api <base-url> [--scenario <id>]"
     + "  (token: MOG_API_TOKEN env; --scenario defaults to the export decisionId)",
+  "mog scenario list --api <base-url> [--limit <1-200>]"
+    + "  (token: MOG_API_TOKEN env, read scope; inbox, newest first)",
 ].join("\n");
 
 function loadExport(io: Pick<CliIo, "read">, path: string):
@@ -224,9 +226,9 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
 }
 
 // ---- API mode (docs/44): same commands, MogMine API underneath ----------
-// validate/show/import/answer/reveal all have endpoints now. The agent key
+// validate/show/import/answer/reveal/list all have endpoints now. The agent key
 // comes from the environment (MOG_API_TOKEN, wired in scripts/mog.mts),
-// never argv: read scope for validate/show, write for import/answer/reveal.
+// never argv: read scope for validate/show/list, write for import/answer/reveal.
 // There is no local chain to default from, so answer requires
 // --expected-revision and a correction names --corrects-revision explicitly;
 // both still travel in the payload. Local validation mirrors the server, so
@@ -269,7 +271,7 @@ function verifiedCard(data: Record<string, unknown>):
 
 export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliResult> {
   const [group, command, ...rest] = argv;
-  const commands = ["validate", "show", "import", "answer", "reveal"];
+  const commands = ["validate", "show", "import", "answer", "reveal", "list"];
   if (group !== "scenario" || !command || !commands.includes(command)) {
     return fail(2, "usage", MOG_USAGE);
   }
@@ -297,10 +299,22 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
     if ("error" in loaded) return loaded.error;
     envelope = loaded.exp;
   }
+  // list is the inbox: no single scenario, an optional page size instead.
+  // A --scenario beside it would be silently ignored, so refuse it.
+  let limit: number | undefined;
+  if (command === "list") {
+    if (flag(rest, "--scenario") !== undefined) return fail(2, "usage", MOG_USAGE);
+    const limitRaw = flag(rest, "--limit");
+    limit = limitRaw === undefined ? undefined : Number(limitRaw);
+    if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 200)) {
+      return fail(2, "bad_limit", "--limit must be an integer from 1 to 200");
+    }
+  }
   const scenarioId = flag(rest, "--scenario") ?? envelope?.decisionId;
-  if (!scenarioId) return fail(2, "usage", MOG_USAGE);
+  if (command !== "list" && !scenarioId) return fail(2, "usage", MOG_USAGE);
   if (!io.token) {
-    const scope = command === "validate" || command === "show" ? "read" : "write";
+    const scope = command === "validate" || command === "show" || command === "list"
+      ? "read" : "write";
     return fail(2, "missing_token",
       `set MOG_API_TOKEN to your MogMine agent key (${scope} scope)`);
   }
@@ -365,13 +379,14 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
     if (correctsRevision !== undefined) body.correctsRevision = correctsRevision;
   }
 
-  const root = `${base.replace(/\/+$/, "")}/api/v1/scenario/`
-    + encodeURIComponent(scenarioId);
-  const endpoint = command === "validate" || command === "show"
-    ? root : `${root}/${command}`;
+  const collection = `${base.replace(/\/+$/, "")}/api/v1/scenario`;
+  const root = `${collection}/${encodeURIComponent(scenarioId ?? "")}`;
+  const endpoint = command === "list"
+    ? collection + (limit === undefined ? "" : `?limit=${limit}`)
+    : command === "validate" || command === "show" ? root : `${root}/${command}`;
   let res: { status: number; body: unknown };
   try {
-    res = command === "validate" || command === "show"
+    res = command === "validate" || command === "show" || command === "list"
       ? await io.get(endpoint, io.token)
       : await io.post(endpoint, body, io.token);
   } catch {
@@ -392,6 +407,16 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
         blindSha256: verified.card.blindSha256,
         currentRevision: data.currentRevision ?? null,
       });
+    }
+    if (command === "list") {
+      // Identity and revision state only: an item carrying a blind body or
+      // outcome bytes means the contract broke; refuse rather than print it.
+      const items = data.items;
+      if (!Array.isArray(items) || typeof data.awaitingJudgment !== "number"
+        || items.some((i) => !isRecord(i)
+          || "blind" in i || "reveal" in i || "outcome" in i)) {
+        return fail(2, "bad_list", "API inbox list failed its shape check; not printed");
+      }
     }
     return ok({ mode: "api", ...data });
   }
