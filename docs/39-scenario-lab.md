@@ -135,3 +135,7 @@ queue, ML-backed selection, confidence/progress tracking.
 Explicitly not now: enormous construction, new repo, live execution, real
 journal records (Chris's call), mandatory fields that turn teaching into
 homework.
+
+
+## Filed 2026-12-13
+Showmob teaching contract: docs/41-showmob-teaching-contract.md. Astra W47: mogmech/docs/44-astra-review-w47.md (Lab vs Mech policy divergence named there + mech-replay-v2).
