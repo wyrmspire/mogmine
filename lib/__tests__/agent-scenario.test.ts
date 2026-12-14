@@ -264,6 +264,8 @@ test("import stores blind and seal in separate rows; show returns the blind card
   assert.equal(body.data.replayed, false);
   assert.equal(body.data.currentRevision, 0);
   assert.equal(body.data.blindSha256, envelope.blindSha256);
+  assert.equal(body.data.revealSha256, envelope.revealSha256);
+  assert.equal(body.data.sealReplayed, false);
   assert.doesNotMatch(JSON.stringify(body), /traded_target/);
   assert.equal(tables.get("mogmine_scenarios")?.length, 1);
   assert.equal(tables.get("mogmine_scenario_reveals")?.length, 1);
@@ -279,13 +281,36 @@ test("import stores blind and seal in separate rows; show returns the blind card
 });
 
 test("import replays the same envelope, conflicts on a different blind record, refuses a leaked export", async () => {
-  const { deps, token } = await makeDeps();
+  const { deps, token, tables } = await makeDeps();
   const envelope = exportEnvelope();
   await handleScenarioRequest(post("/api/v1/scenario/scn-1/import", token, envelope), "import", "scn-1", { deps });
   const replay = await handleScenarioRequest(
     post("/api/v1/scenario/scn-1/import", token, envelope), "import", "scn-1", { deps });
   assert.equal(replay.status, 200);
-  assert.equal((await replay.json() as { data: { replayed: boolean } }).data.replayed, true);
+  const replayData = (await replay.json() as { data: Record<string, unknown> }).data;
+  assert.equal(replayData.replayed, true);
+  // A pre-existing seal cannot be re-read (insert-only), so the receipt must
+  // not claim the incoming reveal pin as stored — null + sealReplayed.
+  assert.equal(replayData.sealReplayed, true);
+  assert.equal(replayData.revealSha256, null);
+  assert.equal(replayData.blindSha256, envelope.blindSha256);
+
+  // Same blind, different reveal: still a replay, stored seal untouched, and
+  // the receipt never echoes the new envelope's reveal pin.
+  const resealedReveal = { decision_id: "dec-1", outcome: "stopped_out" };
+  const resealed = {
+    ...envelope, reveal: resealedReveal, revealSha256: canonicalSha256(resealedReveal),
+  };
+  const reseal = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, resealed), "import", "scn-1", { deps });
+  assert.equal(reseal.status, 200);
+  const resealData = (await reseal.json() as { data: Record<string, unknown> }).data;
+  assert.equal(resealData.replayed, true);
+  assert.equal(resealData.sealReplayed, true);
+  assert.equal(resealData.revealSha256, null);
+  const storedSeals = tables.get("mogmine_scenario_reveals")!;
+  assert.equal(storedSeals.length, 1);
+  assert.equal(storedSeals[0].reveal_sha256, envelope.revealSha256);
 
   const other = exportEnvelope({ status: "different" });
   const conflict = await handleScenarioRequest(

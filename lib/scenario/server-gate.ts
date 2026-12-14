@@ -58,7 +58,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
  */
 export async function importScenario(
   db: ScenarioTableClient, scenarioId: string, exp: ScenarioExport,
-): Promise<GateResult<{ replayed: boolean; currentRevision: number }>> {
+): Promise<GateResult<{
+  replayed: boolean; currentRevision: number;
+  /** The stored blind pin: verified against the existing row, or the row just inserted. */
+  blindSha256: string;
+  /**
+   * The seal pin this call actually stored, or null when a seal already
+   * existed. The insert-only grant cannot re-read a stored seal, so a
+   * duplicate seal insert must never receipt the incoming envelope's pin —
+   * it may not match the seal on file (same blind, different reveal).
+   */
+  revealSha256: string | null;
+  sealReplayed: boolean;
+}>> {
   const rows = scenarioRows(scenarioId, exp);
   const existing = await db.from("mogmine_scenarios")
     .select("id,decision_id,policy_version,blind_sha256,current_revision")
@@ -80,8 +92,17 @@ export async function importScenario(
   }
   const seal = await db.from("mogmine_scenario_reveals").insert(rows.reveal);
   if (seal.error && seal.error.code !== "23505") return mapTableError(seal.error);
-  if (seal.error) replayed = true;
-  return { ok: true, status: 200, value: { replayed, currentRevision } };
+  const sealReplayed = seal.error !== null;
+  if (sealReplayed) replayed = true;
+  return {
+    ok: true, status: 200,
+    value: {
+      replayed, currentRevision,
+      blindSha256: exp.blindSha256,
+      revealSha256: sealReplayed ? null : exp.revealSha256,
+      sealReplayed,
+    },
+  };
 }
 
 /** Blind card for one scenario: pin re-checked and leak-scanned before it

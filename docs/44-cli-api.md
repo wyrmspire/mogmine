@@ -71,7 +71,10 @@ envelope as its body, validates pins + blind hygiene before any write, and
 lands blind and sealed reveal in their separate rows (`SupabaseLike` gained
 the `insert` path). Create-only and resumable: re-importing the same
 envelope replays (`replayed: true`, seal presence only — its pin cannot be
-re-read under the insert-only grant), a partial import resumes at the seal,
+re-read under the insert-only grant, so the receipt's `revealSha256` is
+`null` with `sealReplayed: true` rather than echoing the incoming pin,
+which may not match the stored seal; receipt pins are always what is
+stored), a partial import resumes at the seal,
 and the same id with a different blind record is `409 scenario_conflict`,
 never an overwrite. `GET /api/v1/scenario/{id}` (read scope) returns the
 blind card in the CLI's `show` shape plus `currentRevision` to answer

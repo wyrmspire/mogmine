@@ -216,8 +216,12 @@ export async function handleScenarioRequest(
         scenarioId,
         decisionId: parsed.value.decisionId,
         policyVersion: parsed.value.policyVersion,
-        blindSha256: parsed.value.blindSha256,
-        revealSha256: parsed.value.revealSha256,
+        // Receipt pins come from the gate (what is stored), never the
+        // incoming envelope: on a seal replay revealSha256 is null, since
+        // the stored seal cannot be re-read to verify it matches.
+        blindSha256: gate.value.blindSha256,
+        revealSha256: gate.value.revealSha256,
+        sealReplayed: gate.value.sealReplayed,
         replayed: gate.value.replayed,
         currentRevision: gate.value.currentRevision,
       }));

@@ -69,7 +69,9 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
         "visibility: private, policyVersion, decisionId, blind, blindSha256, reveal, revealSha256 }); " +
         "pins and blind hygiene are validated before any write, and blind/reveal land in separate rows. " +
         "Re-importing the same envelope replays (replayed: true) and resumes a partial import; the same " +
-        "id with a different blind record is 409 scenario_conflict, never an overwrite.",
+        "id with a different blind record is 409 scenario_conflict, never an overwrite. Receipt pins are " +
+        "what is stored: when a seal already existed (sealReplayed: true) revealSha256 is null, because " +
+        "the insert-only seal cannot be re-read to verify the incoming pin matches it.",
       "x-mogmine-scope": "write",
       requestBody: {
         required: true,
@@ -92,7 +94,7 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
       },
       responses: {
         "200": {
-          description: "{ scenarioId, decisionId, policyVersion, blindSha256, revealSha256, replayed, currentRevision }.",
+          description: "{ scenarioId, decisionId, policyVersion, blindSha256, revealSha256 (null on seal replay), sealReplayed, replayed, currentRevision }.",
           content: json(ok),
         },
         ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
