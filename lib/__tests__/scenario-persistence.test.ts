@@ -168,6 +168,11 @@ test("migration is prepared-not-applied, sealed, append-only, off restore list",
   assert.match(MIGRATION, /grant select on table public\.mogmine_scenario_revisions to authenticated/);
   assert.match(MIGRATION, /security definer/);
   assert.match(MIGRATION, /answer_required/);
+  // Post-reveal provenance: append verifies review/authored-note pins
+  // against the recorded reveal (log + sealed pin), not format only.
+  assert.match(MIGRATION, /reveal_required: no recorded reveal/);
+  assert.match(MIGRATION, /reveal_sha256 does not match the sealed reveal/);
+  assert.match(MIGRATION, /mogmine_scenario_reveal_log as lg/);
   assert.match(MIGRATION, /append-only/);
   assert.doesNotMatch(MIGRATION, /mogmine_replace_rows\(/, "must not join the restore allowlist");
   assert.doesNotMatch(MIGRATION, /showmob_/);

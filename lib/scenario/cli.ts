@@ -241,9 +241,12 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
     // After-page read-back, local chain: same fold the card and the API
     // serve (after-page.ts). The chain verified above; his words only,
     // reveal bytes never print. An unanswered chain is an empty record.
+    // The export carries the true seal pin, so the local fold verifies
+    // review/research pins against the actual recorded reveal, not just
+    // their format or mutual consistency.
     const record = rowsToRecord(chain.map((r) => ({
       revision: r.revision, kind: r.kind, payload: r.payload, created_at: null,
-    })));
+    })), exp.revealSha256);
     if (!record) {
       return fail(2, "record_invalid",
         "revision chain payloads do not fold into a record; not printed");

@@ -329,3 +329,26 @@ judgment separate from outcome; it saves nothing itself, so Chris never
 authors an agent note and no idea can float free of the answer/seal pair.
 A malformed id (restricted to a shell-safe charset) or pin fails closed
 and renders nothing. Next: fresh random-moment sampling for the drill.
+
+## Implemented: review/research provenance verified against the recorded reveal (2026-12-14)
+
+A review or research idea previously only had to carry a well-formed
+`reveal_sha256` and some `response_revision` — format, not provenance:
+the API would store a lesson pinned to a seal that was never opened, or
+to an answer that never opened it. Now both ends verify. At write time
+the prepared docs/43 append RPC (still unapplied, owner call) refuses a
+`review` or authored `note` unless a reveal-log row records the seal
+being opened for the named answer and the pin equals the sealed
+object's pin (`reveal_required` 403 / pin-mismatch 22023, plain words
+on the card; authorless bookkeeping notes stay exempt, idempotent
+replays were verified when they landed). At read time the after-page
+fold (`lib/scenario/after-page.ts`) verifies the chain itself: the
+named answer must be the first response (the gate), every post-reveal
+entry must pin one consistent seal, corrections must name an earlier
+entry of their own kind (a research correction, its own author's), and
+duplicate revisions refuse. The local `scenario record` additionally
+passes the export's true seal pin, so its fold checks pins against the
+actual recorded reveal exactly; the card/API record never learn the pin
+and still get gate/correction/consistency verification. Next: CLI
+convergence between the Mech Python adapter and the Mine TypeScript
+CLI, or shared decision-time market context in random scenarios.

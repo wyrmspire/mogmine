@@ -232,6 +232,9 @@ function mapError(error: RpcError): GateResult<never> {
   if (error.code === "42501" && message.includes("answer_required")) {
     return { ok: false, status: 403, code: "answer_required", message };
   }
+  if (error.code === "42501" && message.includes("reveal_required")) {
+    return { ok: false, status: 403, code: "reveal_required", message };
+  }
   if (error.code === "42501") return { ok: false, status: 403, code: "not_allowed", message };
   return { ok: false, status: 502, code: "rpc_failed", message };
 }

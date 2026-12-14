@@ -10,6 +10,16 @@
 // malformed response/review/research payload fails closed (null): the record hides
 // rather than guessing at what he said. Nothing here reads the sealed
 // reveal — outcome words arrive only through the gated reveal RPC.
+// Provenance is verified against the chain itself, not format only: a
+// review/research note must name the first response (the answer that
+// opened the gate, same rule as revealGate/the reveal RPC), every such
+// entry must pin the same seal, and a correction must name an earlier
+// entry of its own kind (a research correction, its own author's). A
+// caller that knows the true seal pin (local CLI, from the export) passes
+// it and a mismatched pin fails the record closed; callers that must not
+// learn the pin (card, API record) still get gate/correction/consistency
+// verification, and the append RPC checks the pin against the recorded
+// reveal at write time (docs/43 migration).
 import { ANSWER_ACTIONS } from "./answer-submit.ts";
 import type { AnswerAction } from "./answer-submit.ts";
 import { REVIEW_VERDICTS } from "./review-submit.ts";
@@ -127,8 +137,14 @@ function reviewEntry(revision: number, p: Record<string, unknown>,
 }
 
 /** Fold revision rows (revision, kind, payload, created_at) into the
- *  after-page record, oldest first. Null when any row can't be trusted. */
-export function rowsToRecord(data: unknown): ScenarioRecord | null {
+ *  after-page record, oldest first. Null when any row can't be trusted.
+ *  `expectedRevealSha256`, when the caller knows the true seal pin, must
+ *  match every review/research pin exactly. */
+export function rowsToRecord(
+  data: unknown, expectedRevealSha256?: string,
+): ScenarioRecord | null {
+  if (expectedRevealSha256 !== undefined
+    && !/^[0-9a-f]{64}$/.test(expectedRevealSha256)) return null;
   if (!Array.isArray(data)) return null;
   const rows = [...data].sort((a, b) =>
     (isRecord(a) && isRevision(a.revision) ? a.revision : 0)
@@ -137,19 +153,45 @@ export function rowsToRecord(data: unknown): ScenarioRecord | null {
   let latestCall: AnswerAction | null = null;
   let latestVerdict: ReviewVerdict | null = null;
   let seenResponse = false;
+  // Provenance state: the gate answer, the one seal every post-reveal
+  // entry pins, and what each earlier revision actually was.
+  let gateRevision: number | null = null;
+  let sealPin: string | null = null;
+  const kindByRevision = new Map<number, string>();
+  const noteAuthorByRevision = new Map<number, string>();
+  const postRevealProvenance = (p: Record<string, unknown>): boolean => {
+    // The lesson/idea must be drawn from the recorded gate answer and
+    // one consistent seal — a well-formed pin naming nothing is refused.
+    if (gateRevision === null || p.response_revision !== gateRevision) return false;
+    if (sealPin === null) sealPin = p.reveal_sha256 as string;
+    else if (p.reveal_sha256 !== sealPin) return false;
+    if (expectedRevealSha256 !== undefined
+      && p.reveal_sha256 !== expectedRevealSha256) return false;
+    return true;
+  };
   for (const row of rows) {
     if (!isRecord(row) || !isRevision(row.revision)
       || typeof row.kind !== "string" || !isRecord(row.payload)) return null;
+    if (kindByRevision.has(row.revision)) return null; // duplicate revision
     const createdAt = typeof row.created_at === "string" ? row.created_at : null;
     if (row.kind === "response") {
+      if (row.payload.corrects_revision !== undefined
+        && kindByRevision.get(row.payload.corrects_revision as number) !== "response") {
+        return null;
+      }
       const entry = responseEntry(row.revision, row.payload, createdAt, seenResponse);
       if (!entry) return null;
       entries.push(entry);
+      if (!seenResponse) gateRevision = row.revision;
       seenResponse = true;
       latestCall = row.payload.action as AnswerAction;
     } else if (row.kind === "review") {
       const entry = reviewEntry(row.revision, row.payload, createdAt);
-      if (!entry) return null;
+      if (!entry || !postRevealProvenance(row.payload)) return null;
+      if (row.payload.corrects_revision !== undefined
+        && kindByRevision.get(row.payload.corrects_revision as number) !== "review") {
+        return null;
+      }
       entries.push(entry);
       if (row.payload.verdict !== undefined) {
         latestVerdict = row.payload.verdict as ReviewVerdict;
@@ -157,10 +199,20 @@ export function rowsToRecord(data: unknown): ScenarioRecord | null {
     } else if (row.kind === "note") {
       const entry = noteEntry(row.revision, row.payload, createdAt);
       if (entry === null) return null;
-      if (entry) entries.push(entry);
+      if (entry) {
+        if (!postRevealProvenance(row.payload)) return null;
+        if (row.payload.corrects_revision !== undefined
+          && noteAuthorByRevision.get(row.payload.corrects_revision as number)
+            !== row.payload.author) {
+          return null;
+        }
+        noteAuthorByRevision.set(row.revision, row.payload.author as string);
+        entries.push(entry);
+      }
     } else if (row.kind !== "scenario") {
       return null;
     }
+    kindByRevision.set(row.revision, row.kind);
   }
   return { entries, latestCall, latestVerdict };
 }

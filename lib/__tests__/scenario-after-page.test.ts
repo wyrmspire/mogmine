@@ -70,6 +70,42 @@ test("attributed research ideas sit beside his words; half-attributed fails clos
     { author: "Tappy", response_revision: 1, reveal_sha256: PIN })]), null);
 });
 
+test("post-reveal provenance is verified against the chain, not format only", () => {
+  const OTHER = "c".repeat(64);
+  const answer = row(1, "response", { action: "long" });
+  // Review naming an answer that never opened the gate (or none at all).
+  assert.equal(rowsToRecord([row(1, "review",
+    { response_revision: 1, reveal_sha256: PIN, note: "x" })]), null);
+  assert.equal(rowsToRecord([answer, row(2, "response", { action: "wait" }),
+    row(3, "review", { response_revision: 2, reveal_sha256: PIN, note: "x" })]), null,
+    "the gate is the first response, not a later correction");
+  assert.equal(rowsToRecord([answer, row(2, "note",
+    { author: "Tappy", response_revision: 9, reveal_sha256: PIN, note: "x" })]), null);
+  // Two post-reveal entries pinning different seals cannot both be drawn
+  // from the recorded reveal.
+  assert.equal(rowsToRecord([answer,
+    row(2, "review", { response_revision: 1, reveal_sha256: PIN, note: "x" }),
+    row(3, "note", { author: "Tappy", response_revision: 1, reveal_sha256: OTHER, note: "y" }),
+  ]), null);
+  // A caller who knows the true seal pin (local CLI) gets exact checking.
+  const good = [answer, row(2, "review",
+    { response_revision: 1, reveal_sha256: PIN, note: "x" })];
+  assert.ok(rowsToRecord(good, PIN));
+  assert.equal(rowsToRecord(good, OTHER), null);
+  assert.equal(rowsToRecord(good, "nope"), null);
+  // Corrections must name an earlier entry of their own kind/author.
+  assert.equal(rowsToRecord([answer, row(2, "response",
+    { action: "wait", corrects_revision: 7 })]), null);
+  assert.equal(rowsToRecord([answer, row(2, "review",
+    { response_revision: 1, reveal_sha256: PIN, note: "x", corrects_revision: 1 })]), null);
+  assert.equal(rowsToRecord([answer,
+    row(2, "note", { author: "Tappy", response_revision: 1, reveal_sha256: PIN, note: "x" }),
+    row(3, "note", { author: "Astra", response_revision: 1, reveal_sha256: PIN, note: "y", corrects_revision: 2 }),
+  ]), null, "another author's idea stands alone, it does not correct");
+  // Duplicate revision numbers are not a chain.
+  assert.equal(rowsToRecord([answer, row(1, "response", { action: "wait" })]), null);
+});
+
 test("malformed rows or payloads fail closed instead of guessing", () => {
   assert.equal(rowsToRecord(null), null);
   assert.equal(rowsToRecord([{ revision: 1, kind: "response" }]), null);

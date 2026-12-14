@@ -106,6 +106,12 @@ export function headRevision(rows: unknown): number | undefined {
 
 /** Plain-words mapping for the same RPC's errors, in review terms. */
 export function reviewErrorMessage(error: { code?: string; message?: string } | null): string {
+  if (error?.code === "42501" && error.message?.includes("reveal_required")) {
+    return "That review couldn't be saved — no recorded reveal matches the answer and seal it names. Reveal what happened first, then save the review.";
+  }
+  if (error?.code === "22023" && error.message?.includes("reveal_sha256")) {
+    return "That review couldn't be saved — it doesn't pin the sealed outcome that was shown. Reopen the card and try again.";
+  }
   return appendErrorMessage(error)
     .replace("That answer couldn't be saved", "That review couldn't be saved")
     .replace("then answer against the newer revision", "then save your review against the newer revision")

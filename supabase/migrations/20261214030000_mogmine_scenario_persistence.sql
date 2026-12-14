@@ -208,6 +208,38 @@ begin
       p_expected_revision, v_current using errcode = '40001';
   end if;
 
+  -- Post-reveal provenance (review, authored research note): the payload
+  -- must pin the actual recorded reveal, not merely a well-formed hash.
+  -- A reveal-log row proves the seal was opened through the gate for the
+  -- named answer (the log only ever records the first response), and the
+  -- pin must equal the sealed object's pin. Authorless notes are
+  -- bookkeeping and stay exempt. Idempotent replays returned above:
+  -- they were verified when they first landed.
+  if p_kind = 'review'
+     or (p_kind = 'note' and p_payload ? 'author') then
+    if coalesce(p_payload->>'response_revision', '') !~ '^[0-9]+$'
+       or coalesce(p_payload->>'reveal_sha256', '') !~ '^[0-9a-f]{64}$' then
+      raise exception 'review/note must pin response_revision and reveal_sha256'
+        using errcode = '22023';
+    end if;
+    if not exists (
+      select 1 from public.mogmine_scenario_reveal_log as lg
+      where lg.user_id = v_user and lg.scenario_id = p_scenario_id
+        and lg.response_revision = (p_payload->>'response_revision')::integer
+    ) then
+      raise exception 'reveal_required: no recorded reveal for the named answer'
+        using errcode = '42501';
+    end if;
+    if not exists (
+      select 1 from public.mogmine_scenario_reveals as rv
+      where rv.user_id = v_user and rv.scenario_id = p_scenario_id
+        and rv.reveal_sha256 = p_payload->>'reveal_sha256'
+    ) then
+      raise exception 'reveal_sha256 does not match the sealed reveal'
+        using errcode = '22023';
+    end if;
+  end if;
+
   select r.payload_sha256 into v_prev_sha
   from public.mogmine_scenario_revisions as r
   where r.user_id = v_user and r.scenario_id = p_scenario_id
