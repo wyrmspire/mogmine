@@ -16,7 +16,7 @@ chain file holding the append-only revision array.
 |---|---|---|
 | `scenario validate <export.json>` | identity + policy + SHA pins | prints reveal content |
 | `scenario show <export.json>` | blind card payload only | includes outcome keys |
-| `scenario answer <export.json> <chain.json> --action long\|short\|wait\|no-trade\|discuss --request-id <id> [--expected-revision n] [--note text]` | appends a hash-chained response revision (creates the chain file) | edits an earlier revision |
+| `scenario answer <export.json> <chain.json> --action long\|short\|wait\|no-trade\|discuss --request-id <id> [--expected-revision n] [--note text] [--entry p --stop p --target p] [--tick size]` | appends a hash-chained response revision (creates the chain file) | edits an earlier revision |
 | `scenario reveal <export.json> <chain.json>` | opens the seal, naming policy + unlocking response revision | opens before a durable response exists |
 
 - **Correction travels**: answering again appends a new revision whose
@@ -31,8 +31,14 @@ chain file holding the append-only revision array.
   write. Output is one typed JSON object on stdout, errors included.
 - **Exit codes**: 0 ok, 2 usage/validation/conflict, 3 `answer_required`.
 
-Not yet: response geometry (entry/stop/target via drag-handles contract,
-docs/42) on `answer`; pack commands (`scenario pack`, teaching
+- **Response geometry** (2026-12-13): `--entry/--stop/--target` on a
+  long/short answer, all-or-none, tick-snapped (`--tick`, default 0.25),
+  crossing geometry refused with the drag-handles issues named — never
+  clamped (docs/42). Wait/no-trade/discuss carry no handles. The geometry
+  rides in the revision payload, so a correction's new numbers travel
+  beside the original; the reply adds the points/ticks/R readout.
+
+Not yet: pack commands (`scenario pack`, teaching
 validate/gallery, runner run/export, journal export) from the original
 sketch; API mode — same commands against MogMine endpoints once the
 scenario route exists, so an agent without repo access gets the identical

@@ -14,6 +14,7 @@ import {
   appendRevision, cardPayload, parseScenarioExport, revealGate, verifyChain,
   RESPONSE_ACTIONS, type ScenarioExport, type ScenarioRevision,
 } from "./persistence.ts";
+import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 
 export interface CliIo {
   /** Return file text, or null when the file does not exist. */
@@ -37,7 +38,8 @@ export const MOG_USAGE = [
   "mog scenario validate <export.json>",
   "mog scenario show <export.json>",
   "mog scenario answer <export.json> <chain.json> --action <long|short|wait|no-trade|discuss>"
-    + " --request-id <id> [--expected-revision <n>] [--note <text>]",
+    + " --request-id <id> [--expected-revision <n>] [--note <text>]"
+    + " [--entry <price> --stop <price> --target <price>] [--tick <size>]",
   "mog scenario reveal <export.json> <chain.json>",
 ].join("\n");
 
@@ -138,15 +140,53 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
     return fail(2, "bad_expected_revision", "--expected-revision must be a non-negative integer");
   }
   const note = flag(rest, "--note");
+  // Response geometry (docs/42 drag-handles contract): entry/stop/target are
+  // all-or-none, long/short only (wait/no-trade/discuss carry no handles),
+  // tick-snapped, and crossing geometry is refused with its issues named —
+  // never clamped or swapped. The numbers the trader drew are what travels.
+  const tickRaw = flag(rest, "--tick");
+  const tick = tickRaw === undefined ? 0.25 : Number(tickRaw);
+  if (!Number.isFinite(tick) || tick <= 0) {
+    return fail(2, "bad_tick", "--tick must be a positive number");
+  }
+  const geoRaw = ["--entry", "--stop", "--target"].map((f) => flag(rest, f));
+  let geometry: { entry: number; stop: number; target: number; tick: number } | undefined;
+  if (geoRaw.some((v) => v !== undefined)) {
+    if (action !== "long" && action !== "short") {
+      return fail(2, "bad_geometry", `--action ${action} carries no entry/stop/target`);
+    }
+    if (geoRaw.some((v) => v === undefined)) {
+      return fail(2, "bad_geometry", "--entry, --stop and --target are all-or-none");
+    }
+    const [entry, stop, target] = geoRaw.map(Number);
+    if (![entry, stop, target].every((v) => Number.isFinite(v) && v > 0)) {
+      return fail(2, "bad_geometry", "entry, stop and target must be positive prices");
+    }
+    const offTick = (["entry", "stop", "target"] as const)
+      .filter((k, i) => snapToTick([entry, stop, target][i], tick) !== [entry, stop, target][i]);
+    if (offTick.length) {
+      return fail(2, "bad_geometry", `${offTick.join("/")} off the ${tick} tick grid`,
+        { issues: offTick.map((k) => `${k}_off_tick`) });
+    }
+    const issues = geometryIssues({ side: action, entry, stop, target });
+    if (issues.length) {
+      return fail(2, "bad_geometry",
+        `stop must be ${action === "long" ? "below" : "above"} entry and target `
+        + `${action === "long" ? "above" : "below"} it`, { issues });
+    }
+    geometry = { entry, stop, target, tick };
+  }
   // A retry of a landed request must rebuild the identical payload or the
   // idempotency check reads it as reuse; the landed payload is the truth.
   const landed = chain.find((r) => r.requestId === requestId);
   const sameContent = landed && landed.payload.action === action
-    && (landed.payload.note ?? undefined) === note;
+    && (landed.payload.note ?? undefined) === note
+    && JSON.stringify(landed.payload.geometry ?? null) === JSON.stringify(geometry ?? null);
   const prior = sameContent ? landed : undefined;
   const payload: Record<string, unknown> = prior ? prior.payload : { action };
   if (!prior) {
     if (note !== undefined) payload.note = note;
+    if (geometry) payload.geometry = geometry;
     const lastResponse = [...chain].reverse().find((r) => r.kind === "response");
     if (lastResponse) payload.corrects_revision = lastResponse.revision;
   }
@@ -160,9 +200,16 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
   if (!appended.replayed) {
     io.write(chainPath, `${JSON.stringify(appended.chain, null, 2)}\n`);
   }
+  const landedGeometry = payload.geometry as
+    { entry: number; stop: number; target: number; tick: number } | undefined;
   return ok({
     decisionId: exp.decisionId, revision: appended.revision.revision,
     replayed: appended.replayed, payloadSha256: appended.revision.payloadSha256,
     correctsRevision: payload.corrects_revision ?? null,
+    ...(landedGeometry ? {
+      geometry: landedGeometry,
+      readout: geometryReadout(
+        { side: action as "long" | "short", ...landedGeometry }, landedGeometry.tick),
+    } : {}),
   });
 }

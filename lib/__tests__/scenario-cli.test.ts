@@ -99,3 +99,54 @@ test("usage and missing files are typed JSON, exit 2", () => {
   assert.equal(run(io2, "scenario", "answer", "exp.json", "c.json",
     "--action", "yolo", "--request-id", "r").body.code, "bad_action");
 });
+
+test("answer geometry: all-or-none, tick-snapped, crossing refused, correction travels", () => {
+  const io = memIo({ "exp.json": EXPORT });
+  const geo = ["--entry", "99", "--stop", "101", "--target", "95"];
+  const a1 = run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "short", "--request-id", "g-1", ...geo);
+  assert.equal(a1.exitCode, 0);
+  assert.deepEqual(a1.body.geometry, { entry: 99, stop: 101, target: 95, tick: 0.25 });
+  assert.equal(a1.body.readout.riskPoints, 2);
+  assert.equal(a1.body.readout.rewardPoints, 4);
+  assert.equal(a1.body.readout.rMultiple, 2);
+  const chain = JSON.parse(io.files["chain.json"]);
+  assert.deepEqual(chain[0].payload.geometry, a1.body.geometry);
+
+  // Retry with identical geometry replays; different geometry conflicts.
+  const retry = run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "short", "--request-id", "g-1", ...geo);
+  assert.equal(retry.body.replayed, true);
+  const reused = run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "short", "--request-id", "g-1",
+    "--entry", "99", "--stop", "102", "--target", "95");
+  assert.equal(reused.body.code, "request_id_reused");
+
+  // Correction with new geometry appends; the original geometry stays.
+  const a2 = run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "short", "--request-id", "g-2",
+    "--entry", "99.5", "--stop", "101", "--target", "95");
+  assert.equal(a2.body.correctsRevision, 1);
+  const chain2 = JSON.parse(io.files["chain.json"]);
+  assert.equal(chain2[0].payload.geometry.entry, 99);
+  assert.equal(chain2[1].payload.geometry.entry, 99.5);
+});
+
+test("bad geometry fails closed before any write", () => {
+  const io = memIo({ "exp.json": EXPORT });
+  const cases: [string[], string][] = [
+    [["--action", "long", "--entry", "99", "--stop", "101", "--target", "105"], "stop_not_beyond_entry"],
+    [["--action", "short", "--entry", "99", "--stop", "99", "--target", "95"], "stop_equals_entry"],
+    [["--action", "long", "--entry", "99.1", "--stop", "97", "--target", "103"], "entry_off_tick"],
+    [["--action", "long", "--entry", "99", "--stop", "97"], "all-or-none"],
+    [["--action", "no-trade", "--entry", "99", "--stop", "97", "--target", "103"], "carries no"],
+  ];
+  cases.forEach(([args, needle], i) => {
+    const r = run(io, "scenario", "answer", "exp.json", "chain.json",
+      ...args, "--request-id", `bad-${i}`);
+    assert.equal(r.exitCode, 2, needle);
+    assert.equal(r.body.code, "bad_geometry");
+    assert.ok(JSON.stringify(r.body).includes(needle), needle);
+  });
+  assert.equal(io.files["chain.json"], undefined, "no chain written on refusal");
+});
