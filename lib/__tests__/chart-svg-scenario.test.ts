@@ -5,7 +5,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseChartDocument } from "../chart-svg/document.ts";
 import { renderChartSvg } from "../chart-svg/render.ts";
-import { levelsFromPayload } from "../chart-svg/resolve.ts";
+import { keyedLevelsFromPayload, levelsFromPayload } from "../chart-svg/resolve.ts";
+import { clusterShelves } from "../chart-svg/cluster.ts";
 import { applyDrag, buildHandles, geometryReadout, hitTest, nudge, priceForY, snapToTick, yForPrice } from "../chart-svg/drag-handles.ts";
 import type { Candle } from "../trades.ts";
 
@@ -90,4 +91,34 @@ test("drag handles: scale round-trip, tick snap, hit test, crossed geometry repo
   assert.equal(nudge(g, "entry", 2, 0.25).geometry.entry, 6000.5);
   assert.deepEqual(geometryReadout(g, 0.25), { riskPoints: 5, rewardPoints: 10, riskTicks: 20, rewardTicks: 40, rMultiple: 2 });
   assert.deepEqual(buildHandles({ side: "short" }, scale), [], "no-trade carries no handles");
+});
+
+test("known_at: server stamp overrides caller claim; drawing before it is refused", () => {
+  const payload = { computed: [{ key: "onh", label: "ONH", value: 6004, known_at: "2026-11-23T15:00:00.000Z" }], withheld: [] } as never;
+  const lied = levelsFromPayload([{ key: "onh", known_at: "2026-11-23T13:00:00.000Z" }], payload, 6000);
+  assert.ok(lied.ok);
+  assert.equal(lied.levels[0].known_at, "2026-11-23T15:00:00.000Z", "engine origin wins");
+  assert.equal(lied.levels[0].from, "2026-11-23T15:00:00.000Z");
+  const early = levelsFromPayload([{ key: "onh", from: "2026-11-23T14:00:00.000Z" }], payload, 6000);
+  assert.equal(early.ok, false, "from before server known_at refused");
+  const keyed = keyedLevelsFromPayload(["onh"], payload, 6000);
+  assert.ok(keyed.ok);
+  assert.equal(keyed.levels[0].known_at, "2026-11-23T15:00:00.000Z", "cluster path carries origin too");
+});
+
+test("clustered shelf: joint extent starts at latest member origin, ends at earliest end", () => {
+  const out = clusterShelves([
+    { key: "onh", label: "ONH", price: 6004, role: "resistance", known_at: "2026-11-23T15:00:00.000Z", from: "2026-11-23T15:00:00.000Z" },
+    { key: "adr_inner_high", label: "ADR inner high", price: 6002, role: "adr", known_at: "2026-11-23T14:00:00.000Z", from: "2026-11-23T14:00:00.000Z", to: "2026-11-23T16:00:00.000Z" },
+  ], { center: 6000 });
+  assert.equal(out.shelves.length, 1);
+  assert.equal(out.shelves[0].known_at, "2026-11-23T15:00:00.000Z");
+  assert.equal(out.shelves[0].from, "2026-11-23T15:00:00.000Z");
+  assert.equal(out.shelves[0].to, "2026-11-23T16:00:00.000Z");
+  const disjoint = clusterShelves([
+    { key: "a", label: "A", price: 6004, role: "resistance", from: "2026-11-23T15:00:00.000Z" },
+    { key: "b", label: "B", price: 6002, role: "support", to: "2026-11-23T14:00:00.000Z" },
+  ], { center: 6000 });
+  assert.equal(disjoint.shelves.length, 0, "never-coexisting members do not merge");
+  assert.equal(disjoint.lines.length, 2);
 });

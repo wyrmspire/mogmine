@@ -54,6 +54,8 @@ export interface ComputedLevelOut {
   label: string;
   value: number;
   formed_at: string | null;
+  /** When the value first became knowable; null = can't tell (docs/42). Server-stamped, never caller-supplied. */
+  known_at: string | null;
   coverage: WindowCoverageOut;
 }
 
@@ -316,6 +318,7 @@ export async function buildAgentLevels(
         label: levelLabel(level.key),
         value: level.price,
         formed_at: level.formed_at ?? null,
+        known_at: level.known_at ?? null,
         coverage: windowCoverage(level.key, extracted.coverage),
       })),
       withheld: withheld.map((item) => ({

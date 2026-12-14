@@ -5,10 +5,10 @@
 // as ONE zone with a combined label ("ONH / ADR inner hi"), a lone level stays a line, and the
 // whole markup is held to a small object budget with far levels cut.
 import type { LevelRole } from "../chart-levels.ts";
-import type { ChartLevelInput, ChartShelfInput } from "./document.ts";
+import type { ChartExtent, ChartLevelInput, ChartShelfInput } from "./document.ts";
 
 /** One computed level, as the engine states it (key, short label, price, role vs the center). */
-export interface ClusterLevelInput {
+export interface ClusterLevelInput extends ChartExtent {
   key: string;
   label: string;
   price: number;
@@ -83,6 +83,25 @@ const distanceFrom = (center: number, low: number, high: number): number =>
  * resolves level roles against (the trade's entry price, else the window's first or last
  * close), so the budget keeps what is near the decision, not what is near the page.
  */
+/** Joint extent of clustered members (docs/42 gap 1): the combined drawing exists only where
+ * every member exists — from the latest start/origin, to the earliest end. Origin is claimed
+ * only when every member states known_at (latest wins). Null when the members never coexist,
+ * in which case they must not merge into one drawing. */
+function jointExtent(members: readonly ClusterLevelInput[]): ChartExtent | null {
+  const starts = members.flatMap((m) => [m.from, m.known_at].filter((v): v is string => v !== undefined).map(Date.parse));
+  const ends = members.flatMap((m) => (m.to ? [Date.parse(m.to)] : []));
+  const from = starts.length ? Math.max(...starts) : undefined;
+  const to = ends.length ? Math.min(...ends) : undefined;
+  if (from !== undefined && to !== undefined && from >= to) return null;
+  const knownAt = members.every((m) => m.known_at !== undefined)
+    ? Math.max(...members.map((m) => Date.parse(m.known_at!))) : undefined;
+  return {
+    ...(from !== undefined ? { from: new Date(from).toISOString() } : {}),
+    ...(to !== undefined ? { to: new Date(to).toISOString() } : {}),
+    ...(knownAt !== undefined ? { known_at: new Date(knownAt).toISOString() } : {}),
+  };
+}
+
 export function clusterShelves(levels: readonly ClusterLevelInput[], options: ClusterShelvesOptions): ClusteredDrawings {
   const threshold = options.thresholdPoints !== undefined && Number.isFinite(options.thresholdPoints) && options.thresholdPoints > 0
     ? options.thresholdPoints : DEFAULT_CLUSTER_THRESHOLD_POINTS;
@@ -101,21 +120,35 @@ export function clusterShelves(levels: readonly ClusterLevelInput[], options: Cl
     }
   }
 
-  const drawings: Drawing[] = clusters.map((cluster) => {
+  const drawings: Drawing[] = clusters.flatMap((cluster): Drawing[] => {
     const joined = cluster.members.map((member) => member.label).join(" / ");
+    const extent = jointExtent(cluster.members);
+    if (extent === null) {
+      // Members never coexist in time: keep each as its own line with its own extent.
+      return cluster.members.map((member) => ({
+        kind: "line" as const,
+        line: {
+          price: member.price, label: member.label, role: member.role,
+          ...(member.from || member.known_at ? { from: member.from ?? member.known_at } : {}),
+          ...(member.to ? { to: member.to } : {}),
+          ...(member.known_at ? { known_at: member.known_at } : {}),
+        },
+        members: [member], low: member.price, high: member.price,
+      }));
+    }
     if (cluster.members.length > 1 && cluster.high > cluster.low) {
-      return {
+      return [{
         kind: "shelf",
-        shelf: { low: cluster.low, high: cluster.high, label: joined, constituents: cluster.members.map((member) => member.label) },
+        shelf: { low: cluster.low, high: cluster.high, label: joined, constituents: cluster.members.map((member) => member.label), ...extent },
         members: cluster.members, low: cluster.low, high: cluster.high,
-      };
+      }];
     }
     const role = cluster.members.reduce((best, member) => (ROLE_RANK[member.role] > ROLE_RANK[best] ? member.role : best), cluster.members[0].role);
-    return {
+    return [{
       kind: "line",
-      line: { price: cluster.high, label: joined, role },
+      line: { price: cluster.high, label: joined, role, ...extent },
       members: cluster.members, low: cluster.low, high: cluster.high,
-    };
+    }];
   });
 
   const cut: ClusteredCut[] = [];

@@ -44,6 +44,8 @@ export interface ComputedLevel {
   price: number;
   price_ticks: number;
   formed_at?: string;
+  /** When this value first became knowable (docs/42); absent = can't tell, never guessed. */
+  known_at?: string;
   formula: string;
 }
 
@@ -104,11 +106,13 @@ interface LevelSetInputs {
     open_at?: string;
     onh?: number;
     onh_at?: string;
+    onh_known_at?: string;
     onl?: number;
     onl_at?: string;
+    onl_known_at?: string;
   };
   adr?: { value?: number; history?: readonly DailyRange[]; length?: number; inner_multiplier?: number };
-  week?: { week_high: number; week_high_at: string; week_low: number; week_low_at: string };
+  week?: { week_high: number; week_high_at: string; week_high_known_at?: string; week_low: number; week_low_at: string; week_low_known_at?: string };
 }
 
 interface ComputeLevelsOptions {
@@ -119,24 +123,24 @@ interface ComputeLevelsOptions {
 
 function level(
   symbol: string, type: ComputedLevelType, value: number | undefined, formula: string, formed_at?: string,
-  label: ComputedLevel["label"] = LABELS[type],
+  label: ComputedLevel["label"] = LABELS[type], known_at?: string,
 ): ComputedLevel[] {
   if (value === undefined) return [];
   const price = snapToTick(value, symbol);
   const price_ticks = price === null ? null : toTicks(price, symbol);
   if (price === null || price_ticks === null || !Number.isSafeInteger(price_ticks)) return [];
-  return [{ key: type, type, label, price, price_ticks, formula, ...(formed_at ? { formed_at } : {}) }];
+  return [{ key: type, type, label, price, price_ticks, formula, ...(formed_at ? { formed_at } : {}), ...(known_at ? { known_at } : {}) }];
 }
 
-export function computeFloorPivots(h: number, l: number, c: number, symbol: string): ComputedLevel[] {
+export function computeFloorPivots(h: number, l: number, c: number, symbol: string, knownAt?: string): ComputedLevel[] {
   if (![h, l, c].every(Number.isFinite) || h < l) return [];
   const pp = (h + l + c) / 3;
   return [
-    ...level(symbol, "pp", pp, "(H + L + C)/3"),
-    ...level(symbol, "r1", 2 * pp - l, "2·PP − L"),
-    ...level(symbol, "s1", 2 * pp - h, "2·PP − H"),
-    ...level(symbol, "r2", pp + (h - l), "PP + (H − L)"),
-    ...level(symbol, "s2", pp - (h - l), "PP − (H − L)"),
+    ...level(symbol, "pp", pp, "(H + L + C)/3", undefined, LABELS.pp, knownAt),
+    ...level(symbol, "r1", 2 * pp - l, "2·PP − L", undefined, LABELS.r1, knownAt),
+    ...level(symbol, "s1", 2 * pp - h, "2·PP − H", undefined, LABELS.s1, knownAt),
+    ...level(symbol, "r2", pp + (h - l), "PP + (H − L)", undefined, LABELS.r2, knownAt),
+    ...level(symbol, "s2", pp - (h - l), "PP − (H − L)", undefined, LABELS.s2, knownAt),
   ];
 }
 
@@ -147,10 +151,10 @@ export function computeAdrBands(
   const outer = adr / 2;
   const inner = multiplier * outer;
   return [
-    ...level(symbol, "adr_high", open + outer, "Open + ADR/2", formedAt),
-    ...level(symbol, "adr_low", open - outer, "Open − ADR/2", formedAt),
-    ...level(symbol, "adr_inner_high", open + inner, `Open + ${multiplier}·ADR/2`, formedAt),
-    ...level(symbol, "adr_inner_low", open - inner, `Open − ${multiplier}·ADR/2`, formedAt),
+    ...level(symbol, "adr_high", open + outer, "Open + ADR/2", formedAt, LABELS.adr_high, formedAt),
+    ...level(symbol, "adr_low", open - outer, "Open − ADR/2", formedAt, LABELS.adr_low, formedAt),
+    ...level(symbol, "adr_inner_high", open + inner, `Open + ${multiplier}·ADR/2`, formedAt, LABELS.adr_inner_high, formedAt),
+    ...level(symbol, "adr_inner_low", open - inner, `Open − ${multiplier}·ADR/2`, formedAt, LABELS.adr_inner_low, formedAt),
   ];
 }
 
@@ -192,39 +196,47 @@ export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: Compute
   const { high, low } = prior;
   const settle = prior.settle_provenance?.source.trim() ? prior.settle : undefined;
   const isSettlementProxy = prior.settle_provenance?.isProxy;
+  const priorBounds = equityIndexSessionBounds(prior.session_date);
+  const todayBounds = equityIndexSessionBounds(sessionDate);
+  const settleKnownMs = prior.settle_at ? Date.parse(prior.settle_at) : NaN;
+  const pivotKnownAt = Number.isFinite(settleKnownMs)
+    ? new Date(Math.max(priorBounds.close, settleKnownMs)).toISOString() : undefined;
   const pivots = high !== undefined && low !== undefined && settle !== undefined
-    ? computeFloorPivots(high, low, settle, symbol)
+    ? computeFloorPivots(high, low, settle, symbol, pivotKnownAt)
     : [];
   const average = adr?.value ?? (adr?.history ? calculateAdrValue(adr.history, sessionDate, adr.length) : null);
   const bands = on?.globex_open !== undefined && average !== null
-    ? computeAdrBands(on.globex_open, average, symbol, adr?.inner_multiplier, on.open_at)
+    ? computeAdrBands(on.globex_open, average, symbol, adr?.inner_multiplier, on.open_at ?? iso(todayBounds.open))
     : [];
   return [
-    ...level(symbol, "pdh_globex", high, `High of prior Globex session ${prior.session_date}`, prior.high_at),
-    ...level(symbol, "pdl_globex", low, `Low of prior Globex session ${prior.session_date}`, prior.low_at),
+    ...level(symbol, "pdh_globex", high, `High of prior Globex session ${prior.session_date}`, prior.high_at, LABELS.pdh_globex, iso(priorBounds.close)),
+    ...level(symbol, "pdl_globex", low, `Low of prior Globex session ${prior.session_date}`, prior.low_at, LABELS.pdl_globex, iso(priorBounds.close)),
     ...level(symbol, "pdc", settle,
       `${isSettlementProxy ? "Settlement proxy" : "Settlement"} ${prior.session_date}`, prior.settle_at,
-      isSettlementProxy ? "PDC (proxy)" : "PDC"),
-    ...level(symbol, "rth_open", rth?.open, "Open of prior 08:30 CT bar", rth?.open_at),
-    ...level(symbol, "pdh_rth", rth?.high, `High of prior RTH ${prior.session_date}`, rth?.high_at),
-    ...level(symbol, "pdl_rth", rth?.low, `Low of prior RTH ${prior.session_date}`, rth?.low_at),
-    ...level(symbol, "rth_close", rth?.close_1500, "Close of prior 14:59 CT bar", rth?.close_at),
-    ...level(symbol, "globex_open", on?.globex_open, "Open of 17:00 CT bar", on?.open_at),
-    ...level(symbol, "onh", on?.onh, "Overnight high as of cutoff", on?.onh_at),
-    ...level(symbol, "onl", on?.onl, "Overnight low as of cutoff", on?.onl_at),
+      isSettlementProxy ? "PDC (proxy)" : "PDC", prior.settle_at),
+    ...level(symbol, "rth_open", rth?.open, "Open of prior 08:30 CT bar", rth?.open_at, LABELS.rth_open, rth?.open_at ?? iso(priorBounds.rthOpen)),
+    ...level(symbol, "pdh_rth", rth?.high, `High of prior RTH ${prior.session_date}`, rth?.high_at, LABELS.pdh_rth, iso(priorBounds.rthClose)),
+    ...level(symbol, "pdl_rth", rth?.low, `Low of prior RTH ${prior.session_date}`, rth?.low_at, LABELS.pdl_rth, iso(priorBounds.rthClose)),
+    ...level(symbol, "rth_close", rth?.close_1500, "Close of prior 14:59 CT bar", rth?.close_at, LABELS.rth_close, rth?.close_at ?? iso(priorBounds.rthClose)),
+    ...level(symbol, "globex_open", on?.globex_open, "Open of 17:00 CT bar", on?.open_at, LABELS.globex_open, on?.open_at ?? iso(todayBounds.open)),
+    ...level(symbol, "onh", on?.onh, "Overnight high as of cutoff", on?.onh_at, LABELS.onh, on?.onh_known_at),
+    ...level(symbol, "onl", on?.onl, "Overnight low as of cutoff", on?.onl_at, LABELS.onl, on?.onl_known_at),
     ...pivots,
     ...bands,
-    ...level(symbol, "week_high", week?.week_high, "High of current Globex week as of cutoff", week?.week_high_at),
-    ...level(symbol, "week_low", week?.week_low, "Low of current Globex week as of cutoff", week?.week_low_at),
+    ...level(symbol, "week_high", week?.week_high, "High of current Globex week as of cutoff", week?.week_high_at, LABELS.week_high, week?.week_high_known_at),
+    ...level(symbol, "week_low", week?.week_low, "Low of current Globex week as of cutoff", week?.week_low_at, LABELS.week_low, week?.week_low_known_at),
   ];
 }
 
-function extremes(bars: readonly Candle[]) {
+function extremes(bars: readonly Candle[], barMs?: number) {
   const first = bars[0];
   if (!first) return undefined;
   const high = bars.reduce((best, bar) => bar.high > best.high ? bar : best, first);
   const low = bars.reduce((best, bar) => bar.low < best.low ? bar : best, first);
-  return { high: high.high, high_at: iso(high.time), low: low.low, low_at: iso(low.time) };
+  return {
+    high: high.high, high_at: iso(high.time), ...(barMs ? { high_known_at: iso(high.time + barMs) } : {}),
+    low: low.low, low_at: iso(low.time), ...(barMs ? { low_known_at: iso(low.time + barMs) } : {}),
+  };
 }
 
 const iso = (time: number) => new Date(time).toISOString();
@@ -279,14 +291,14 @@ export function extractSessionInputsFromCandles(options: {
   const rthOpen = read(prior.rthOpen, prior.rthOpen + barMs).bars[0];
   const globexOpen = read(today.open, today.open + barMs).bars[0];
   const rthClose = timeframe === "1m" ? read(prior.rthClose - barMs, prior.rthClose).bars[0] : undefined;
-  const on = overnight.coverage.complete ? extremes(overnight.bars) : undefined;
+  const on = overnight.coverage.complete ? extremes(overnight.bars, barMs) : undefined;
   const weekWindows = [];
   for (let day = sessionWeekMonday(sessionDate); day <= sessionDate; day = offsetSessionDate(day, 1)) {
     const bounds = equityIndexSessionBounds(day);
     weekWindows.push(read(bounds.open, bounds.close));
   }
   const week = weekWindows.every(({ coverage }) => coverage.complete)
-    ? extremes(weekWindows.flatMap(({ bars }) => bars))
+    ? extremes(weekWindows.flatMap(({ bars }) => bars), barMs)
     : undefined;
   const knownSettle = settlement?.symbol === symbol && settlement.sessionDate === priorDate
     && Number.isFinite(settlement.price) && settlement.source.trim().length > 0
@@ -332,13 +344,13 @@ export function extractSessionInputsFromCandles(options: {
     overnight: {
       globex_open: globexOpen?.open,
       open_at: globexOpen && iso(globexOpen.time),
-      onh: on?.high, onh_at: on?.high_at,
-      onl: on?.low, onl_at: on?.low_at,
+      onh: on?.high, onh_at: on?.high_at, onh_known_at: on?.high_known_at,
+      onl: on?.low, onl_at: on?.low_at, onl_known_at: on?.low_known_at,
     },
     adr: adr ?? (adrRanges.length ? { history: adrRanges } : undefined),
     week: week && {
-      week_high: week.high, week_high_at: week.high_at,
-      week_low: week.low, week_low_at: week.low_at,
+      week_high: week.high, week_high_at: week.high_at, week_high_known_at: week.high_known_at,
+      week_low: week.low, week_low_at: week.low_at, week_low_known_at: week.low_known_at,
     },
   };
   return {

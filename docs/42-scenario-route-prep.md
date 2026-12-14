@@ -51,15 +51,23 @@ the same geometry — one geometry object, two views, no drift.
 
 ## Known remaining gaps (route build must close or name)
 
-1. Cluster-shelves path (`cluster.ts`/`pipeline.ts`) drops extent+known_at —
-   clustered canonical levels lose their origin. Fix or disable clustering
-   for scenario cards.
-2. Canonical level `known_at` is caller-supplied; the levels engine knows
-   `availableAt` per level (session-indicators) but `levelsFromPayload` does
-   not stamp it. Stamp server-side so agents cannot misstate origin.
+1. ~~Cluster-shelves path drops extent+known_at.~~ Closed 2026-12-13:
+   `ClusterLevelInput` carries the extent; a clustered shelf/line takes the
+   joint extent (latest member origin/start, earliest end; origin claimed
+   only when every member states it), and members that never coexist in
+   time stay separate lines instead of merging.
+2. ~~Canonical level `known_at` is caller-supplied.~~ Closed 2026-12-13:
+   the levels engine stamps `known_at` per computed level (prior-session
+   values at their window close, opens/ADR at their bar, overnight/week
+   extremes at their forming bar's close, pivots at max(prior close,
+   settlement availability); unstated availability = absent, never guessed).
+   The agent levels payload carries it, resolution lets the server stamp
+   override any caller claim and refuses a `from`/`to` that would draw the
+   level before it was knowable.
 3. Multi-timeframe causal alignment (forming HTF bar vs closed LTF bars) is
    the route's assembly job: one `decision_at`, per-TF `forming_bar_*`.
-4. OpenAPI chart doc does not yet describe the new fields.
+4. OpenAPI chart doc does not yet describe the new chart fields
+   (the levels payload's `known_at` is described as of 2026-12-13).
 5. Render→look acceptance (Chris grammar) still owed on a real scenario card
    at phone width before any pack is presented.
 

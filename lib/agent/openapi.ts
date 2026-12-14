@@ -330,7 +330,7 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             "computed: the LV-1 levels (pdh_globex/pdl_globex over the whole prior Globex session, pdh_rth/pdl_rth over its RTH hours only, " +
             "prior RTH open, 3 PM close, Globex open, ONH, ONL, week high and low, and the " +
             "ADR bands \u2014 ADR High, ADR Low and the inner bands, from the average range of the 14 completed sessions before " +
-            "session_date), each with value, formed_at and the coverage of its window. withheld: each level that cannot be stated " +
+            "session_date), each with value, formed_at, known_at (when the value first became knowable; null = cannot tell) and the coverage of its window. withheld: each level that cannot be stated " +
             "yet, with a reason (gaps, no-bars, not-loaded, needs-1m, not-yet, no-settlement) and missing_bars; the ADR bands are withheld with " +
             "window \"prior 14 sessions\" when that history is incomplete, and a withheld level has no value. PDC and the floor " +
             "pivots read the prior session\u2019s settlement through trader-stated, then CME DataMine, then Yahoo 1d close as a labeled proxy; when no source can be loaded they are withheld with reason no-settlement. provenance.settlement names the producing source and lists alternatives. session_so_far: today's RTH high and low up to as_of. planned: the " +
