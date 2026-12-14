@@ -51,17 +51,46 @@ the same geometry — one geometry object, two views, no drift.
 
 ## Known remaining gaps (route build must close or name)
 
-1. Cluster-shelves path (`cluster.ts`/`pipeline.ts`) drops extent+known_at —
-   clustered canonical levels lose their origin. Fix or disable clustering
-   for scenario cards.
-2. Canonical level `known_at` is caller-supplied; the levels engine knows
-   `availableAt` per level (session-indicators) but `levelsFromPayload` does
-   not stamp it. Stamp server-side so agents cannot misstate origin.
-3. Multi-timeframe causal alignment (forming HTF bar vs closed LTF bars) is
-   the route's assembly job: one `decision_at`, per-TF `forming_bar_*`.
-4. OpenAPI chart doc does not yet describe the new fields.
-5. Render→look acceptance (Chris grammar) still owed on a real scenario card
-   at phone width before any pack is presented.
+1. ~~Cluster-shelves path drops extent+known_at.~~ Closed 2026-12-13:
+   `ClusterLevelInput` carries the extent; a clustered shelf/line takes the
+   joint extent (latest member origin/start, earliest end; origin claimed
+   only when every member states it), and members that never coexist in
+   time stay separate lines instead of merging.
+2. ~~Canonical level `known_at` is caller-supplied.~~ Closed 2026-12-13:
+   the levels engine stamps `known_at` per computed level (prior-session
+   values at their window close, opens/ADR at their bar, overnight/week
+   extremes at their forming bar's close, pivots at max(prior close,
+   settlement availability); unstated availability = absent, never guessed).
+   The agent levels payload carries it, resolution lets the server stamp
+   override any caller claim and refuses a `from`/`to` that would draw the
+   level before it was knowable.
+3. ~~Multi-timeframe causal alignment is the route's assembly job.~~
+   Closed 2026-12-13: `lib/scenario/causal-alignment.ts` states one
+   `decision_at` per timeframe (closed on a bar boundary, forming inside
+   its bar, with the chart fields to spread into each card), and the chart
+   pipeline enforces it — bars after the decision and the completed bar
+   containing it (future-tainted OHLC) never render, canonical levels
+   resolve no later than the decision, and a stated forming bar is
+   synthesized from the closed 1m bars inside it or refused can't-tell
+   when those minutes are not all present. Tests:
+   `lib/__tests__/scenario-causal-alignment.test.ts`.
+4. ~~OpenAPI chart doc does not yet describe the new chart fields.~~
+   Closed 2026-12-13: `CHART_DOCUMENT_SCHEMA` describes every field the
+   validator accepts (decision_at, forming_bar_elapsed_minutes, levels_at,
+   level_keys, cluster_shelves, the extra indicator layers, and
+   from/to/known_at extents on key levels, explicit levels and shelves),
+   and `lib/__tests__/chart-openapi-parity.test.ts` pins schema keys to the
+   validator's exported key lists so a CLI wrapping this API cannot be
+   silently behind the document again.
+5. Render→look at phone width: agent pass done 2026-12-13 on a synthetic
+   decision-cut specimen (15m+5m stacked, 390px, VWAP+bands, levels, volume,
+   forming bar). Fixed from the look: header subtitle collided with the VWAP
+   legend (now compacts at narrow width), decision label hid behind a level
+   pill (now pane-bottom), decision marker sat at bar center (now exact
+   elapsed fraction). Still Chris's eyes before any pack: forming bar reads
+   as a small hollow box detached from price action, explicit-level labels
+   sit right-edge with loud price pills (canonical route levels may differ),
+   a 15m card needs a pre-RTH start or its candles are chunky context-free.
 
 ## Explicitly not done here
 

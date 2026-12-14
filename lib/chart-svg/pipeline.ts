@@ -17,6 +17,7 @@ import { clusterShelves, DEFAULT_CLUSTER_MAX_OBJECTS, DEFAULT_CLUSTER_THRESHOLD_
 import type { ChartShelfInput } from "./document.ts";
 import type { ChartLookups, Lookup } from "./resolve.ts";
 import { sealDocument, shieldDocument } from "./seal.ts";
+import { alignTimeframe, cutBarsAtDecision, partialBarFromMinutes } from "../scenario/causal-alignment.ts";
 import { buildTelemetry, emptyReport } from "./telemetry.ts";
 import type { ChartTelemetry } from "./telemetry.ts";
 import { DEFAULT_TRADE_CHART, frameTrade, tradeToPosition } from "./trade.ts";
@@ -108,6 +109,28 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
     if (!sealed.ok) return fail("invalid", sealed.error);
     bars = sealed.bars;
   }
+  // 3b. Scenario causal honesty (docs/42 gap 3): decision_at cuts the chart at the decision.
+  // Archived bars after it — and the completed bar containing it, whose OHLC includes later
+  // minutes — never render. A stated forming bar is synthesized from the closed 1m bars
+  // inside it; if those minutes are not all present the chart is refused can't-tell rather
+  // than drawn from the future-tainted archived bar.
+  const decisionMs = doc.decision_at ? Date.parse(doc.decision_at) : null;
+  if (decisionMs !== null) {
+    const align = alignTimeframe(decisionMs, doc.timeframe);
+    bars = cutBarsAtDecision(bars, doc.timeframe, decisionMs).bars;
+    if (doc.forming_bar_elapsed_minutes !== undefined) {
+      if (align.state === "closed" || Math.abs(doc.forming_bar_elapsed_minutes - align.elapsedMinutes) > 1e-6) {
+        return fail("invalid", align.state === "closed"
+          ? `decision_at is on a ${doc.timeframe} bar boundary, so there is no forming bar; drop forming_bar_elapsed_minutes.`
+          : `forming_bar_elapsed_minutes must equal the decision's offset inside its ${doc.timeframe} bar (${align.elapsedMinutes}).`);
+      }
+      const minutes = await loadAgentCandles(loader, { symbol: doc.symbol, timeframe: "1m", from: Date.parse(align.barStart), to: decisionMs }, who.tokenId);
+      if (!minutes.ok) return fail(minutes.code, minutes.message, minutes.retryAfterSec);
+      const partial = partialBarFromMinutes(minutes.value.bars, doc.timeframe, decisionMs, doc.symbol);
+      if (!partial.ok) return fail("invalid", `Forming bar can't be told: ${partial.reason}. Drop forming_bar_elapsed_minutes for a closed-bars-only card.`);
+      bars = [...bars, partial.bar];
+    }
+  }
   if (bars.length === 0) return fail("not_found", "No archived bars in that window. Pick a window with regular trading time.");
   const warm = await loadWarmup(loader, doc, fromMs, warmupNeed(doc.layers), who.tokenId);
   const warmup = warm.bars.filter((b) => cursor === null || b.time < cursor);
@@ -116,7 +139,8 @@ export async function buildChart(input: ChartBuildInput): Promise<ChartBuild> {
   // later structure; chart-end resolution is hindsight and is labelled as such. With no trade, "entry" means
   // the start of the window. Agent prices are marked as such.
   const levelsMode: LevelsAt = doc.levels_at ?? (trade ? "entry" : "chart_end");
-  const chartEndAsOf = cursor !== null ? Math.min(cursor, Date.parse(doc.to)) : Date.parse(doc.to);
+  // Levels never resolve after the decision either: chart_end on a scenario card means decision time.
+  const chartEndAsOf = Math.min(Date.parse(doc.to), cursor ?? Infinity, decisionMs ?? Infinity);
   const asOf = levelsMode === "entry" ? Math.min(trade ? Date.parse(trade.entry_time) : Date.parse(doc.from), chartEndAsOf) : chartEndAsOf;
   let levels = labelAgentLevels(doc.layers.levels ?? []);
   let shelves: ChartShelfInput[] = doc.layers.shelves ?? [];

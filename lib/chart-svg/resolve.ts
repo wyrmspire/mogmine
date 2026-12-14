@@ -17,7 +17,7 @@ import type { AgentLevelsPayload, LevelsCandleSource } from "../agent/levels.ts"
 import { RANGE_CAP_MS, loadAgentCandles } from "../agent/candles.ts";
 import type { CandleLoader } from "../agent/candles.ts";
 import type { SupabaseLike } from "../persistence/supabase-adapter.ts";
-import type { ChartDocument, ChartLevelInput, ChartLevelKeyInput } from "./document.ts";
+import type { ChartDocument, ChartExtent, ChartLevelInput, ChartLevelKeyInput } from "./document.ts";
 import type { ClusterLevelInput } from "./cluster.ts";
 import { seedAnchor, selectWarmup } from "./indicators.ts";
 import type { WarmupNeed } from "./indicators.ts";
@@ -85,7 +85,22 @@ export function keyedLevelsFromPayload(keys: readonly (string | ChartLevelKeyInp
     const hit = payload.computed.find((c) => c.key === key);
     if (hit) {
       const role: LevelRole = levelRole({ type: hit.key, price: hit.value }, referencePrice);
-      levels.push({ key, price: hit.value, label: hit.label, role });
+      // Server-stamped known_at wins over any caller claim (docs/42 gap 2): an agent cannot
+      // move a level's origin earlier (or later) than the engine says it became knowable.
+      const extent: ChartExtent = typeof entry === "string" ? {} : entry;
+      const knownAt = hit.known_at ?? extent.known_at;
+      if (knownAt && extent.from && Date.parse(extent.from) < Date.parse(knownAt)) {
+        return { ok: false, error: `Level "${key}" cannot draw from ${extent.from}: it only became knowable at ${knownAt}.` };
+      }
+      if (knownAt && extent.to && Date.parse(extent.to) <= Date.parse(knownAt)) {
+        return { ok: false, error: `Level "${key}" cannot end at ${extent.to}: it only became knowable at ${knownAt}.` };
+      }
+      levels.push({
+        key, price: hit.value, label: hit.label, role,
+        ...(extent.from || knownAt ? { from: extent.from ?? knownAt } : {}),
+        ...(extent.to ? { to: extent.to } : {}),
+        ...(knownAt ? { known_at: knownAt } : {}),
+      });
       continue;
     }
     const withheld = payload.withheld.find((w) => w.key === key);
@@ -102,13 +117,13 @@ export function keyedLevelsFromPayload(keys: readonly (string | ChartLevelKeyInp
 export function levelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[], payload: AgentLevelsPayload, referencePrice: number): LevelResolution {
   const resolved = keyedLevelsFromPayload(keys, payload, referencePrice);
   if (!resolved.ok) return resolved;
-  // keyedLevelsFromPayload resolves exactly one level per key entry, in entry order; re-attach each entry's extent.
+  // keyedLevelsFromPayload resolves exactly one level per key entry, in entry order, extent attached.
   return {
     ok: true,
-    levels: resolved.levels.map(({ price, label, role }, i) => {
-      const entry = keys[i];
-      return { price, label, role, ...(typeof entry === "string" ? {} : { ...(entry.from ? { from: entry.from } : {}), ...(entry.to ? { to: entry.to } : {}), ...(entry.known_at ? { known_at: entry.known_at } : {}) }) };
-    }),
+    levels: resolved.levels.map(({ price, label, role, from, to, known_at }) => ({
+      price, label, role,
+      ...(from ? { from } : {}), ...(to ? { to } : {}), ...(known_at ? { known_at } : {}),
+    })),
   };
 }
 

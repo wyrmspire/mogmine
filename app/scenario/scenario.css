@@ -12,9 +12,10 @@
 .scn-recap div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
 .scn-recap dt { color: var(--text-muted); }
 .scn-recap dd { margin: 0; }
+.scn-recap dd::first-letter { text-transform: uppercase; }
 .scn-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: 0.875rem; }
-.scn-read span { flex: 1 1 200px; }
-.scn-read button { min-height: 44px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-elevated); font-weight: 700; }
+.scn-read span { flex: 1 1 100%; }
+.scn-read button { flex: 1; min-height: 44px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-elevated); font-weight: 700; }
 .scn-read button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--on-bright); }
 .scn-chart { position: relative; margin-bottom: 8px; overflow: hidden; border-radius: 8px; }
 .scn-svg svg { display: block; }

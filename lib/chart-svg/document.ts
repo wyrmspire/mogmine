@@ -116,14 +116,16 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "level_keys", "cluster_shelves", "decision_at", "forming_bar_elapsed_minutes"];
+/** Every top-level field the validator accepts; OpenAPI parity test reads this (docs/42 gap 4). */
+export const CHART_DOCUMENT_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "level_keys", "cluster_shelves", "decision_at", "forming_bar_elapsed_minutes"];
 export const TIMEFRAME_MINUTES_DOC: Record<ChartTimeframe, number> = { "1m": 1, "5m": 5, "15m": 15 };
 /** Agents may label an item plan, hypothetical or annotation. "verified" is stamped by the server (stored trade, canonical level), never accepted from input. */
 function truthOf(row: Rec, where: string): TruthClass | undefined | { error: string } {
   if (row.truth === undefined) return undefined;
   return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
 }
-const LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "ema", "levels", "shelves", "positions", "annotations"];
+/** Every layers.* field the validator accepts; OpenAPI parity test reads this (docs/42 gap 4). */
+export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "ema", "levels", "shelves", "positions", "annotations"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
   const bad = Object.keys(obj).find((key) => !allowed.includes(key));
@@ -183,7 +185,7 @@ function extentOf(row: Rec, where: string): ChartExtent | { error: string } {
 export function parseChartDocument(raw: unknown): ChartDocumentParse {
   const fail = (error: string): ChartDocumentParse => ({ ok: false, error });
   if (!isRec(raw)) return fail("The chart document must be a JSON object.");
-  const extra = unknownKey(raw, TOP_KEYS, "document");
+  const extra = unknownKey(raw, CHART_DOCUMENT_KEYS, "document");
   if (extra) return fail(extra);
   const symbol = canonicalSymbol(typeof raw.symbol === "string" ? raw.symbol : "");
   if (!symbol) return fail("symbol must be a supported contract, for example MES or MNQ.");
@@ -205,7 +207,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
   if (typeof title !== "string") return fail(title.error);
   if (!isRec(raw.layers)) return fail("layers must be an object.");
   const layersIn = raw.layers;
-  const badLayer = unknownKey(layersIn, LAYER_KEYS, "layers");
+  const badLayer = unknownKey(layersIn, CHART_LAYER_KEYS, "layers");
   if (badLayer) return fail(badLayer);
 
   const layers: ChartDocument["layers"] = {};

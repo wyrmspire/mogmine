@@ -35,6 +35,16 @@ test("LV-1 matches the November 12 markup, using raw PP in the derived pivot for
   }
   for (const level of levels) assert.equal(level.price_ticks, level.price / 0.25);
   assert.equal(byKey(levels).onl.formed_at, fixture.inputs.overnight.onl_at);
+  // known_at (docs/42): prior-session values are knowable at their window's close, opens at
+  // their bar, ADR at the Globex open; settlement/pivots/overnight extremes without a stated
+  // availability instant stay can't-tell rather than guessed.
+  assert.equal(byKey(levels).pdh_globex.known_at, "2026-11-11T22:00:00.000Z");
+  assert.equal(byKey(levels).pdh_rth.known_at, "2026-11-11T21:00:00.000Z");
+  assert.equal(byKey(levels).globex_open.known_at, "2026-11-11T23:00:00.000Z");
+  assert.equal(byKey(levels).adr_high.known_at, "2026-11-11T23:00:00.000Z");
+  assert.equal(byKey(levels).pdc.known_at, undefined);
+  assert.equal(byKey(levels).pp.known_at, undefined);
+  assert.equal(byKey(levels).onh.known_at, undefined);
 });
 
 test("An unsourced settlement cannot supply PDC or pivots even with complete range inputs", () => {
@@ -147,6 +157,9 @@ for (const { sessionDate, previousDate, priorOpen, priorClose, globexOpen, rthOp
     assert.equal(levels.rth_open.price, 6000);
     assert.equal(levels.onh.price, 6005);
     assert.equal(levels.onl.formed_at, new Date(overnight[3].time).toISOString());
+    assert.equal(levels.onl.known_at, new Date(overnight[3].time + minute).toISOString(), "extreme knowable at its bar's close");
+    assert.equal(levels.pdh_globex.known_at, new Date(Date.parse(priorClose)).toISOString());
+    assert.equal(levels.pp.known_at, new Date(Date.parse(priorClose)).toISOString(), "pivots at max(prior close, settlement availability)");
     assert.equal(levels.week_high.price, 6005);
     assert.equal(levels.week_low.price, 5975);
   });
@@ -190,6 +203,7 @@ test("Weekly extremes exclude maintenance and use only complete session coverage
   assert.equal(levels.week_low.price, 5900);
   assert.equal(levels.week_high.price, 6100);
   assert.equal(levels.week_high.formed_at, "2026-11-02T23:01:00.000Z");
+  assert.equal(levels.week_high.known_at, "2026-11-02T23:02:00.000Z");
 
   const duplicate = byKey(computeLevelsFromInputs(extractSessionInputsFromCandles({
     ...options, candles: [...candles, all[8]],

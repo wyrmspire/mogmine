@@ -4,6 +4,12 @@ const json = (schema: Record<string, unknown>) => ({ "application/json": { schem
 const err = (description: string) => ({ description, content: json(ref("Error")) });
 const price = { type: "number", exclusiveMinimum: 0 };
 const iso = { type: "string", format: "date-time" };
+const extent = {
+  from: { ...iso, description: "Drawing extent start (inclusive). Omit for unbounded; the drawing then spans the window." },
+  to: { ...iso, description: "Drawing extent end (exclusive); must be after from." },
+  known_at: { ...iso, description: "When the level first became knowable (docs/42). The ray never starts before it: from defaults to known_at, and a from earlier than known_at is refused. Canonical { key } levels are stamped by the server and the stamp overrides any caller claim." },
+};
+const levelKey = { type: "string", pattern: "^[a-z][a-z0-9_]{0,23}$", example: "pdh_globex" };
 const truth = { type: "string", enum: ["plan", "hypothetical", "annotation"], description: "How much the item can be trusted (docs/35 §5): plan draws dashed, hypothetical dotted and tagged, annotation muted with an agent marker. verified exists but is stamped by the server only (stored trade, canonical level) and is refused in requests." };
 
 export const CHART_DOCUMENT_SCHEMA = {
@@ -21,18 +27,36 @@ export const CHART_DOCUMENT_SCHEMA = {
     from: { ...iso, description: "Inclusive UTC start." }, to: { ...iso, description: "Exclusive UTC end. At most 5 days after from." },
     width: { type: "integer", minimum: 200, maximum: 2400 }, height: { type: "integer", minimum: 120, maximum: 1600 },
     theme: { type: "string", enum: ["dark", "light"], default: "dark" }, title: { type: "string", maxLength: 120 },
+    decision_at: { ...iso, description: "Scenario decision instant (docs/42): drawn as a dashed marker with a tiny label; must lie inside [from, to). One decision_at per card; multi-timeframe cards share it and state forming state per timeframe. The chart is cut at the decision: bars after it and the completed bar containing it never render, and canonical levels resolve no later than it." },
+    forming_bar_elapsed_minutes: { type: "number", exclusiveMinimum: 0, exclusiveMaximum: 15, description: "The last bar is still forming, this many minutes in: above 0 and below the timeframe's bar length (1, 5 or 15). It renders hollow/dashed, named in the header; absent means every bar is closed. Never present a forming bar as closed evidence. With decision_at it must equal the decision's offset inside its bar, and the forming bar is synthesized from the closed 1m bars inside it — refused can't-tell if those minutes are not all present." },
+    levels_at: { type: "string", enum: ["entry", "chart_end"], description: "When canonical levels resolve: at the trade's entry (what was knowable) or at the chart end (hindsight). Default entry with trade_id, otherwise chart_end." },
+    level_keys: { type: "array", maxItems: 50, description: "Canonical levels to resolve at the chart's time, as bare key strings or { key } objects carrying an optional from/to/known_at extent; the same entries may ride in layers.levels. Duplicates collapse.", items: { oneOf: [
+      levelKey,
+      { type: "object", additionalProperties: false, required: ["key"], properties: { key: levelKey, ...extent } },
+    ] } },
+    cluster_shelves: { description: "Cluster resolved canonical levels into shelves and lines instead of drawing every one (defaults 5 points, 14 objects). Members that never coexist in time stay separate; a clustered shelf claims an origin only when every member states known_at (latest wins).", oneOf: [
+      { type: "boolean", enum: [true] },
+      { type: "object", additionalProperties: false, properties: { threshold_points: { type: "number", exclusiveMinimum: 0, maximum: 500 }, max_objects: { type: "integer", minimum: 1, maximum: 50 } } },
+    ] },
     layers: {
       type: "object", additionalProperties: false,
       properties: {
         candles: { type: "boolean", default: true },
         volume: { oneOf: [{ type: "string", enum: ["overlay", "pane"] }, { type: "boolean", enum: [false] }] },
         vwap: { type: "boolean", description: "Session-anchored VWAP (needs real volume). Seeded from the session start before the window, so a value at a timestamp does not depend on the viewport." },
+        vwap_bands: { type: "boolean", description: "Bands around session VWAP; VWAP is a wave with bands, never a flat level." },
+        weekly_vwap: { type: "boolean", description: "Week-anchored VWAP, hairline dashed with a tiny wVWAP label (wVWAP~ when coverage is partial), distinct from solid session VWAP; pre-window points seed but do not draw." },
+        overnight_vwap: { type: "boolean", description: "Overnight-session VWAP; pre-window points seed but do not draw." },
+        value_area: { type: "boolean", description: "Value area (VAH/VAL drawn as lines, not a zone)." },
+        opening_range: { type: "integer", enum: [15, 30], description: "Opening range in minutes." },
+        settlement_zone: { type: "boolean", description: "Settlement zone around the settlement reference (turquoise)." },
+        settlement_half_width: { ...price, description: "Half-width of the settlement zone in points." },
         ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
         levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh_globex, pdl_globex, pdh_rth, pdl_rth, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
-          { type: "object", additionalProperties: false, required: ["key"], properties: { key: { type: "string", example: "pdh_globex" } } },
-          { type: "object", required: ["price", "label", "role"], properties: { price, label: { type: "string" }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] }, truth } },
+          { type: "object", additionalProperties: false, required: ["key"], properties: { key: levelKey, ...extent } },
+          { type: "object", additionalProperties: false, required: ["price", "label", "role"], properties: { price, label: { type: "string", maxLength: 120 }, role: { type: "string", enum: ["resistance", "support", "adr", "neutral"] }, truth, ...extent } },
         ] } },
-        shelves: { type: "array", maxItems: 50, items: { type: "object", required: ["low", "high", "label"], properties: { low: price, high: price, label: { type: "string" }, constituents: { type: "array", maxItems: 20, items: { type: "string" } } } } },
+        shelves: { type: "array", maxItems: 50, items: { type: "object", additionalProperties: false, required: ["low", "high", "label"], properties: { low: price, high: price, label: { type: "string", maxLength: 120 }, constituents: { type: "array", maxItems: 20, items: { type: "string", maxLength: 60 } }, ...extent } } },
         positions: { type: "array", maxItems: 20, items: { type: "object", required: ["entry", "side", "entry_at"], properties: { entry: price, stop: price, target: price, exit: price, side: { type: "string", enum: ["long", "short"] }, entry_at: iso, exit_at: iso, truth, stop_moves: { type: "array", maxItems: 24, description: "Stated stop movements after entry; drawn as a stepped stop path.", items: { type: "object", required: ["price", "at"], properties: { price, at: iso } } }, partial_exits: { type: "array", maxItems: 24, description: "Partial exit fills before the final exit. qty is size and is stripped under Shield.", items: { type: "object", required: ["price", "at"], properties: { price, at: iso, qty: { type: "integer", minimum: 1 } } } } } } },
         annotations: { type: "array", maxItems: 50, items: { type: "object", required: ["at", "price", "text"], properties: { at: iso, price, text: { type: "string", maxLength: 120 }, truth } } },
       },
