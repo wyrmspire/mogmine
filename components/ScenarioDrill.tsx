@@ -1,10 +1,11 @@
 "use client";
 // Quick drill (docs/39 thin slice): one stopped moment, your trade or your pass, then what happened. Next.
+// Studio fusion layout: chart card left, execution rail right, one screen on desktop. Engine unchanged.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { answerCard, nextCard } from "@/app/scenario/actions";
 import { applyDrag, geometryReadout } from "@/lib/chart-svg/drag-handles";
 import type { DragHandleKind, TradeGeometry } from "@/lib/chart-svg/drag-handles";
-import { DRILL_READS, DRILL_TICK, ORDER_LIFE_MIN, orderKind, parseAnswer, startingGeometry } from "@/lib/scenario/drill";
+import { DRILL_READS, DRILL_SYMBOL, DRILL_TICK, ORDER_LIFE_MIN, orderKind, parseAnswer, startingGeometry } from "@/lib/scenario/drill";
 import type { DrillAnswer, DrillCard, DrillRead } from "@/lib/scenario/drill";
 import { cardPicture, revealPicture } from "@/lib/scenario/drill-chart";
 import type { DrillPicture } from "@/lib/scenario/drill-chart";
@@ -17,22 +18,26 @@ type Action = DrillAnswer["action"];
 type Geometry = Required<TradeGeometry>;
 const ACTIONS: Array<[Action, string]> = [["long", "Long"], ["short", "Short"], ["wait", "Wait"], ["no-trade", "No trade"]];
 const HANDLES: Array<[DragHandleKind, string]> = [["entry", "Entry"], ["stop", "Stop"], ["target", "Target"]];
-const BIG_H = 230;
-const ENTRY_H = 360;
+const CHART_GAP = 8;
 const pts = (n: number) => String(Number(n.toFixed(2)));
+const price = (n: number) => n.toFixed(2);
 const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "numeric", minute: "2-digit" });
 
-/** The chart column's width in whole px; null until measured. */
-function useWidth() {
+/** The charts area's size in whole px; null until measured. The area is sized by CSS, never by the charts. */
+function useSize() {
   const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState<number | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   useEffect(() => {
     if (!ref.current) return;
-    const watch = new ResizeObserver(([entry]) => setWidth(Math.max(260, Math.floor(entry.contentRect.width))));
+    const watch = new ResizeObserver(([entry]) => {
+      const width = Math.max(260, Math.floor(entry.contentRect.width));
+      const height = Math.max(320, Math.floor(entry.contentRect.height));
+      setSize((prev) => (prev?.width === width && prev?.height === height ? prev : { width, height }));
+    });
     watch.observe(ref.current);
     return () => watch.disconnect();
   }, []);
-  return [ref, width] as const;
+  return [ref, size] as const;
 }
 
 const Picture = ({ svg }: { svg: string }) => <div className="scn-svg" dangerouslySetInnerHTML={{ __html: svg }} />;
@@ -59,9 +64,9 @@ export function ScenarioDrill({ first }: { first: NextCard }) {
 }
 
 function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card: DrillCard; onNext(): void; onAnswered(): void; loading: boolean; nextError: string | null }) {
-  const [ref, width] = useWidth();
+  const [ref, size] = useSize();
+  const guide = useRef<HTMLDialogElement>(null);
   const [action, setAction] = useState<Action | null>(null);
-  const entryChart = useRef<HTMLDivElement>(null);
   const [geometry, setGeometry] = useState<Geometry | null>(null);
   const [settled, setSettled] = useState<number[]>([]);
   const [selected, setSelected] = useState<DragHandleKind>("entry");
@@ -73,6 +78,11 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
   const [reveal, setReveal] = useState<DrillReveal | null>(null);
   const pending = useRef<{ id: string; body: string } | null>(null);
 
+  const width = size?.width ?? null;
+  const bigH = size ? Math.round((size.height - CHART_GAP) * 0.39) : 230;
+  const entryH = size ? size.height - CHART_GAP - bigH : 360;
+  const revealH = size?.height ?? 380;
+
   const move = (g: Geometry) => { setGeometry(g); setError(null); };
   const settle = (g: Geometry) => setSettled([g.entry, g.stop, g.target]);
   const pick = (next: Action) => {
@@ -82,8 +92,6 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
     const start = startingGeometry(next, card);
     move(start);
     settle(start);
-    // The chart you drag on may be below the fold on a phone.
-    entryChart.current?.scrollIntoView({ block: "nearest" });
   };
   const nudge = (ticks: number) => {
     if (!geometry) return;
@@ -97,9 +105,9 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
   const pictures = useMemo(() => {
     if (width === null) return null;
     const scale = trading ? settled : [];
-    return { big: cardPicture(card, "15m", width, BIG_H, scale), entry: cardPicture(card, "5m", width, ENTRY_H, scale) };
-  }, [card, width, trading, settled]);
-  const after = useMemo(() => (width === null || !reveal ? null : revealPicture(card, reveal.answer, reveal.result, reveal.hidden5, width, 380)), [card, width, reveal]);
+    return { big: cardPicture(card, "15m", width, bigH, scale), entry: cardPicture(card, "5m", width, entryH, scale) };
+  }, [card, width, bigH, entryH, trading, settled]);
+  const after = useMemo(() => (width === null || !reveal ? null : revealPicture(card, reveal.answer, reveal.result, reveal.hidden5, width, revealH)), [card, width, reveal, revealH]);
 
   const submit = async () => {
     const draft = parseAnswer(trade ? { action, entry: trade.entry, stop: trade.stop, target: trade.target, note, read } : { action, note, read });
@@ -128,65 +136,133 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
   });
   const crosshair = (key: string, picture: DrillPicture, height: number) => width !== null && <ScenarioCrosshair chart={key} picture={picture} cross={cross} width={width} height={height} />;
 
-  if (reveal) {
-    return (
-      <div ref={ref}>
-        <Result reveal={reveal} />
-        <div className="scn-chart" {...hover("after", after)}>{after && width !== null && <><Picture svg={after.svg} />
-          {"entry" in reveal.answer && <ScenarioTradeOverlay picture={after} width={width} height={380} span={after.span} geometry={{ ...reveal.answer, side: reveal.answer.action }} />}{crosshair("after", after, 380)}</>}</div>
-        {reveal.answer.read && <p className="scn-note muted">Your read: {reveal.answer.read}.</p>}
-        {reveal.answer.note && <p className="scn-note muted">You said: &ldquo;{reveal.answer.note}&rdquo;</p>}
-        <div className="scn-dock">
-          {nextError && <p role="alert" className="negative">{nextError}</p>}
-          <button type="button" className="btn-primary btn-block" onClick={onNext} disabled={loading}>{loading ? "Loading…" : "Next one"}</button>
-        </div>
-      </div>
-    );
-  }
+  // The readout strip follows the crosshair; at rest it shows the last bar you can see.
+  const shown = (() => {
+    if (reveal) {
+      const bar = (cross?.time != null && after?.bars.find((b) => b.time === cross.time)) || card.bars5[card.bars5.length - 1];
+      return { tf: "5m", bar };
+    }
+    if (cross?.time != null && pictures) {
+      const key = cross.chart === "big" ? "big" : "entry";
+      const bar = pictures[key].bars.find((b) => b.time === cross.time);
+      if (bar) return { tf: key === "big" ? "15m" : "5m", bar };
+    }
+    return { tf: "5m", bar: card.bars5[card.bars5.length - 1] };
+  })();
 
   const readout = trade && geometryReadout(trade, DRILL_TICK);
   const kind = trade && orderKind(trade, card.lastPrice);
+  const answerTrade = reveal && "entry" in reveal.answer ? reveal.answer : null;
+  const stats: Array<[string, string]> = [
+    ["Reference", price(card.lastPrice)],
+    ["Stop", trade ? price(trade.stop) : answerTrade ? price(answerTrade.stop) : "—"],
+    ["Target", trade ? price(trade.target) : answerTrade ? price(answerTrade.target) : "—"],
+    ["Risk", readout?.riskPoints != null ? `${pts(readout.riskPoints)} pts` : answerTrade ? `${pts(Math.abs(answerTrade.entry - answerTrade.stop))} pts` : "—"],
+    ["Planned R", readout?.rMultiple != null ? `${readout.rMultiple.toFixed(1)}R`
+      : answerTrade ? `${(Math.abs(answerTrade.target - answerTrade.entry) / Math.abs(answerTrade.entry - answerTrade.stop)).toFixed(1)}R` : "—"],
+  ];
+
   const overlay = (key: "big" | "entry") => pictures && trade && width !== null && (
     <ScenarioTradeOverlay
-      picture={pictures[key]} width={width} height={key === "big" ? BIG_H : ENTRY_H} geometry={trade} readOnly={key === "big"}
+      picture={pictures[key]} width={width} height={key === "big" ? bigH : entryH} geometry={trade} readOnly={key === "big"}
       selected={selected} onSelect={setSelected} onChange={move} onSettle={settle}
     />
   );
-  return (
-    <div ref={ref}>
-      <p className="muted scn-when">It&rsquo;s {clock(card.decisionAt)} CT. Price is <b className="num">{card.lastPrice.toFixed(2)}</b>.</p>
-      {card.recap.length > 0 && <dl className="scn-recap">{card.recap.map((line) => <div key={line.label}><dt>{line.label}</dt><dd>{line.text}</dd></div>)}</dl>}
-      <div className="scn-chart" style={{ minHeight: BIG_H }} {...hover("big", pictures?.big)}>{pictures && <Picture svg={pictures.big.svg} />}{overlay("big")}{pictures && crosshair("big", pictures.big, BIG_H)}</div>
-      <div ref={entryChart} className="scn-chart scn-entry" style={{ minHeight: ENTRY_H }} {...hover("entry", pictures?.entry)}>{pictures && <Picture svg={pictures.entry.svg} />}{overlay("entry")}{pictures && crosshair("entry", pictures.entry, ENTRY_H)}</div>
-      <p className="muted scn-key">PDH, PDL and PDC are the last session&rsquo;s 8:30 to 3:00 high, low and close. ONH and ONL are overnight. ADR is the 14-day average range around the open.</p>
-      <div className="scn-read" role="group" aria-label="Is this move fooling or running?">
-        <span>Is this move fooling or running?</span>
-        {DRILL_READS.map((key) => <button key={key} type="button" aria-pressed={read === key} onClick={() => setRead(read === key ? undefined : key)}>{key === "fooling" ? "Fooling" : "Running"}</button>)}
-      </div>
-      <textarea className="scn-text" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (optional)" aria-label="Why? Optional note" />
 
-      <div className="scn-dock">
-        {error && <p role="alert" className="negative">{error}</p>}
-        {readout && (
+  return (
+    <div className="scn-grid">
+      <section className="scn-chart-card" aria-label={`${DRILL_SYMBOL} chart`}>
+        <header className="scn-chart-bar">
+          <b>{DRILL_SYMBOL}</b>
+          <span className="muted">15m · 5m</span>
+          <span className="muted scn-session">RTH · {clock(card.decisionAt)} CT</span>
+          <span className="scn-status">{reveal ? "Revealed" : `Stopped · ${price(card.lastPrice)}`}</span>
+          <button type="button" className="scn-guide-btn" onClick={() => guide.current?.showModal()}>Guide</button>
+        </header>
+        <div className="scn-ohlcv num" aria-label="Bar readout">
+          <span className="scn-ohlcv-tf">{shown.tf} · {clock(shown.bar.time)}</span>
+          <span>O <b>{price(shown.bar.open)}</b></span>
+          <span>H <b>{price(shown.bar.high)}</b></span>
+          <span>L <b>{price(shown.bar.low)}</b></span>
+          <span>C <b className={shown.bar.close >= shown.bar.open ? "positive" : "negative"}>{price(shown.bar.close)}</b></span>
+          <span>V <b>{Math.round(shown.bar.volume).toLocaleString("en-US")}</b></span>
+        </div>
+        <div ref={ref} className="scn-charts">
+          {reveal ? (
+            <div className="scn-chart" style={{ height: revealH }} {...hover("after", after)}>{after && width !== null && <><Picture svg={after.svg} />
+              {"entry" in reveal.answer && <ScenarioTradeOverlay picture={after} width={width} height={revealH} span={after.span} geometry={{ ...reveal.answer, side: reveal.answer.action }} />}{crosshair("after", after, revealH)}</>}</div>
+          ) : (
+            <>
+              <div className="scn-chart" style={{ height: bigH }} {...hover("big", pictures?.big)}>{pictures && <Picture svg={pictures.big.svg} />}{overlay("big")}{pictures && crosshair("big", pictures.big, bigH)}</div>
+              <div className="scn-chart scn-entry" style={{ height: entryH }} {...hover("entry", pictures?.entry)}>{pictures && <Picture svg={pictures.entry.svg} />}{overlay("entry")}{pictures && crosshair("entry", pictures.entry, entryH)}</div>
+            </>
+          )}
+        </div>
+        <footer className="scn-stats num">
+          {stats.map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}
+        </footer>
+      </section>
+
+      <aside className="scn-rail">
+        {reveal ? (
           <>
-            <div className="scn-steps">
-              <div className="scn-pick" role="group" aria-label="Price to move">
-                {HANDLES.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => setSelected(key)}>{label}</button>)}
-              </div>
-              <button type="button" className="scn-step" onClick={() => nudge(-1)} aria-label={`${selected} down one tick`}>▼</button>
-              <button type="button" className="scn-step" onClick={() => nudge(1)} aria-label={`${selected} up one tick`}>▲</button>
+            <Result reveal={reveal} />
+            {reveal.answer.read && <p className="scn-note muted">Your read: {reveal.answer.read}.</p>}
+            {reveal.answer.note && <p className="scn-note muted">You said: &ldquo;{reveal.answer.note}&rdquo;</p>}
+            <div className="scn-rail-foot">
+              {nextError && <p role="alert" className="negative">{nextError}</p>}
+              <button type="button" className="scn-lock" onClick={onNext} disabled={loading}>{loading ? "Loading…" : "Next one"}</button>
             </div>
-            <p className="scn-readout num">
-              Risk {pts(readout.riskPoints ?? 0)} · Reward {pts(readout.rewardPoints ?? 0)}{readout.rMultiple !== null && ` · ${readout.rMultiple.toFixed(1)}R`}
-              <span className="muted"> · {kind === "market" ? "in right now" : `${kind} order`}</span>
-            </p>
+          </>
+        ) : (
+          <>
+            {card.recap.length > 0 && (
+              <dl className="scn-recap">{card.recap.map((line) => (
+                <div key={line.label}><dt>{line.label}</dt><dd>{line.text}</dd></div>
+              ))}</dl>
+            )}
+            <div className="scn-actions" role="group" aria-label="Your call">
+              {ACTIONS.map(([key, label]) => <button key={key} type="button" className={key} aria-pressed={action === key} onClick={() => pick(key)}>{label}</button>)}
+            </div>
+            {trade && readout && (
+              <div className="scn-nudge">
+                <div className="scn-steps">
+                  <div className="scn-pick" role="group" aria-label="Price to move">
+                    {HANDLES.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => setSelected(key)}>{label}</button>)}
+                  </div>
+                  <button type="button" className="scn-step" onClick={() => nudge(-1)} aria-label={`${selected} down one tick`}>▼</button>
+                  <button type="button" className="scn-step" onClick={() => nudge(1)} aria-label={`${selected} up one tick`}>▲</button>
+                </div>
+                <p className="scn-readout num">
+                  Risk {pts(readout.riskPoints ?? 0)} · Reward {pts(readout.rewardPoints ?? 0)}{readout.rMultiple !== null && ` · ${readout.rMultiple.toFixed(1)}R`}
+                  <span className="muted"> · {kind === "market" ? "in right now" : `${kind} order`}</span>
+                </p>
+              </div>
+            )}
+            <div className="scn-read" role="group" aria-label="Is this move fooling or running?">
+              <span>Is this move fooling or running?</span>
+              {DRILL_READS.map((key) => <button key={key} type="button" aria-pressed={read === key} onClick={() => setRead(read === key ? undefined : key)}>{key === "fooling" ? "Fooling" : "Running"}</button>)}
+            </div>
+            <textarea className="scn-text" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why? (optional)" aria-label="Why? Optional note" />
+            <div className="scn-rail-foot">
+              {error && <p role="alert" className="negative">{error}</p>}
+              <button type="button" className="scn-lock" onClick={submit} disabled={!action || saving}>{saving ? "Saving…" : "Lock it in and show me"}</button>
+            </div>
           </>
         )}
-        <div className="scn-actions" role="group" aria-label="Your call">
-          {ACTIONS.map(([key, label]) => <button key={key} type="button" className={key} aria-pressed={action === key} onClick={() => pick(key)}>{label}</button>)}
-        </div>
-        {action && <button type="button" className="btn-primary btn-block" onClick={submit} disabled={saving}>{saving ? "Saving…" : "Lock it in and show me"}</button>}
-      </div>
+      </aside>
+
+      <dialog ref={guide} className="scn-guide" aria-labelledby="scn-guide-title" onClick={(e) => { if (e.target === guide.current) guide.current.close(); }}>
+        <h2 id="scn-guide-title">Level key</h2>
+        <dl>
+          <div><dt>PDH / PDL / PDC</dt><dd>Last session&rsquo;s 8:30 to 3:00 high, low and close.</dd></div>
+          <div><dt>ONH / ONL</dt><dd>Overnight high and low, into the 8:30 open.</dd></div>
+          <div><dt>ADR High / Low</dt><dd>The 14-day average range, split either side of the open.</dd></div>
+          <div><dt>VWAP · 200 EMA</dt><dd>Session VWAP with its bands, and the 200-bar average on each timeframe.</dd></div>
+        </dl>
+        <p className="muted">Lines start when the level was known. Nothing on the chart ends after the stopped moment.</p>
+        <button type="button" className="scn-lock" onClick={() => guide.current?.close()}>Close</button>
+      </dialog>
     </div>
   );
 }

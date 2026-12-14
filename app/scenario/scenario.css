@@ -1,25 +1,42 @@
-/* Quick drill (docs/39). Colours come from the app tokens. */
+/* Quick drill (docs/39), Studio fusion: chart card + execution rail, desktop first. Colours from app tokens. */
 .shell-bare { padding-bottom: 0; }
 .shell-back { display: inline-flex; align-items: center; min-height: 44px; padding: 0 14px; color: var(--text-muted); font-size: 0.8125rem; }
-.scn { max-width: 860px; padding-top: 0; padding-bottom: 0; }
-.scn-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 2px 4px; }
+.page.scn { width: min(1500px, 95%); max-width: none; margin-inline: auto; padding: 0 0 12px; }
+.scn-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 2px 8px; }
 .scn-head h1 { font-size: 1.25rem; letter-spacing: -0.02em; }
 .scn-head span { font-size: 0.75rem; white-space: nowrap; }
-.scn-when { font-size: 0.875rem; padding: 0 2px 10px; }
-.scn-when b { color: var(--text-primary); }
-/* Recap: label column, then the sentence. */
-.scn-recap { display: grid; gap: 4px; margin: 0; padding: 0 2px 12px; font-size: 0.8125rem; line-height: 1.4; }
-.scn-recap div { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; }
-.scn-recap dt { color: var(--text-muted); }
-.scn-recap dd { margin: 0; }
-.scn-recap dd::first-letter { text-transform: uppercase; }
-.scn-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 2px 10px; font-size: 0.875rem; }
-.scn-read span { flex: 1 1 100%; }
-.scn-read button { flex: 1; min-height: 44px; padding: 0 16px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-elevated); font-weight: 700; }
-.scn-read button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--on-bright); }
-.scn-chart { position: relative; margin-bottom: 8px; overflow: hidden; border-radius: 8px; }
-.scn-svg svg { display: block; }
-.scn-overlay { position: absolute; inset: 0; pointer-events: none; }
+
+.scn-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
+.scn-chart-card, .scn-rail {
+  min-width: 0; border: 1px solid var(--border-strong); border-radius: 14px; background: var(--bg-surface);
+}
+.scn-chart-card { display: flex; flex-direction: column; padding: 10px 12px 12px; }
+.scn-chart-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 36px; font-size: 0.875rem; }
+.scn-chart-bar b { font-size: 1rem; letter-spacing: 0.02em; }
+.scn-session { white-space: nowrap; }
+.scn-status {
+  margin-left: auto; padding: 4px 10px; border-radius: 999px; white-space: nowrap;
+  border: 1px solid color-mix(in srgb, var(--gold-mid) 55%, var(--border-strong));
+  color: var(--gold-light); font-size: 0.75rem; font-weight: 700;
+}
+.scn-guide-btn {
+  min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--border-strong);
+  background: var(--bg-elevated); font-weight: 700; font-size: 0.8125rem;
+}
+.scn-ohlcv {
+  display: flex; flex-wrap: wrap; gap: 4px 16px; padding: 6px 2px 8px;
+  border-top: 1px solid var(--border-strong); color: var(--text-muted); font-size: 0.8125rem;
+}
+.scn-ohlcv b { color: var(--text-primary); font-weight: 600; }
+.scn-ohlcv .positive { color: var(--zone-reward); }
+.scn-ohlcv .negative { color: var(--zone-risk); }
+.scn-ohlcv-tf { color: var(--text-primary); font-weight: 700; }
+
+/* Sized by CSS so the SVG can be rendered at exactly this box: no scaling, no horizontal scroll. */
+.scn-charts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; height: clamp(420px, 68dvh, 598px); min-height: 0; }
+.scn-chart { position: relative; min-width: 0; overflow: hidden; border-radius: 8px; touch-action: pan-y; cursor: crosshair; }
+.scn-svg, .scn-svg svg { display: block; width: 100%; max-width: 100%; height: auto; }
+.scn-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .scn-zone { opacity: var(--position-box-opacity); }
 .scn-zone.target { fill: var(--zone-reward); }
 .scn-zone.stop { fill: var(--zone-risk); }
@@ -35,40 +52,97 @@
 .scn-handle[data-selected] .scn-pill, .scn-handle:focus-visible .scn-pill { stroke: var(--text-primary); stroke-width: 2; }
 .scn-leader { stroke: var(--chart-entry-line); stroke-width: 1; opacity: 0.6; }
 .scn-exit { fill: var(--bg-obsidian); stroke: var(--text-primary); stroke-width: 2; }
-/* Clear of the sticky header above and the answer dock below when scrolled to. */
-.scn-entry { scroll-margin: 8px 0 235px; }
-.scn-key { font-size: 0.75rem; padding: 2px 2px 10px; }
-.scn-text { width: 100%; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-inset); font-size: 1rem; resize: vertical; }
-.scn-note { padding: 4px 2px 10px; overflow-wrap: anywhere; }
-.scn-result { padding: 8px 2px 12px; }
-.scn-result h2 { font-size: 1.125rem; }
-.scn-result p { font-size: 0.875rem; margin-top: 4px; }
+.scn-handle[pointer-events="none"] { pointer-events: none; }
 
-.scn-dock {
-  position: sticky; bottom: 0; z-index: 20;
-  display: grid; gap: 8px; margin: 10px -12px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
-  background: var(--bg-surface); border-top: 1px solid var(--border-strong);
+.scn-stats {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-strong);
 }
-.scn-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-.scn-actions button, .scn-pick button, .scn-step {
-  min-height: 46px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-elevated);
-  font-weight: 700; font-size: 0.875rem; white-space: nowrap;
+.scn-stats div { min-width: 0; display: grid; gap: 2px; }
+.scn-stats span { overflow: hidden; text-overflow: ellipsis; color: var(--text-muted); font-size: 0.6875rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; }
+.scn-stats b { font-size: 0.9375rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Execution rail. */
+.scn-rail { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.scn-recap { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.scn-recap div {
+  display: flex; gap: 6px; align-items: baseline; padding: 6px 10px; border-radius: 999px;
+  border: 1px solid var(--border-strong); background: var(--bg-elevated); font-size: 0.75rem; line-height: 1.35;
+}
+.scn-recap dt { color: var(--gold-light); font-weight: 700; white-space: nowrap; }
+.scn-recap dd { margin: 0; }
+.scn-recap dd::first-letter { text-transform: uppercase; }
+.scn-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.scn-actions button, .scn-pick button, .scn-step, .scn-read button {
+  min-height: 48px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--bg-elevated);
+  font-weight: 700; font-size: 0.9375rem; white-space: nowrap;
 }
 .scn-actions button[aria-pressed="true"] { border-color: var(--text-primary); background: var(--text-primary); color: var(--on-bright); }
 .scn-actions .long[aria-pressed="true"] { background: var(--chip-reward-bg); border-color: var(--zone-reward); color: var(--level-label-text); }
 .scn-actions .short[aria-pressed="true"] { background: var(--chip-risk-bg); border-color: var(--zone-risk); color: var(--level-label-text); }
+.scn-nudge { display: grid; gap: 6px; }
 .scn-steps { display: flex; gap: 6px; }
 .scn-pick { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.scn-pick button { color: var(--text-muted); background: transparent; }
+.scn-pick button { min-height: 44px; color: var(--text-muted); background: transparent; font-size: 0.875rem; }
 .scn-pick button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-primary); }
-.scn-step { width: 52px; flex: none; }
+.scn-step { width: 52px; flex: none; min-height: 44px; }
 .scn-readout { font-size: 0.8125rem; }
-@media (min-width: 768px) { .scn-dock { margin-inline: 0; border-radius: 12px 12px 0 0; } }
-.scn-handle[pointer-events="none"] { pointer-events: none; }
+.scn-read { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 0.875rem; }
+.scn-read span { grid-column: 1 / -1; }
+.scn-read button[aria-pressed="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--on-bright); }
+.scn-text {
+  width: 100%; padding: 10px 12px; border-radius: 11px; border: 1px solid var(--border-strong);
+  background: var(--bg-inset); font-size: 1rem; resize: vertical;
+}
+.scn-note { overflow-wrap: anywhere; font-size: 0.875rem; }
+.scn-result h2 { font-size: 1.125rem; }
+.scn-result p { font-size: 0.875rem; margin-top: 4px; }
+/* Lock and Next share this pinned spot, so the reveal never moves the button. */
+.scn-rail-foot { margin-top: auto; display: grid; gap: 8px; position: sticky; bottom: 10px; }
+.scn-lock {
+  width: 100%; min-height: 52px; padding: 0 18px; border-radius: 12px; border: 1px solid transparent;
+  background: var(--gold-gradient); color: var(--on-gold); font-weight: 800; font-size: 1rem;
+  box-shadow: 0 6px 24px var(--gold-glow);
+}
+.scn-lock:disabled { opacity: 0.45; box-shadow: none; }
+
+/* Guide: a modal, not a permanent key under the chart. */
+.scn-guide {
+  width: min(440px, 92vw); padding: 20px; border: 1px solid var(--border-strong); border-radius: 16px;
+  background: var(--bg-surface); color: var(--text-primary);
+}
+.scn-guide::backdrop { background: rgb(0 0 0 / 0.6); }
+.scn-guide h2 { font-size: 1.125rem; margin-bottom: 12px; }
+.scn-guide dl { display: grid; gap: 10px; margin: 0 0 12px; }
+.scn-guide dl div { display: grid; grid-template-columns: 128px minmax(0, 1fr); gap: 10px; font-size: 0.875rem; }
+.scn-guide dt { font-weight: 700; }
+.scn-guide dd { margin: 0; color: var(--text-muted); }
+.scn-guide p { font-size: 0.8125rem; margin-bottom: 16px; }
 
 /* Crosshair. A sideways finger drag reads the chart; an up or down one still scrolls the page. */
-.scn-chart { touch-action: pan-y; cursor: crosshair; }
-.scn-cross { position: absolute; inset: 0; pointer-events: none; }
+.scn-cross { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .scn-cross line { stroke: var(--chart-crosshair); stroke-width: 1; stroke-dasharray: 3 3; }
 .scn-cross rect { fill: var(--chart-crosshair-label); }
 .scn-cross text { fill: var(--text-primary); font: 600 10px/1 var(--font-mono); }
+
+/* Desktop workstation: two columns, the whole thing inside 100dvh, no page scroll. */
+@media (min-width: 1024px) {
+  .shell-bare { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .shell-bare main { flex: 1; min-height: 0; display: flex; }
+  .page.scn { height: 100%; display: flex; flex-direction: column; }
+  .scn-grid {
+    flex: 1; min-height: 0; align-items: stretch;
+    grid-template-columns: minmax(0, 1fr) clamp(340px, 27.4vw, 404px);
+  }
+  .scn-chart-card { min-height: 0; }
+  .scn-charts { flex: 1; height: auto; }
+  .scn-rail { min-height: 0; overflow-y: auto; }
+  .scn-text { flex: 1; min-height: 72px; resize: none; }
+  .scn-rail-foot { position: static; }
+}
+@media (max-width: 560px) {
+  .scn-session { display: none; }
+  .scn-stats b { font-size: 0.8125rem; }
+  .scn-stats span { font-size: 0.5625rem; letter-spacing: 0.02em; }
+  .scn-ohlcv { gap: 4px 10px; font-size: 0.75rem; }
+}
