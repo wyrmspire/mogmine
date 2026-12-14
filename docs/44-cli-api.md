@@ -369,3 +369,20 @@ aftermath refuses `bad_reveal` whole, outcome bytes never print
 unverified. Next: CLI convergence between the Mech Python adapter and
 the Mine TypeScript CLI, or shared decision-time market context
 (canonical Bridge levels) in random scenarios.
+
+## Implemented: sampling-provenance qualification (2026-12-14)
+
+A sampled pack previously qualified its draw only in the sampler CLI
+receipt (tape hash on stdout); once imported, nothing in the record said
+which tape or eligible pool a moment came from. MogMech sampler policy
+is now `random-moment-v2` (its docs/46): each blind record carries
+`settings.sampling_provenance` inside the SHA-pinned blind payload --
+bars hash computed from the bar content, tape file hash, eligible
+moments/sessions, pack size, draw rank, session. `parseScenarioExport`
+qualifies it here with the same error strings as MogMech
+`validate_scenario_export`: v2 without provenance refuses, inconsistent
+provenance (rank beyond the pool, pack larger than eligible sessions,
+malformed hashes) refuses wherever it appears, and v1 packs -- the
+seed-20261214 six-moment pack included -- stay valid, grandfathered
+rather than silently re-qualified. Next: shared decision-time market
+context (canonical Bridge levels) in random scenarios.

@@ -50,6 +50,40 @@ test("tampered fixture, leaked outcome, and public visibility all fail closed", 
   assert.equal(parseScenarioExport({ ...FIXTURE, schemaVersion: 2 }).ok, false);
 });
 
+test("random-moment-v2 sampling provenance qualifies; v1 grandfathered", () => {
+  const provenance = {
+    bars_sha256: "a".repeat(64), tape_sha256: "b".repeat(64),
+    eligible_moments: 600, eligible_sessions: 120,
+    pack_count: 6, draw_rank: 42, session: "2026-04-06",
+  };
+  const v2 = structuredClone(FIXTURE) as Record<string, unknown> & {
+    blind: Record<string, unknown>; blindSha256: string;
+  };
+  v2.policyVersion = "random-moment-v2";
+  v2.blind.settings = { seed: 7, sampling_provenance: provenance };
+  v2.blindSha256 = canonicalSha256(v2.blind);
+  assert.equal(parseScenarioExport(v2).ok, true);
+
+  // v2 without provenance refuses; the same pack as v1 stays valid.
+  const bare = structuredClone(v2);
+  bare.blind.settings = { seed: 7 };
+  bare.blindSha256 = canonicalSha256(bare.blind);
+  const refused = parseScenarioExport(bare);
+  assert.equal(refused.ok, false);
+  if (!refused.ok) assert.match(refused.errors.join(" "), /sampling_provenance: required/);
+  bare.policyVersion = "random-moment-v1";
+  assert.equal(parseScenarioExport(bare).ok, true);
+
+  // Inconsistent provenance refuses even re-pinned: rank beyond the pool.
+  const lying = structuredClone(v2);
+  (lying.blind.settings as { sampling_provenance: { draw_rank: number } })
+    .sampling_provenance.draw_rank = 601;
+  lying.blindSha256 = canonicalSha256(lying.blind);
+  const p = parseScenarioExport(lying);
+  assert.equal(p.ok, false);
+  if (!p.ok) assert.match(p.errors.join(" "), /draw_rank: exceeds eligible_moments/);
+});
+
 test("rows split blind/sealed reveal; card payload carries no outcome", () => {
   const exp = parsed();
   const rows = scenarioRows("scn-1", exp);

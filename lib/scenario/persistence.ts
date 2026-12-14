@@ -71,6 +71,70 @@ export type ParseResult =
   | { ok: true; value: ScenarioExport }
   | { ok: false; errors: string[] };
 
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+const SESSION_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Qualify a random-moment draw's sampling provenance (mirrors MogMech
+ * `validate_scenario_export`, same error strings). random-moment-v2 must
+ * carry it inside the pinned blind record -- bars/tape hashes, eligible
+ * pool, pack size, draw rank, session -- so the draw stays qualified
+ * after import, when the sampler's CLI receipt is gone. v1 packs predate
+ * provenance and stay valid; inconsistent provenance refuses wherever it
+ * appears (rank beyond the pool, pack larger than eligible sessions).
+ */
+export function samplingProvenanceErrors(
+  policyVersion: unknown,
+  blind: Record<string, unknown>,
+): string[] {
+  const settings = isRecord(blind.settings) ? blind.settings : {};
+  const provenance = settings.sampling_provenance;
+  if (provenance === undefined || provenance === null) {
+    return policyVersion === "random-moment-v2"
+      ? ["$.blind.settings.sampling_provenance: required for " +
+         "random-moment-v2 (sampling provenance must qualify the draw)"]
+      : [];
+  }
+  const base = "$.blind.settings.sampling_provenance";
+  if (!isRecord(provenance)) return [`${base}: must be an object`];
+  const errors: string[] = [];
+  if (policyVersion === "random-moment-v2" && !Number.isInteger(settings.seed)) {
+    errors.push("$.blind.settings.seed: required integer for random-moment-v2");
+  }
+  if (typeof provenance.bars_sha256 !== "string" || !SHA256_HEX.test(provenance.bars_sha256)) {
+    errors.push(`${base}.bars_sha256: must be a sha256 hex digest`);
+  }
+  const tapeHash = provenance.tape_sha256;
+  if (tapeHash !== null && tapeHash !== undefined &&
+      (typeof tapeHash !== "string" || !SHA256_HEX.test(tapeHash))) {
+    errors.push(`${base}.tape_sha256: must be a sha256 hex digest or null`);
+  }
+  const counts: Record<string, number> = {};
+  for (const field of ["eligible_moments", "eligible_sessions", "pack_count", "draw_rank"]) {
+    const value = provenance[field];
+    if (!Number.isInteger(value) || (value as number) < 1) {
+      errors.push(`${base}.${field}: must be a positive integer`);
+    } else {
+      counts[field] = value as number;
+    }
+  }
+  if (typeof provenance.session !== "string" || !SESSION_DATE.test(provenance.session)) {
+    errors.push(`${base}.session: required (YYYY-MM-DD)`);
+  }
+  if (Object.keys(counts).length === 4) {
+    if (counts.draw_rank > counts.eligible_moments) {
+      errors.push(`${base}.draw_rank: exceeds eligible_moments`);
+    }
+    if (counts.pack_count > counts.eligible_sessions) {
+      errors.push(`${base}.pack_count: exceeds eligible_sessions`);
+    }
+    if (counts.eligible_sessions > counts.eligible_moments) {
+      errors.push(`${base}.eligible_sessions: exceeds eligible_moments`);
+    }
+  }
+  return errors;
+}
+
 /** Fail-closed validator for a MogMech runner export envelope. */
 export function parseScenarioExport(input: unknown): ParseResult {
   const errors: string[] = [];
@@ -97,6 +161,8 @@ export function parseScenarioExport(input: unknown): ParseResult {
   }
   if (input.blindSha256 !== canonicalSha256(blind)) errors.push("$.blindSha256: pin mismatch");
   if (input.revealSha256 !== canonicalSha256(reveal)) errors.push("$.revealSha256: pin mismatch");
+
+  errors.push(...samplingProvenanceErrors(input.policyVersion, blind));
 
   const decisionMs = blind.decision_known_at_ms;
   if (typeof decisionMs === "number" && Array.isArray(blind.visible_bars)) {
