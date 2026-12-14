@@ -41,7 +41,10 @@ export interface ClusterShelvesRequest {
 }
 /** A drawing's optional time extent (Wave 25 F1): ISO UTC instants bounding where the drawing exists.
  * Either side may be omitted (unbounded on that side). No extent = the drawing spans the render window. */
-export interface ChartExtent { from?: string; to?: string }
+/** known_at (docs/42): when the level first became knowable. The ray never starts before it:
+ * with no explicit from, from = known_at; an explicit from earlier than known_at is refused
+ * (drawing a level before it existed is a causal lie, docs/39 invariant 3). */
+export interface ChartExtent { from?: string; to?: string; known_at?: string }
 export interface ChartLevelInput extends ChartExtent { price: number; label: string; role: LevelRole; truth?: TruthClass }
 /** A canonical level named by key (pdh_globex, pdh_rth, onh, ...). The server resolves its price at the chart's time. */
 export const LEVEL_KEY = /^[a-z][a-z0-9_]{0,23}$/;
@@ -76,6 +79,11 @@ export interface ChartDocument {
   practice_session_id?: string;
   /** Removes dollars, size and quantity from every text, the metadata and the telemetry. */
   shield?: boolean;
+  /** Scenario causal honesty (docs/42): the decision instant; drawn as a marker, must lie in [from, to). */
+  decision_at?: string;
+  /** The last bar is still forming, this many minutes in (0 < elapsed < timeframe minutes).
+   * It renders hollow/dashed and is named in the header; absent = every bar is closed. */
+  forming_bar_elapsed_minutes?: number;
   /** Canonical levels to resolve at the chart's time: sent top-level as key strings or `{ key }`
    * objects, or harvested from `layers.levels` entries of the form `{ key }`; each entry may
    * carry a time extent, which is carried onto the resolved level. */
@@ -108,7 +116,8 @@ export type ChartDocumentParse = { ok: true; value: ChartDocument } | { ok: fals
 type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
 const price = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v > 0 && v < 1e7;
-const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "level_keys", "cluster_shelves"];
+const TOP_KEYS = ["symbol", "timeframe", "from", "to", "width", "height", "theme", "title", "layers", "trade_id", "practice_session_id", "shield", "levels_at", "level_keys", "cluster_shelves", "decision_at", "forming_bar_elapsed_minutes"];
+export const TIMEFRAME_MINUTES_DOC: Record<ChartTimeframe, number> = { "1m": 1, "5m": 5, "15m": 15 };
 /** Agents may label an item plan, hypothetical or annotation. "verified" is stamped by the server (stored trade, canonical level), never accepted from input. */
 function truthOf(row: Rec, where: string): TruthClass | undefined | { error: string } {
   if (row.truth === undefined) return undefined;
@@ -159,6 +168,14 @@ function extentOf(row: Rec, where: string): ChartExtent | { error: string } {
     out.to = new Date(v).toISOString();
   }
   if (fromMs !== undefined && toMs !== undefined && fromMs >= toMs) return { error: `${where}.from must be before ${where}.to.` };
+  if (row.known_at !== undefined) {
+    const v = iso(row.known_at, `${where}.known_at`);
+    if (typeof v === "string") return { error: v };
+    if (fromMs !== undefined && fromMs < v) return { error: `${where}.from must not be before ${where}.known_at (a level cannot draw before it was knowable).` };
+    if (toMs !== undefined && v >= toMs) return { error: `${where}.known_at must be before ${where}.to.` };
+    out.known_at = new Date(v).toISOString();
+    if (out.from === undefined) out.from = out.known_at;
+  }
   return out;
 }
 
@@ -266,7 +283,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       const extent = extentOf(row, "levels[]");
       if ("error" in extent) return fail(extent.error);
       if (row.key !== undefined) {
-        if (typeof row.key !== "string" || !LEVEL_KEY.test(row.key) || row.price !== undefined) return fail("levels[] is either { key } (a canonical level key) or { price, label, role }; either form may carry from/to.");
+        if (typeof row.key !== "string" || !LEVEL_KEY.test(row.key) || row.price !== undefined) return fail("levels[] is either { key } (a canonical level key) or { price, label, role }; either form may carry from/to/known_at.");
         levelKeys.push({ key: row.key, ...extent });
         continue;
       }
@@ -364,11 +381,23 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     layers: { candles: true, ...layers },
   };
   if (title) value.title = title;
+  if (raw.decision_at !== undefined) {
+    const v = iso(raw.decision_at, "decision_at");
+    if (typeof v === "string") return fail(v);
+    if (v < from || v >= to) return fail("decision_at must lie inside the window [from, to).");
+    value.decision_at = new Date(v).toISOString();
+  }
+  if (raw.forming_bar_elapsed_minutes !== undefined) {
+    const e = raw.forming_bar_elapsed_minutes;
+    const tfMin = TIMEFRAME_MINUTES_DOC[timeframe];
+    if (typeof e !== "number" || !Number.isFinite(e) || e <= 0 || e >= tfMin) return fail(`forming_bar_elapsed_minutes must be above 0 and below the ${timeframe} bar length (${tfMin}).`);
+    value.forming_bar_elapsed_minutes = e;
+  }
   if (raw.trade_id !== undefined) value.trade_id = raw.trade_id as string;
   if (raw.practice_session_id !== undefined) value.practice_session_id = raw.practice_session_id as string;
   if (raw.shield === true) value.shield = true;
   if (raw.levels_at !== undefined) value.levels_at = raw.levels_at as LevelsAt;
   if (clusterShelves) value.cluster_shelves = clusterShelves;
-  if (levelKeys.length) value.level_keys = [...new Map(levelKeys.map((e) => [`${e.key}|${e.from ?? ""}|${e.to ?? ""}`, e])).values()];
+  if (levelKeys.length) value.level_keys = [...new Map(levelKeys.map((e) => [`${e.key}|${e.from ?? ""}|${e.to ?? ""}|${e.known_at ?? ""}`, e])).values()];
   return { ok: true, value };
 }

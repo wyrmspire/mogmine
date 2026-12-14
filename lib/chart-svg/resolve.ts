@@ -107,7 +107,7 @@ export function levelsFromPayload(keys: readonly (string | ChartLevelKeyInput)[]
     ok: true,
     levels: resolved.levels.map(({ price, label, role }, i) => {
       const entry = keys[i];
-      return { price, label, role, ...(typeof entry === "string" ? {} : { ...(entry.from ? { from: entry.from } : {}), ...(entry.to ? { to: entry.to } : {}) }) };
+      return { price, label, role, ...(typeof entry === "string" ? {} : { ...(entry.from ? { from: entry.from } : {}), ...(entry.to ? { to: entry.to } : {}), ...(entry.known_at ? { known_at: entry.known_at } : {}) }) };
     }),
   };
 }

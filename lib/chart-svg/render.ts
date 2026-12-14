@@ -22,7 +22,7 @@ const LEVEL_STRETCH_CAP = 0.6;
 
 /** Candles drawn as filled bodies with no outline stroke (the owner's grammar, 2026-12-05:
  * "don't need borders" — the candles'); wicks take the body colour. */
-function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>): string {
+function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: number, y: (p: number) => number, t: ReturnType<typeof themeFor>, formingElapsed?: number): string {
   const bodyW = candleBodyWidth(step);
   const up: string[] = [];
   const down: string[] = [];
@@ -33,8 +33,12 @@ function candlesLayer(bars: readonly Candle[], xs: readonly number[], step: numb
     const yC = y(b.close);
     const top = Math.min(yO, yC);
     const h = Math.max(1, Math.abs(yO - yC));
-    const wick = `<line x1="${fx(xs[i])}" y1="${fx(y(b.high))}" x2="${fx(xs[i])}" y2="${fx(y(b.low))}" stroke="${color}" stroke-width="${bodyW >= 3 ? 1.25 : 1}"/>`;
-    const body = `<rect x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="${color}"/>`;
+    const forming = formingElapsed !== undefined && i === bars.length - 1;
+    const wick = `<line x1="${fx(xs[i])}" y1="${fx(y(b.high))}" x2="${fx(xs[i])}" y2="${fx(y(b.low))}" stroke="${color}" stroke-width="${bodyW >= 3 ? 1.25 : 1}"${forming ? ` stroke-dasharray="2 2"` : ""}/>`;
+    // Forming bar (docs/42): hollow dashed body — visibly not a closed bar, direction colour kept.
+    const body = forming
+      ? `<rect class="forming-bar" data-elapsed-minutes="${formingElapsed}" x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="none" stroke="${color}" stroke-width="1.25" stroke-dasharray="3 2"/>`
+      : `<rect x="${fx(xs[i] - bodyW / 2)}" y="${fx(top)}" width="${fx(bodyW)}" height="${fx(h)}" fill="${color}"/>`;
     (isUp ? up : down).push(wick + body);
   });
   return `<g class="candles"><g class="up">${up.join("")}</g><g class="down">${down.join("")}</g></g>`;
@@ -208,7 +212,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const bw = candleBodyWidth(step);
     const rects = bars.map((b, i) => {
       const h = Math.max(1, (b.volume / maxV) * hMax);
-      return `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
+      const forming = doc.forming_bar_elapsed_minutes !== undefined && i === bars.length - 1;
+      return forming
+        ? `<rect class="forming-volume" x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="none" stroke="${b.close >= b.open ? t.up : t.down}" stroke-dasharray="3 2"/>`
+        : `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
     });
     if (volumeMode === "pane") {
       body.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
@@ -246,8 +253,12 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     clipped.push(`<path class="ema" d="${linePath(xs, series.ema[k].values, y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
     legend.push([`EMA ${period}`, color, dash]);
   });
-  if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t));
+  if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
+  if (doc.decision_at) {
+    const dx = xAt(Date.parse(doc.decision_at));
+    body.push(`<g class="decision-marker" data-decision-at="${esc(doc.decision_at)}"><line x1="${fx(dx)}" y1="${fx(top)}" x2="${fx(dx)}" y2="${fx(priceBottom)}" stroke="${t.muted}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.8"/><text x="${fx(dx - 4)}" y="${fx(top + 10)}" text-anchor="end" font-size="8" fill="${t.muted}">decision</text></g>`);
+  }
   body.push(levels.svg);
   if (badgeSvgs.length) body.push(`<g class="badges">${badgeSvgs.join("")}</g>`);
   if (layers.positions?.length) body.push(positionsLayer(ctx, layers.positions));
@@ -261,7 +272,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // Header: title, then symbol/timeframe/window in CT, then the legend.
   const first = bars[0];
   const last = bars[n - 1];
-  const sub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars` : `${symbol} · ${doc.timeframe} · no bars`;
+  const formingNote = doc.forming_bar_elapsed_minutes !== undefined ? ` · forming ${doc.forming_bar_elapsed_minutes}m/${doc.timeframe}` : "";
+  const sub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
   const head = [
     doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
     `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,

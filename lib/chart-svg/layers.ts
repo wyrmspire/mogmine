@@ -122,11 +122,22 @@ export function indicatorLayers(c: LayerCtx, layers: {
   if (!result) return { svg: "", openingRange: null };
   // Engine points are timestamped at bar close; place each at the bar it describes.
   const line = (name: string, points: readonly { time: number; value: number }[], color: string, width = 1.1, extra = "") => {
-    const d = points.map((p, i) => `${i ? "L" : "M"}${fx(c.xAt(p.time - barMs))} ${fx(c.y(p.value))}`).join("");
+    // Warm-up points before the window seed the value but must not draw: xAt clamps them to the
+    // left edge, painting a flat segment that never happened in view (docs/42).
+    const visible = points.filter((p) => c.winFrom === undefined || p.time - barMs >= c.winFrom);
+    const d = visible.map((p, i) => `${i ? "L" : "M"}${fx(c.xAt(p.time - barMs))} ${fx(c.y(p.value))}`).join("");
     return d ? `<path class="${name}" d="${d}" fill="none" stroke="${color}" stroke-width="${width}"${extra}/>` : "";
   };
   const out: string[] = [];
-  if (layers.weekly_vwap) out.push(line("weekly-vwap", result.weeklyVwap, c.t.vwap));
+  if (layers.weekly_vwap) {
+    // Distinct from session VWAP (solid 1.5 in render.ts): hairline dashed + tiny origin label,
+    // so the two waves can never be mistaken for each other (docs/42).
+    out.push(line("weekly-vwap", result.weeklyVwap, c.t.vwap, 1, ` stroke-dasharray="6 3" stroke-opacity="0.8"`));
+    const vis = result.weeklyVwap.filter((p) => c.winFrom === undefined || p.time - barMs >= c.winFrom);
+    const first = vis[0];
+    // Label at the line's origin (left), per grammar — the right edge is where price forms.
+    if (first) out.push(`<text class="weekly-vwap-label" x="${fx(c.xAt(first.time - barMs) + 4)}" y="${fx(c.y(first.value) - 3)}" font-size="8" fill="${c.t.vwap}" fill-opacity="0.85" ${HALO(c.t)}>wVWAP${first.partial ? "~" : ""}</text>`);
+  }
   // Overnight VWAP stays in the VWAP colour family, dashed: turquoise is reserved for the settlement family.
   if (layers.overnight_vwap) out.push(line("overnight-vwap", result.overnightVwap, c.t.vwap, 1.1, ` stroke-dasharray="4 3" stroke-opacity="0.85"`));
   if (layers.value_area && result.valueArea) {
@@ -161,7 +172,7 @@ export function indicatorLayers(c: LayerCtx, layers: {
   return { svg: out.join(""), openingRange: openingRangeState };
 }
 
-export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass; from?: number; to?: number }
+export interface MergedLevel { price: number; role: LevelRole; names: string; truth?: TruthClass; from?: number; to?: number; knownAt?: number }
 
 /** One line per tick (equal prices share a label, like chart-levels), highest first. */
 export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string): MergedLevel[] {
@@ -177,6 +188,9 @@ export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string):
     // member is, else the earliest start and latest end (epoch ms, the layer-internal form).
     const from = group.some((l) => l.from === undefined) ? undefined : Math.min(...group.map((l) => Date.parse(l.from!)));
     const to = group.some((l) => l.to === undefined) ? undefined : Math.max(...group.map((l) => Date.parse(l.to!)));
+    // Origin is only claimed when every merged member states known_at; the merged names are
+    // jointly knowable at the latest of them (docs/42).
+    const knownAt = group.every((l) => l.known_at !== undefined) ? Math.max(...group.map((l) => Date.parse(l.known_at!))) : undefined;
     return {
       price: group[0].price,
       role: group.map((l) => l.role).reduce((best, r) => (RANK[r] > RANK[best] ? r : best)),
@@ -184,6 +198,7 @@ export function mergeLevels(levels: readonly ChartLevelInput[], symbol: string):
       ...(truth ? { truth } : {}),
       ...(from !== undefined ? { from } : {}),
       ...(to !== undefined ? { to } : {}),
+      ...(knownAt !== undefined ? { knownAt } : {}),
     };
   });
 }
@@ -277,6 +292,10 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     const dashValue = l.truth === "hypothetical" ? TRUTH_DASH.hypothetical : LEVEL_DASH;
     const dash = dashValue ? ` stroke-dasharray="${dashValue}"` : "";
     rays.push(`<line x1="${fx(spans[i][0])}" y1="${fx(y)}" x2="${fx(spans[i][1])}" y2="${fx(y)}" stroke="${color}" stroke-width="0.75"${dash}/>`);
+    // Known-at origin: a small hollow dot where the ray becomes knowable, inside the window only.
+    if (l.knownAt !== undefined && (c.winFrom === undefined || l.knownAt >= c.winFrom) && (c.winTo === undefined || l.knownAt < c.winTo)) {
+      rays.push(`<circle class="level-origin" data-known-at="${new Date(l.knownAt).toISOString()}" cx="${fx(spans[i][0])}" cy="${fx(y)}" r="2.5" fill="none" stroke="${color}" stroke-width="1"/>`);
+    }
     if (nameCentres[i] !== null) names.push(`<text x="${fx(spans[i][1] - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`);
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
