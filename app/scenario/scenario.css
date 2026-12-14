@@ -172,3 +172,12 @@
 .scn-reveal { display: grid; gap: 8px; }
 .scn-reveal-open { min-height: 44px; padding: 4px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 0.875rem; font-weight: 700; cursor: pointer; justify-self: start; }
 .scn-reveal-open:disabled { opacity: 0.45; }
+
+/* After-page record (docs/44): his call, corrections, review, in order. */
+.scn-record { display: grid; gap: 8px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-inset); padding: 10px 12px; }
+.scn-record h3 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); margin: 0; }
+.scn-record ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.scn-record-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0; }
+.scn-record-head span { color: var(--text-muted); font-size: 0.75rem; }
+.scn-record-line { margin: 2px 0 0; color: var(--text-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+.scn-record-note { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

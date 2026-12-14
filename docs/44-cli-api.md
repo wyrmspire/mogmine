@@ -253,3 +253,22 @@ exists to pin from. One payload builder (`lib/scenario/review-submit.ts`)
 serves route, CLI, and API, so hashes agree; an empty review (no note,
 no verdict) refuses before any write in every mode. Next: the
 after-page — answers and reviews beside research ideas.
+
+## Implemented: after-page record on the answered card (2026-12-14)
+
+Reopening an answered card now shows **Your record** above the answer
+form: his call, every correction, and the review he wrote after the
+seal, folded oldest-first from the append-only revision chain
+(`lib/scenario/after-page.ts` pure view model,
+`components/ScenarioRecord.tsx` reads payloads under his own RLS).
+Geometry renders as entry/stop/target with risk/reward/R; corrections
+name the revision they correct; a review names the gate answer it was
+drawn from. Only `response`/`review` revisions are his words —
+`scenario`/`note` bookkeeping stays off the page — and a malformed
+row or payload hides the record rather than guessing (fail closed).
+Nothing here reads the sealed reveal; outcome words still arrive only
+through the gated reveal RPC. Saving an answer, correction or review
+in the same sitting refolds the record without reopening the card.
+Next: research ideas beside the record (agent-side note revisions are
+the natural carrier), or the same record through CLI/API so agents
+read his corrections back.

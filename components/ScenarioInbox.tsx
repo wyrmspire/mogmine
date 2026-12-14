@@ -14,6 +14,9 @@
 // is pin-checked before anything renders (reveal-view.ts). Under the
 // opened seal, the review form (ScenarioReviewForm.tsx) appends the
 // learning half as a `review` revision pinned to that answer and seal.
+// Above the answer form, the after-page record (ScenarioRecord.tsx) reads
+// the chain back so an answered card shows his call, corrections and
+// review in order — his words only, never the sealed outcome.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   appendErrorMessage, appendRevisionArgs, buildAnswerPayload,
@@ -28,6 +31,7 @@ import type { DrillCard } from "@/lib/scenario/drill";
 import { groupInbox, revisionLabel, rowsToInboxItems } from "@/lib/scenario/inbox-view";
 import type { ScenarioInboxItem } from "@/lib/scenario/inbox-view";
 import { parseRevealReceipt, revealErrorMessage } from "@/lib/scenario/reveal-view";
+import { ScenarioRecordView } from "./ScenarioRecord";
 import { ScenarioReviewForm } from "./ScenarioReviewForm";
 import type { RevealView } from "@/lib/scenario/reveal-view";
 
@@ -182,6 +186,9 @@ function BlindCardView({ card, item, correctsRevision, onSaved }: {
   // Last response revision on record; reveal appears only once one exists
   // (undefined = history unreadable, stays closed like answering does).
   const [answered, setAnswered] = useState<number | null | undefined>(correctsRevision);
+  // Bumped on every save in this sitting so the record refolds the chain.
+  const [recordKey, setRecordKey] = useState(0);
+  const saved = (revision: number) => { setRecordKey((k) => k + 1); onSaved(revision); };
   return (
     <div className="scn-inbox-card" ref={ref}>
       <p className="scn-inbox-note">
@@ -194,10 +201,11 @@ function BlindCardView({ card, item, correctsRevision, onSaved }: {
           <div className="scn-svg" dangerouslySetInnerHTML={{ __html: pictures.entry.svg }} />
         </>
       )}
+      <ScenarioRecordView scenarioId={item.id} refreshKey={recordKey} />
       <AnswerForm card={card} item={item} correctsRevision={correctsRevision}
-        onSaved={(revision) => { setAnswered(revision); onSaved(revision); }} />
+        onSaved={(revision) => { setAnswered(revision); saved(revision); }} />
       {answered !== null && answered !== undefined && (
-        <RevealSection card={card} item={item} width={width} onSaved={onSaved} />
+        <RevealSection card={card} item={item} width={width} onSaved={saved} />
       )}
     </div>
   );
