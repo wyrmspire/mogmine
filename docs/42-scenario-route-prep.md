@@ -66,8 +66,14 @@ the same geometry — one geometry object, two views, no drift.
    level before it was knowable.
 3. Multi-timeframe causal alignment (forming HTF bar vs closed LTF bars) is
    the route's assembly job: one `decision_at`, per-TF `forming_bar_*`.
-4. OpenAPI chart doc does not yet describe the new chart fields
-   (the levels payload's `known_at` is described as of 2026-12-13).
+4. ~~OpenAPI chart doc does not yet describe the new chart fields.~~
+   Closed 2026-12-13: `CHART_DOCUMENT_SCHEMA` describes every field the
+   validator accepts (decision_at, forming_bar_elapsed_minutes, levels_at,
+   level_keys, cluster_shelves, the extra indicator layers, and
+   from/to/known_at extents on key levels, explicit levels and shelves),
+   and `lib/__tests__/chart-openapi-parity.test.ts` pins schema keys to the
+   validator's exported key lists so a CLI wrapping this API cannot be
+   silently behind the document again.
 5. Render→look acceptance (Chris grammar) still owed on a real scenario card
    at phone width before any pack is presented.
 
