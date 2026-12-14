@@ -352,3 +352,20 @@ actual recorded reveal exactly; the card/API record never learn the pin
 and still get gate/correction/consistency verification. Next: CLI
 convergence between the Mech Python adapter and the Mine TypeScript
 CLI, or shared decision-time market context in random scenarios.
+
+## Implemented: research prompt retrieves chart + aftermath (2026-12-14)
+
+The research-idea prompt previously sent an agent only to the record
+and the note verb — words about a card it had never seen. It now walks
+the tape first: `scenario show --api` for the blind card (visible bars,
+decision-time context), then `scenario reveal --api` for the aftermath,
+with a hard stop if the returned `reveal_sha256` or gate-answer
+revision differs from the pins on the card, then record, challenge,
+append. The CLI half of that trust: an API reveal is now re-pinned
+locally before printing (canonical SHA vs `revealSha256`, scenario id
+must be the card asked for, gate `responseRevision` present), mirroring
+the blind card/record/list shape checks — a tampered or wrong-card
+aftermath refuses `bad_reveal` whole, outcome bytes never print
+unverified. Next: CLI convergence between the Mech Python adapter and
+the Mine TypeScript CLI, or shared decision-time market context
+(canonical Bridge levels) in random scenarios.

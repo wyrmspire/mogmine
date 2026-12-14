@@ -223,6 +223,37 @@ test("api reveal: answer_required keeps exit 3, other errors exit 2 with reason"
   assert.equal(r.body.code, "rpc_missing");
 });
 
+test("api reveal: aftermath re-pinned locally before it prints", async () => {
+  const reveal = { decision_id: "scn-1", outcome: "random_moment", aftermath_bars: [] };
+  const pin = canonicalSha256(reveal);
+  const good = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn-1", reveal, revealSha256: pin, responseRevision: 1 } },
+  }));
+  const r = await runApi(good, "scenario", "reveal",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.body.reveal.outcome, "random_moment");
+  assert.equal(r.body.revealSha256, pin);
+
+  // Tampered aftermath, another card's seal, or no gate answer: the
+  // outcome bytes refuse whole rather than printing unverified.
+  for (const data of [
+    { scenarioId: "scn-1", reveal: { ...reveal, outcome: "traded_target" }, revealSha256: pin, responseRevision: 1 },
+    { scenarioId: "scn-2", reveal, revealSha256: pin, responseRevision: 1 },
+    { scenarioId: "scn-1", reveal, revealSha256: pin, responseRevision: 0 },
+    { scenarioId: "scn-1", reveal, revealSha256: "not-a-pin", responseRevision: 1 },
+  ]) {
+    const io = fakeApi(() => ({ status: 200, body: { ok: true, data } }));
+    const refused = await runApi(io, "scenario", "reveal",
+      "--api", "https://mogmine.test", "--scenario", "scn-1");
+    assert.equal(refused.exitCode, 2);
+    assert.equal(refused.body.code, "bad_reveal");
+    assert.ok(!JSON.stringify(refused.body).includes("random_moment"));
+    assert.ok(!JSON.stringify(refused.body).includes("traded_target"));
+  }
+});
+
 test("api mode fails closed before any request: no token, bad url, no expected-revision, bad geometry", async () => {
   const ok200 = () => ({ status: 200, body: { ok: true, data: {} } });
   const noToken = fakeApi(ok200, null);

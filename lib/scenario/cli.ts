@@ -697,6 +697,24 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
         currentRevision: data.currentRevision ?? null,
       });
     }
+    if (command === "reveal") {
+      // The aftermath is the one payload an agent judges from, so it
+      // gets the blind card's treatment: re-pinned locally and checked
+      // against the card asked for before anything prints. A reveal
+      // that fails its pin, names another scenario, or carries no gate
+      // answer refuses whole -- outcome bytes never print unverified.
+      const reveal = data.reveal;
+      if (!isRecord(reveal)
+        || data.scenarioId !== scenarioId
+        || typeof data.revealSha256 !== "string"
+        || !/^[0-9a-f]{64}$/.test(data.revealSha256)
+        || canonicalSha256(reveal) !== data.revealSha256
+        || !Number.isInteger(data.responseRevision)
+        || (data.responseRevision as number) < 1) {
+        return fail(2, "bad_reveal",
+          "API reveal failed its pin or gate check; not printed");
+      }
+    }
     if (command === "record") {
       // His words plus attributed research ideas: a record carrying
       // outcome bytes, or entries that are not response/review/note,

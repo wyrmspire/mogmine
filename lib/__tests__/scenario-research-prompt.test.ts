@@ -10,6 +10,11 @@ test("prompt pins scenario, gate answer and seal into both commands", () => {
     scenarioId: ID, responseRevision: 2, revealSha256: SHA,
   });
   assert.ok(prompt);
+  // The agent retrieves the actual chart and aftermath, not just words.
+  assert.match(prompt, new RegExp(`mog scenario show --api <base-url> --scenario ${ID}`));
+  assert.match(prompt, new RegExp(`mog scenario reveal --api <base-url> --scenario ${ID}`));
+  assert.match(prompt, /gate-answer revision 2 named above/);
+  assert.match(prompt, /stop and say so/);
   assert.match(prompt, new RegExp(`mog scenario record --api <base-url> --scenario ${ID}`));
   assert.match(prompt, new RegExp(`mog scenario note --api <base-url> --scenario ${ID}`));
   assert.match(prompt, /--response-revision 2 /);
