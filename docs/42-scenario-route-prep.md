@@ -64,8 +64,16 @@ the same geometry — one geometry object, two views, no drift.
    The agent levels payload carries it, resolution lets the server stamp
    override any caller claim and refuses a `from`/`to` that would draw the
    level before it was knowable.
-3. Multi-timeframe causal alignment (forming HTF bar vs closed LTF bars) is
-   the route's assembly job: one `decision_at`, per-TF `forming_bar_*`.
+3. ~~Multi-timeframe causal alignment is the route's assembly job.~~
+   Closed 2026-12-13: `lib/scenario/causal-alignment.ts` states one
+   `decision_at` per timeframe (closed on a bar boundary, forming inside
+   its bar, with the chart fields to spread into each card), and the chart
+   pipeline enforces it — bars after the decision and the completed bar
+   containing it (future-tainted OHLC) never render, canonical levels
+   resolve no later than the decision, and a stated forming bar is
+   synthesized from the closed 1m bars inside it or refused can't-tell
+   when those minutes are not all present. Tests:
+   `lib/__tests__/scenario-causal-alignment.test.ts`.
 4. ~~OpenAPI chart doc does not yet describe the new chart fields.~~
    Closed 2026-12-13: `CHART_DOCUMENT_SCHEMA` describes every field the
    validator accepts (decision_at, forming_bar_elapsed_minutes, levels_at,
