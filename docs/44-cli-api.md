@@ -64,8 +64,22 @@ never argv, and never prints. No local chain exists to default from, so
 tick grid) runs before any request, server errors keep their specific
 code, `answer_required` keeps exit 3.
 
-Not yet: scenario import/show endpoints (need an insert path beside
-`SupabaseLike`) — so `validate`/`show` stay local-file only — and pack
-commands (`scenario pack`, teaching validate/gallery, runner
+## Implemented: scenario import/show endpoints (2026-12-13)
+
+`POST /api/v1/scenario/{id}/import` (write scope) takes the docs/43 export
+envelope as its body, validates pins + blind hygiene before any write, and
+lands blind and sealed reveal in their separate rows (`SupabaseLike` gained
+the `insert` path). Create-only and resumable: re-importing the same
+envelope replays (`replayed: true`, seal presence only — its pin cannot be
+re-read under the insert-only grant), a partial import resumes at the seal,
+and the same id with a different blind record is `409 scenario_conflict`,
+never an overwrite. `GET /api/v1/scenario/{id}` (read scope) returns the
+blind card in the CLI's `show` shape plus `currentRevision` to answer
+against; the stored blind is re-pinned and leak-scanned before returning,
+unknown ids are `404 scenario_not_found`. OpenAPI parity now 39 ops. Until
+the docs/43 migration is applied both fail closed `503 unavailable`.
+
+Not yet: CLI API mode for `validate`/`show`/`import` over these endpoints,
+and pack commands (`scenario pack`, teaching validate/gallery, runner
 run/export, journal export) from the original sketch.
 No journal writes, no live data in this slice.

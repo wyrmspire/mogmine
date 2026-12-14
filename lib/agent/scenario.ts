@@ -1,5 +1,6 @@
-// docs/44 API mode, server half: POST /api/v1/scenario/{id}/answer and
-// .../reveal. Same commands the `mog` CLI runs on local files, against the
+// docs/44 API mode, server half: POST /api/v1/scenario/{id}/import,
+// GET /api/v1/scenario/{id} (blind card), POST .../answer and .../reveal.
+// Same commands the `mog` CLI runs on local files, against the
 // sealed persistence of docs/43: answer appends a hash-chained response
 // revision (a correction is a new revision naming corrects_revision, never
 // an edit), reveal opens the seal only after a durable response exists.
@@ -8,8 +9,8 @@
 // migration is applied (owner call), the RPCs do not exist and every call
 // fails closed as unavailable — no reveal bytes can leak through here.
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
-import { RESPONSE_ACTIONS } from "../scenario/persistence.ts";
-import { appendRevisionRpc, revealScenarioRpc } from "../scenario/server-gate.ts";
+import { parseScenarioExport, RESPONSE_ACTIONS } from "../scenario/persistence.ts";
+import { appendRevisionRpc, importScenario, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
 import type { GateResult } from "../scenario/server-gate.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
 import { agentError, agentOk } from "./http.ts";
@@ -38,6 +39,7 @@ function fail(status: number, code: AgentErrorCode, reason: string, message: str
 /** Gate failure → HTTP. A missing/unreachable RPC (migration not applied) is unavailable, never a leak. */
 function gateFail(gate: Extract<GateResult<never>, { ok: false }>): AgentResponse {
   if (gate.status === 409) return fail(409, "conflict", gate.code, gate.message);
+  if (gate.status === 404) return fail(404, "not_found", gate.code, gate.message);
   if (gate.status === 403) return fail(403, "forbidden", gate.code, gate.message);
   if (gate.status === 400) return fail(422, "invalid", gate.code, gate.message);
   return fail(503, "unavailable", gate.code, "Scenario persistence is unavailable on this deployment.");
@@ -127,7 +129,7 @@ async function readBody(req: Request): Promise<{ ok: true; body: unknown } | { o
  */
 export async function handleScenarioRequest(
   req: Request,
-  command: "answer" | "reveal",
+  command: "answer" | "reveal" | "import" | "show",
   scenarioId: string | null,
   options: ScenarioRequestOptions = {},
 ): Promise<Response> {
@@ -149,6 +151,56 @@ export async function handleScenarioRequest(
     if (!scenarioId || scenarioId.length > 200) {
       await audit(422, "invalid");
       return respond(fail(422, "invalid", "missing_scenario", "A scenario id is required."));
+    }
+
+    if (command === "show") {
+      const gate = await showScenario(ctx.db, scenarioId);
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      // Same card shape the CLI prints locally, plus the revision to answer against.
+      return respond(agentOk({
+        card: {
+          id: scenarioId,
+          decisionId: gate.value.decisionId,
+          policyVersion: gate.value.policyVersion,
+          blind: gate.value.blind,
+          blindSha256: gate.value.blindSha256,
+        },
+        currentRevision: gate.value.currentRevision,
+      }));
+    }
+
+    if (command === "import") {
+      const body = await readBody(req);
+      if (!body.ok) {
+        await audit(body.response.status, "invalid");
+        return respond(body.response);
+      }
+      const parsed = parseScenarioExport(body.body);
+      if (!parsed.ok) {
+        await audit(422, "invalid_export");
+        return respond(fail(422, "invalid", "invalid_export", parsed.errors.join("; ").slice(0, 1000)));
+      }
+      const gate = await importScenario(ctx.db, scenarioId, parsed.value);
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk({
+        scenarioId,
+        decisionId: parsed.value.decisionId,
+        policyVersion: parsed.value.policyVersion,
+        blindSha256: parsed.value.blindSha256,
+        revealSha256: parsed.value.revealSha256,
+        replayed: gate.value.replayed,
+        currentRevision: gate.value.currentRevision,
+      }));
     }
 
     if (command === "reveal") {

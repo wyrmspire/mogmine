@@ -15,6 +15,66 @@ const idParam = {
 };
 
 export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
+  "/scenario/{id}": {
+    parameters: [idParam],
+    get: {
+      operationId: "getScenario",
+      summary: "Read the blind card for a scenario (never outcome bytes)",
+      description:
+        "Returns { card: { id, decisionId, policyVersion, blind, blindSha256 }, currentRevision } — " +
+        "the same card the mog CLI prints locally, plus the revision an answer builds on. The stored " +
+        "blind record is re-checked against its SHA pin and leak-scanned before returning; a tampered " +
+        "row fails closed. The sealed outcome opens only through POST /scenario/{id}/reveal.",
+      "x-mogmine-scope": "read",
+      responses: {
+        "200": {
+          description: "{ card, currentRevision }.",
+          content: json(ok),
+        },
+        ...errors([401, 403, 404, 429, 500, 503]),
+      },
+    },
+  },
+  "/scenario/{id}/import": {
+    parameters: [idParam],
+    post: {
+      operationId: "importScenario",
+      summary: "Import one runner export envelope: blind card + sealed reveal, create-only",
+      description:
+        "Body is the docs/43 export envelope itself ({ schemaVersion: 1, kind: mogmine.scenario-export, " +
+        "visibility: private, policyVersion, decisionId, blind, blindSha256, reveal, revealSha256 }); " +
+        "pins and blind hygiene are validated before any write, and blind/reveal land in separate rows. " +
+        "Re-importing the same envelope replays (replayed: true) and resumes a partial import; the same " +
+        "id with a different blind record is 409 scenario_conflict, never an overwrite.",
+      "x-mogmine-scope": "write",
+      requestBody: {
+        required: true,
+        description: "The scenario export envelope (docs/43).",
+        content: json({
+          type: "object", additionalProperties: false,
+          required: ["schemaVersion", "kind", "visibility", "policyVersion", "decisionId", "blind", "blindSha256", "reveal", "revealSha256"],
+          properties: {
+            schemaVersion: { type: "integer", const: 1 },
+            kind: { type: "string", const: "mogmine.scenario-export" },
+            visibility: { type: "string", const: "private" },
+            policyVersion: { type: "string" },
+            decisionId: { type: "string" },
+            blind: { type: "object" },
+            blindSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+            reveal: { type: "object" },
+            revealSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+          },
+        }),
+      },
+      responses: {
+        "200": {
+          description: "{ scenarioId, decisionId, policyVersion, blindSha256, revealSha256, replayed, currentRevision }.",
+          content: json(ok),
+        },
+        ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
+      },
+    },
+  },
   "/scenario/{id}/answer": {
     parameters: [idParam],
     post: {

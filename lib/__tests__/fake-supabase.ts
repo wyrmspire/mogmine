@@ -4,7 +4,7 @@
 import type { DbError, DbResult, DbRow, QueryLike, SupabaseLike } from "../persistence/supabase-adapter.ts";
 
 type Row = DbRow & { id?: string };
-type Op = { kind: "select" } | { kind: "upsert"; row: Record<string, unknown>; onConflict: string } | { kind: "update"; patch: Record<string, unknown> } | { kind: "delete" };
+type Op = { kind: "select" } | { kind: "insert"; row: Record<string, unknown> } | { kind: "upsert"; row: Record<string, unknown>; onConflict: string } | { kind: "update"; patch: Record<string, unknown> } | { kind: "delete" };
 
 const SINGLETON_TABLES = new Set(["mogmine_user_prefs", "mogmine_mood_registries", "mogmine_tag_registries"]);
 const CASCADE: Record<string, { table: string; column: string }[]> = {
@@ -68,6 +68,22 @@ export function createFakeSupabase(uid: string | null = null): FakeSupabase {
         if (window) found = found.slice(window[0], window[1] + 1);
         if (limit !== undefined) found = found.slice(0, limit);
         return { data: found.map((row) => structuredClone(row)), error: null };
+      }
+      if (op.kind === "insert") {
+        const row = op.row;
+        if (row.user_id !== undefined && row.user_id !== session) return { data: null, error: { code: "42501", message: "new row violates row-level security policy" } };
+        const keyOf = (r: Record<string, unknown>) => String(r.id ?? r.scenario_id ?? "");
+        if (all.some((existing) => existing.user_id === session && keyOf(existing as unknown as Record<string, unknown>) === keyOf(row))) {
+          return { data: null, error: { code: "23505", message: "duplicate key value violates unique constraint" } };
+        }
+        const at = tick();
+        const created: Row = {
+          ...(structuredClone(row) as unknown as Row),
+          user_id: typeof row.user_id === "string" ? row.user_id : session,
+          created_at: at, updated_at: at,
+        };
+        all.push(created);
+        return { data: [structuredClone(created)], error: null };
       }
       if (op.kind === "upsert") {
         const row = op.row;
@@ -152,6 +168,7 @@ export function createFakeSupabase(uid: string | null = null): FakeSupabase {
     from(table) {
       return {
         select: () => builder(table, { kind: "select" }),
+        insert: (row) => builder(table, { kind: "insert", row }),
         upsert: (row, options) => builder(table, { kind: "upsert", row, onConflict: options.onConflict }),
         update: (patch) => builder(table, { kind: "update", patch }),
         delete: () => builder(table, { kind: "delete" }),

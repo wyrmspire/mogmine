@@ -3,7 +3,10 @@
 // thin wrapper is what a future app/scenario route calls, mapping SQLSTATEs
 // to HTTP statuses. It never reads the reveal table directly — there is no
 // grant for that — and it fails closed on any unexpected RPC error shape.
-import { canonicalSha256, type AppendRequest } from "./persistence.ts";
+import {
+  canonicalSha256, findBlindLeak, scenarioRows,
+  type AppendRequest, type ScenarioExport,
+} from "./persistence.ts";
 
 export interface RpcError { code?: string; message?: string }
 export interface RpcClient {
@@ -13,7 +16,106 @@ export interface RpcClient {
 
 export type GateResult<T> =
   | { ok: true; status: 200; value: T }
-  | { ok: false; status: 400 | 403 | 409 | 502; code: string; message: string };
+  | { ok: false; status: 400 | 403 | 404 | 409 | 502; code: string; message: string };
+
+/** The table slice import/show need. Owner RLS applies: scenarios are
+ *  select+insert, reveals insert-only — the seal is never read here. */
+export interface ScenarioTableClient {
+  from(table: string): {
+    select(columns?: string): {
+      eq(column: string, value: string): {
+        maybeSingle(): PromiseLike<{ data: unknown; error: RpcError | null }>;
+      };
+    };
+    insert(row: Record<string, unknown>): PromiseLike<{ error: RpcError | null }>;
+  };
+}
+
+function mapTableError(error: RpcError): GateResult<never> {
+  const message = error.message ?? "scenario table write failed";
+  if (error.code === "23505") return { ok: false, status: 409, code: "scenario_exists", message };
+  if (error.code === "42501") return { ok: false, status: 403, code: "not_allowed", message };
+  if (error.code === "23514" || error.code === "23502" || error.code === "22023") {
+    return { ok: false, status: 400, code: "invalid_export", message };
+  }
+  // Migration not applied (42P01 / PGRST205) and everything else: unavailable, fail closed.
+  return { ok: false, status: 502, code: "scenario_unavailable", message };
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/**
+ * Import one validated export envelope: blind row first (FK), then the
+ * sealed reveal row. Create-only and resumable — a retry after a partial
+ * import finds the same blind pin, skips to the seal insert, and a seal
+ * already present replays (its pin cannot be re-read: insert-only grant,
+ * by design). The same id with a different blind pin is a conflict, never
+ * an overwrite.
+ */
+export async function importScenario(
+  db: ScenarioTableClient, scenarioId: string, exp: ScenarioExport,
+): Promise<GateResult<{ replayed: boolean; currentRevision: number }>> {
+  const rows = scenarioRows(scenarioId, exp);
+  const existing = await db.from("mogmine_scenarios")
+    .select("id,decision_id,policy_version,blind_sha256,current_revision")
+    .eq("id", scenarioId).maybeSingle();
+  if (existing.error) return mapTableError(existing.error);
+  let replayed = false;
+  let currentRevision = 0;
+  if (isRecord(existing.data)) {
+    if (existing.data.decision_id !== exp.decisionId
+      || existing.data.policy_version !== exp.policyVersion
+      || existing.data.blind_sha256 !== exp.blindSha256) {
+      return { ok: false, status: 409, code: "scenario_conflict", message: "scenario id already holds a different blind record" };
+    }
+    replayed = true;
+    currentRevision = typeof existing.data.current_revision === "number" ? existing.data.current_revision : 0;
+  } else {
+    const inserted = await db.from("mogmine_scenarios").insert(rows.scenario);
+    if (inserted.error) return mapTableError(inserted.error);
+  }
+  const seal = await db.from("mogmine_scenario_reveals").insert(rows.reveal);
+  if (seal.error && seal.error.code !== "23505") return mapTableError(seal.error);
+  if (seal.error) replayed = true;
+  return { ok: true, status: 200, value: { replayed, currentRevision } };
+}
+
+/** Blind card for one scenario: pin re-checked and leak-scanned before it
+ *  leaves, so a tampered row fails closed instead of rendering. */
+export async function showScenario(
+  db: ScenarioTableClient, scenarioId: string,
+): Promise<GateResult<{
+  decisionId: string; policyVersion: string;
+  blind: Record<string, unknown>; blindSha256: string; currentRevision: number;
+}>> {
+  const { data, error } = await db.from("mogmine_scenarios")
+    .select("id,decision_id,policy_version,blind,blind_sha256,current_revision")
+    .eq("id", scenarioId).maybeSingle();
+  if (error) return mapTableError(error);
+  if (!isRecord(data)) {
+    return { ok: false, status: 404, code: "scenario_not_found", message: "no scenario with that id" };
+  }
+  if (!isRecord(data.blind) || typeof data.blind_sha256 !== "string"
+    || typeof data.decision_id !== "string" || typeof data.policy_version !== "string") {
+    return { ok: false, status: 502, code: "scenario_row_invalid", message: "stored scenario row is malformed" };
+  }
+  if (canonicalSha256(data.blind) !== data.blind_sha256) {
+    return { ok: false, status: 502, code: "blind_sha_mismatch", message: "stored blind record failed its SHA pin" };
+  }
+  const leak = findBlindLeak(data.blind);
+  if (leak) return { ok: false, status: 502, code: "blind_leak", message: `stored blind record leaked ${leak}` };
+  return {
+    ok: true, status: 200,
+    value: {
+      decisionId: data.decision_id,
+      policyVersion: data.policy_version,
+      blind: data.blind,
+      blindSha256: data.blind_sha256,
+      currentRevision: typeof data.current_revision === "number" ? data.current_revision : 0,
+    },
+  };
+}
 
 function mapError(error: RpcError): GateResult<never> {
   const message = error.message ?? "scenario RPC failed";

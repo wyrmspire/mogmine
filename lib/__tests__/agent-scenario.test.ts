@@ -33,6 +33,8 @@ async function makeDeps(scopes: string[] = ["read", "write"]) {
   const hash = await hashAgentToken(token);
   const rpcCalls: RpcCall[] = [];
   const audits: Record<string, unknown>[] = [];
+  const tables = new Map<string, Record<string, unknown>[]>();
+  let tableError: { code: string; message: string } | null = null;
   let rpcResult: RpcResult = { data: null, error: { message: "unset" } };
   const admin = {
     from(table: string) {
@@ -74,7 +76,26 @@ async function makeDeps(scopes: string[] = ["read", "write"]) {
     admin,
     anon,
     userClient: () => ({
-      from: () => { throw new Error("scenario handler must not touch tables directly"); },
+      from: (table: string) => ({
+        select: () => ({
+          eq: (column: string, value: string) => ({
+            maybeSingle: () => Promise.resolve(tableError
+              ? { data: null, error: tableError }
+              : { data: (tables.get(table) ?? []).find((row) => row[column] === value) ?? null, error: null }),
+          }),
+        }),
+        insert: (row: Record<string, unknown>) => {
+          if (tableError) return Promise.resolve({ data: null, error: tableError });
+          const rows = tables.get(table) ?? [];
+          const key = String(row.id ?? row.scenario_id);
+          if (rows.some((r) => String(r.id ?? r.scenario_id) === key)) {
+            return Promise.resolve({ data: null, error: { code: "23505", message: "duplicate key" } });
+          }
+          rows.push(structuredClone(row));
+          tables.set(table, rows);
+          return Promise.resolve({ data: null, error: null });
+        },
+      }),
       rpc: (fn: string, args: Record<string, unknown>) => {
         rpcCalls.push({ fn, args });
         return Promise.resolve(rpcResult);
@@ -82,7 +103,11 @@ async function makeDeps(scopes: string[] = ["read", "write"]) {
     }) as never,
     now: () => Date.parse("2026-12-13T21:53:00.000Z"),
   };
-  return { deps, token, rpcCalls, audits, setRpc: (r: RpcResult) => { rpcResult = r; } };
+  return {
+    deps, token, rpcCalls, audits, tables,
+    setRpc: (r: RpcResult) => { rpcResult = r; },
+    setTableError: (e: { code: string; message: string } | null) => { tableError = e; },
+  };
 }
 
 function post(path: string, token: string | null, body?: unknown): Request {
@@ -94,6 +119,24 @@ function post(path: string, token: string | null, body?: unknown): Request {
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+function get(path: string, token: string | null): Request {
+  return new Request(`https://mogmine.test${path}`, {
+    method: "GET",
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+  });
+}
+
+function exportEnvelope(blindExtra: Record<string, unknown> = {}) {
+  const blind = { decision_id: "dec-1", status: "pass", ...blindExtra };
+  const reveal = { decision_id: "dec-1", outcome: "traded_target" };
+  return {
+    schemaVersion: 1, kind: "mogmine.scenario-export", visibility: "private",
+    policyVersion: "mech-replay-v2", decisionId: "dec-1",
+    blind, blindSha256: canonicalSha256(blind),
+    reveal, revealSha256: canonicalSha256(reveal),
+  };
 }
 
 beforeEach(() => __resetAgentSessionCache());
@@ -204,4 +247,85 @@ test("missing RPC (migration not applied) is 503 unavailable, never a leak", asy
   const parsed = await res.json() as { error: { code: string; reason: string } };
   assert.equal(parsed.error.code, "unavailable");
   assert.equal(parsed.error.reason, "rpc_failed");
+});
+
+test("import stores blind and seal in separate rows; show returns the blind card only", async () => {
+  const { deps, token, tables } = await makeDeps();
+  const envelope = exportEnvelope();
+  const res = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, envelope), "import", "scn-1", { deps });
+  assert.equal(res.status, 200);
+  const body = await res.json() as { data: Record<string, unknown> };
+  assert.equal(body.data.replayed, false);
+  assert.equal(body.data.currentRevision, 0);
+  assert.equal(body.data.blindSha256, envelope.blindSha256);
+  assert.doesNotMatch(JSON.stringify(body), /traded_target/);
+  assert.equal(tables.get("mogmine_scenarios")?.length, 1);
+  assert.equal(tables.get("mogmine_scenario_reveals")?.length, 1);
+  assert.equal("reveal" in (tables.get("mogmine_scenarios")![0]), false);
+
+  const shown = await handleScenarioRequest(get("/api/v1/scenario/scn-1", token), "show", "scn-1", { deps });
+  assert.equal(shown.status, 200);
+  const shownBody = await shown.json() as { data: { card: Record<string, unknown>; currentRevision: number } };
+  assert.deepEqual(shownBody.data.card.blind, envelope.blind);
+  assert.equal(shownBody.data.card.id, "scn-1");
+  assert.equal(shownBody.data.currentRevision, 0);
+  assert.doesNotMatch(JSON.stringify(shownBody), /traded_target|outcome/);
+});
+
+test("import replays the same envelope, conflicts on a different blind record, refuses a leaked export", async () => {
+  const { deps, token } = await makeDeps();
+  const envelope = exportEnvelope();
+  await handleScenarioRequest(post("/api/v1/scenario/scn-1/import", token, envelope), "import", "scn-1", { deps });
+  const replay = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, envelope), "import", "scn-1", { deps });
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json() as { data: { replayed: boolean } }).data.replayed, true);
+
+  const other = exportEnvelope({ status: "different" });
+  const conflict = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, other), "import", "scn-1", { deps });
+  assert.equal(conflict.status, 409);
+  assert.equal((await conflict.json() as { error: { reason: string } }).error.reason, "scenario_conflict");
+
+  const leaked = exportEnvelope({ outcome: "traded_target" });
+  const refused = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-2/import", token, leaked), "import", "scn-2", { deps });
+  assert.equal(refused.status, 422);
+  assert.equal((await refused.json() as { error: { reason: string } }).error.reason, "invalid_export");
+});
+
+test("show 404s an unknown id, read scope may show but not import, tampered blind fails closed", async () => {
+  const { deps, token, tables } = await makeDeps();
+  const missing = await handleScenarioRequest(get("/api/v1/scenario/nope", token), "show", "nope", { deps });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json() as { error: { reason: string } }).error.reason, "scenario_not_found");
+
+  await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, exportEnvelope()), "import", "scn-1", { deps });
+  const readOnly = await makeDeps(["read"]);
+  // Same tables are not shared across deps; scope is what is under test here.
+  const deniedImport = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-9/import", readOnly.token, exportEnvelope()), "import", "scn-9", { deps: readOnly.deps });
+  assert.equal(deniedImport.status, 403);
+  const allowedShow = await handleScenarioRequest(
+    get("/api/v1/scenario/scn-9", readOnly.token), "show", "scn-9", { deps: readOnly.deps });
+  assert.equal(allowedShow.status, 404); // reached the handler: read scope suffices for GET
+
+  const row = tables.get("mogmine_scenarios")![0];
+  row.blind = { decision_id: "dec-1", status: "tampered" };
+  const tampered = await handleScenarioRequest(get("/api/v1/scenario/scn-1", token), "show", "scn-1", { deps });
+  assert.equal(tampered.status, 503);
+  assert.equal((await tampered.json() as { error: { reason: string } }).error.reason, "blind_sha_mismatch");
+});
+
+test("missing scenario tables (migration not applied) fail closed 503 on import and show", async () => {
+  const { deps, token, setTableError } = await makeDeps();
+  setTableError({ code: "PGRST205", message: "table not found in schema cache" });
+  const imported = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, exportEnvelope()), "import", "scn-1", { deps });
+  assert.equal(imported.status, 503);
+  const shown = await handleScenarioRequest(get("/api/v1/scenario/scn-1", token), "show", "scn-1", { deps });
+  assert.equal(shown.status, 503);
+  assert.doesNotMatch(await shown.text(), /traded_target/);
 });

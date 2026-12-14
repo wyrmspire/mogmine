@@ -45,6 +45,7 @@ export interface SupabaseLike {
   auth: { getSession(): Promise<{ data: { session: { user: { id: string } } | null } }> };
   from(table: string): {
     select(columns?: string): QueryLike;
+    insert(row: Record<string, unknown>): QueryLike;
     upsert(row: Record<string, unknown>, options: { onConflict: string }): QueryLike;
     update(patch: Record<string, unknown>): QueryLike;
     delete(): QueryLike;
