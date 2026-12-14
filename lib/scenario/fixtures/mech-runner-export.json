@@ -1,0 +1,219 @@
+{
+  "blind": {
+    "cant_tell": [],
+    "chosen_option": {
+      "availability": "available",
+      "cant_tell": [],
+      "entry_price_analytical": 99,
+      "entry_price_executable": 99,
+      "obstacles_in_path": [
+        {
+          "distance_pts": 2,
+          "distance_r": 0.666667,
+          "distance_ticks": 8,
+          "frozen": true,
+          "in_path_to_executable_target": true,
+          "known_at_ms": 1776628800000,
+          "name": "PDC",
+          "price_analytical": 97,
+          "price_tick_reference": 97,
+          "reason_excluded": "excluded as target by level-kind eligibility policy (dial), but remains an obstacle in path",
+          "reference": {
+            "anchor_scope": null,
+            "anchor_session_ct": null,
+            "edge": null,
+            "effective_ms": 1776628800000,
+            "frozen": true,
+            "name": "PDC",
+            "price_analytical": 97,
+            "producer": null,
+            "scope": "rth_0830_1500_ct",
+            "source": "prior session 2026-04-19 bars (rth_0830_1500_ct), frozen at its last close"
+          },
+          "source": "prior session 2026-04-19 bars (rth_0830_1500_ct), frozen at its last close"
+        }
+      ],
+      "reward_pts_executable": 4,
+      "reward_r_executable": 1.333333,
+      "risk_pts_executable": 3,
+      "stop_family": "beyond_extreme",
+      "stop_label": "beyond+0.5",
+      "stop_param": 0.5,
+      "stop_price_analytical": 102,
+      "stop_price_executable": 102,
+      "target_level_name": "PDL",
+      "target_price_analytical": 95,
+      "target_price_executable": 95,
+      "target_source": "structure"
+    },
+    "decision_id": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+    "decision_known_at_ms": 1776696000000,
+    "distance_to_swept_level_pts": 1,
+    "explanation": "SHORT sweep-reclaim of PDH (100.00), ref close 99.00, status=pass.",
+    "filter_verdict": {
+      "allowed": true,
+      "cant_tell": [],
+      "reasons": [
+        "open_morning passes all dials"
+      ]
+    },
+    "reference_close": 99,
+    "sentence": "Short PDH sweep-reclaim to PDL",
+    "settings": {
+      "cost_pts": 0.744,
+      "destination_level_names": [
+        "PDL"
+      ],
+      "entry_window_bars": 1,
+      "filter_box": {
+        "boundaries": {
+          "afternoon_start": 780,
+          "asia_start": 1020,
+          "late_start": 630,
+          "lunch_start": 690,
+          "moc_start": 870,
+          "open_start": 510,
+          "post_start": 900,
+          "premarket_start": 360
+        },
+        "coarse_sessions": null,
+        "ct_window": null,
+        "fast_min_pts": null,
+        "near_level_max_pts": 2,
+        "quiet_max_pts": null,
+        "segments": null,
+        "sides": null,
+        "timeframes": null
+      },
+      "filter_order": "first_per_session_before_filter",
+      "flat_by_close": false,
+      "max_hold_bars": 12,
+      "order_kind": "market",
+      "place_params": {
+        "stop_grids": null,
+        "target": {
+          "eligible_level_names": null,
+          "excluded_level_names": [],
+          "fallback_r": 1.5,
+          "max_r": 3,
+          "min_r": 0.5
+        },
+        "target_semantics": "frozen_snapshot"
+      },
+      "sentence": "Short PDH sweep-reclaim to PDL",
+      "side": "short",
+      "stop_buffer_pts": 0.5,
+      "stop_policy": "setup_wick_buffer",
+      "sweep_level_names": [
+        "PDH"
+      ],
+      "sweep_params": {
+        "first_per_level_per_session": true,
+        "max_reclaim_bars": 2,
+        "min_reclaim_inside_pts": 0.5,
+        "min_wick_beyond_pts": 1,
+        "require_reversal_body": true
+      },
+      "ticks_per_point": 4
+    },
+    "side": "short",
+    "status": "pass",
+    "sweep_event": {
+      "event_id": "2026-04-20:PDH:short:1776695700000->1776696000000",
+      "known_at_ms": 1776696000000,
+      "level_name": "PDH",
+      "level_price": 100,
+      "reclaim_bar_idx": 1,
+      "reclaim_inside_pts": 1,
+      "session_segment": "open_morning",
+      "sweep_bar_idx": 1,
+      "wick_beyond_pts": 1.5
+    },
+    "swept_level": {
+      "name": "PDH",
+      "price": 100,
+      "scope": "rth_0830_1500_ct"
+    },
+    "visible_bars": [
+      {
+        "close": 99,
+        "epoch_ms": 1776695400000,
+        "high": 99.5,
+        "low": 98,
+        "open": 98.5,
+        "timeframe_minutes": 5,
+        "volume": 100
+      },
+      {
+        "close": 99,
+        "epoch_ms": 1776695700000,
+        "high": 101.5,
+        "low": 98.8,
+        "open": 99.5,
+        "timeframe_minutes": 5,
+        "volume": 100
+      }
+    ]
+  },
+  "blindSha256": "b2d7f226825652d8793d96745246011c61890676d5aa8a76c67ef7ca0c575bf8",
+  "decisionId": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+  "kind": "mogmine.scenario-export",
+  "policyVersion": "mech-replay-v2",
+  "reveal": {
+    "aftermath_bars": [
+      {
+        "close": 97,
+        "epoch_ms": 1776696000000,
+        "high": 99.2,
+        "low": 96.8,
+        "open": 99,
+        "timeframe_minutes": 5,
+        "volume": 100
+      },
+      {
+        "close": 95.2,
+        "epoch_ms": 1776696300000,
+        "high": 99,
+        "low": 94.8,
+        "open": 98.75,
+        "timeframe_minutes": 5,
+        "volume": 100
+      }
+    ],
+    "decision_id": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+    "explanation": "Traded (target): fill=99.0, exit=95.0, net=3.256 pts.",
+    "outcome": "traded_target",
+    "replay_result": {
+      "cant_tell": [],
+      "coarse_session": "rth",
+      "cost_basis": "house",
+      "cost_pts": 0.744,
+      "entry_bar": 0,
+      "entry_clock_checked": true,
+      "entry_price": 99,
+      "exit_bar": 1,
+      "exit_price": 95,
+      "fill_timing": "market_open",
+      "filled": true,
+      "flat_by_close": false,
+      "gross_points": 4,
+      "hold_bars": 2,
+      "hold_clock": "from_fill_bar_inclusive",
+      "net_points": 3.256,
+      "net_r": 1.085333,
+      "note": "strict trade-through; a touch is not a fill",
+      "outcome": "target",
+      "policy_version": "mech-replay-v2",
+      "r_denominator": "filled_risk_points",
+      "risk_points": 3,
+      "segment": "open_morning"
+    }
+  },
+  "revealSha256": "c8471f69c564018aa3ccdbdcbfc7d7c679d2be8d4314e9c2ec155820fa6ef2d8",
+  "schemaVersion": 1,
+  "source": {
+    "module": "mogmech.runner",
+    "repo": "mogmech"
+  },
+  "visibility": "private"
+}
