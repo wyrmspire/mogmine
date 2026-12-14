@@ -8,7 +8,10 @@
 // says so plainly (honest badge, fail closed) instead of an empty inbox.
 // Answering appends a hash-chained response revision through the docs/43
 // RPC (answer-submit.ts builds the CLI/API-identical payload); a second
-// answer is a correction naming the first, never an edit.
+// answer is a correction naming the first, never an edit. Only then does
+// the reveal button appear: it calls the seal RPC, which refuses in the
+// database until that durable response exists, and the returned outcome
+// is pin-checked before anything renders (reveal-view.ts).
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   appendErrorMessage, appendRevisionArgs, buildAnswerPayload,
@@ -17,11 +20,13 @@ import {
 import type { AnswerAction } from "@/lib/scenario/answer-submit";
 import { blindToDrillCard } from "@/lib/scenario/blind-card";
 import { canonicalJson, canonicalSha256Hex } from "@/lib/scenario/canonical";
-import { cardPicture } from "@/lib/scenario/drill-chart";
+import { aftermathPicture, cardPicture } from "@/lib/scenario/drill-chart";
 import { DRILL_TICK, startingGeometry } from "@/lib/scenario/drill";
 import type { DrillCard } from "@/lib/scenario/drill";
 import { groupInbox, revisionLabel, rowsToInboxItems } from "@/lib/scenario/inbox-view";
 import type { ScenarioInboxItem } from "@/lib/scenario/inbox-view";
+import { parseRevealReceipt, revealErrorMessage } from "@/lib/scenario/reveal-view";
+import type { RevealView } from "@/lib/scenario/reveal-view";
 
 type State =
   | { kind: "loading" }
@@ -171,6 +176,9 @@ function BlindCardView({ card, item, correctsRevision, onSaved }: {
     big: cardPicture(card, "15m", width, 230, []),
     entry: cardPicture(card, "5m", width, 320, []),
   }), [card, width]);
+  // Last response revision on record; reveal appears only once one exists
+  // (undefined = history unreadable, stays closed like answering does).
+  const [answered, setAnswered] = useState<number | null | undefined>(correctsRevision);
   return (
     <div className="scn-inbox-card" ref={ref}>
       <p className="scn-inbox-note">
@@ -183,7 +191,11 @@ function BlindCardView({ card, item, correctsRevision, onSaved }: {
           <div className="scn-svg" dangerouslySetInnerHTML={{ __html: pictures.entry.svg }} />
         </>
       )}
-      <AnswerForm card={card} item={item} correctsRevision={correctsRevision} onSaved={onSaved} />
+      <AnswerForm card={card} item={item} correctsRevision={correctsRevision}
+        onSaved={(revision) => { setAnswered(revision); onSaved(revision); }} />
+      {answered !== null && answered !== undefined && (
+        <RevealSection card={card} item={item} width={width} />
+      )}
     </div>
   );
 }
@@ -302,12 +314,105 @@ function AnswerForm({ card, item, correctsRevision, onSaved }: {
       {saved && (
         <p className="scn-inbox-note">
           Saved as revision {saved.revision}{saved.replayed ? " (already on record — the retry replayed it)" : ""}.
-          Reveal opens from here next; your answer is on record first.
+          Your answer is on record first — the reveal below can open now.
         </p>
       )}
       <button type="button" className="scn-lock" disabled={!action || saving} onClick={submit}>
         {saving ? "Saving…" : corrects === null ? "Save my answer" : "Save correction"}
       </button>
+    </div>
+  );
+}
+
+type RevealState =
+  | { kind: "sealed" }
+  | { kind: "opening" }
+  | { kind: "refused"; message: string }
+  | { kind: "shown"; view: RevealView };
+
+const signed = (v: number, digits = 2) => `${v > 0 ? "+" : ""}${v.toFixed(digits)}`;
+
+/** The seal, opened only from an answered card. The database gate is the
+ *  authority (no durable response, no reveal — and no reveal-log row);
+ *  this button merely asks, then pin-checks what came back before any of
+ *  it renders. One open per mount: re-asking would log another reveal. */
+function RevealSection({ card, item, width }: {
+  card: DrillCard; item: ScenarioInboxItem; width: number | null;
+}) {
+  const [state, setState] = useState<RevealState>({ kind: "sealed" });
+  const picture = useMemo(() => (
+    state.kind === "shown" && width !== null && state.view.aftermath5.length
+      ? aftermathPicture(card, state.view.aftermath5, width, 320) : null
+  ), [card, width, state]);
+
+  const open = async () => {
+    if (state.kind === "opening" || state.kind === "shown") return;
+    setState({ kind: "opening" });
+    try {
+      const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
+      const { data, error } = await getBrowserSupabaseClient().rpc(
+        "mogmine_scenario_reveal", { p_scenario_id: item.id });
+      if (error) { setState({ kind: "refused", message: revealErrorMessage(error) }); return; }
+      const view = parseRevealReceipt(data, item.decisionId, card.decisionAt);
+      if (!view) {
+        setState({ kind: "refused", message: "The sealed outcome came back malformed or for a different decision, so it stays closed rather than rendering a guess." });
+        return;
+      }
+      if (await canonicalSha256Hex(view.reveal) !== view.revealSha256) {
+        setState({ kind: "refused", message: "The sealed outcome doesn't match its SHA pin, so it isn't shown — what's stored may have been tampered with." });
+        return;
+      }
+      setState({ kind: "shown", view });
+    } catch {
+      setState({ kind: "refused", message: "The reveal couldn't be opened from this session." });
+    }
+  };
+
+  if (state.kind !== "shown") {
+    return (
+      <div className="scn-reveal">
+        {state.kind === "refused" && <p className="scn-inbox-note" role="alert">{state.message}</p>}
+        <button type="button" className="scn-reveal-open"
+          disabled={state.kind === "opening"} onClick={open}>
+          {state.kind === "opening" ? "Opening the seal…" : "Reveal what happened"}
+        </button>
+      </div>
+    );
+  }
+
+  const { view } = state;
+  const replay = view.replay;
+  const stats: Array<[string, string]> = [];
+  if (replay?.entryPrice !== null && replay?.entryPrice !== undefined) stats.push(["Machine entry", replay.entryPrice.toFixed(2)]);
+  if (replay?.exitPrice !== null && replay?.exitPrice !== undefined) stats.push(["Machine exit", replay.exitPrice.toFixed(2)]);
+  if (replay?.netPoints !== null && replay?.netPoints !== undefined) stats.push(["Net", `${signed(replay.netPoints)} pts`]);
+  if (replay?.netR !== null && replay?.netR !== undefined) stats.push(["Net R", `${signed(replay.netR)}R`]);
+  if (replay?.holdBars !== null && replay?.holdBars !== undefined) stats.push(["Hold", `${replay.holdBars} bars`]);
+
+  return (
+    <div className="scn-reveal">
+      <p className="scn-inbox-note">
+        Revealed — your answer at revision {view.responseRevision} opened the gate.
+        {view.outcome ? ` Sealed outcome: ${view.outcome}.` : ""}
+        {replay?.outcome && replay.outcome !== view.outcome ? ` Machine replay: ${replay.outcome}.` : ""}
+        {replay?.filled === false ? " The machine order never filled." : ""}
+      </p>
+      {view.explanation && <p className="scn-inbox-note">{view.explanation}</p>}
+      {picture
+        ? <div className="scn-svg" dangerouslySetInnerHTML={{ __html: picture.svg }} />
+        : <p className="scn-inbox-note">The seal carried no aftermath bars to draw.</p>}
+      {stats.length > 0 && (
+        <div className="scn-stats">
+          {stats.map(([label, value]) => (
+            <div key={label}><span>{label}</span><b>{value}</b></div>
+          ))}
+        </div>
+      )}
+      {replay?.note && <p className="scn-inbox-note">{replay.note}</p>}
+      <p className="scn-inbox-note">
+        Changing your mind now still appends a correction above — the answer
+        that opened this reveal stays on record untouched.
+      </p>
     </div>
   );
 }

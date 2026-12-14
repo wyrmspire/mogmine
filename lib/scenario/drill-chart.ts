@@ -52,12 +52,11 @@ export function cardPicture(card: DrillCard, tf: DrillTimeframe, width: number, 
   return draw(doc, bars, warmup, { futureSlots, scalePrices }, tf);
 }
 
-/** The chart after answering: some of what was visible, then what happened. The trade is drawn over it by the same overlay that placed it. */
-export function revealDocument(card: DrillCard, result: DrillResult, hidden5: Candle[], width: number, height: number) {
+/** Visible tail, then what happened, decision marked. Shared by the drill
+ *  reveal (windowed around the trade) and the imported-card aftermath
+ *  (the whole sealed window, no trade overlay). */
+function afterDocument(card: DrillCard, after: Candle[], width: number, height: number) {
   const start = card.decisionAt;
-  // At least an hour after the decision, and half an hour past the end of the trade.
-  const until = Math.max(start + 60 * MIN, (result.exitAt ?? start) + 30 * MIN);
-  const after = hidden5.filter((b) => b.time < until);
   const cut = Math.max(0, card.bars5.length - Math.max(20, barsThatFit(width) - after.length));
   const bars = [...card.bars5.slice(cut), ...after];
   const to = bars[bars.length - 1].time + 5 * MIN;
@@ -66,6 +65,20 @@ export function revealDocument(card: DrillCard, result: DrillResult, hidden5: Ca
     layers: { candles: true, volume: "pane", vwap: true, ema: [200], levels: levelInputs(card, bars[0].time, to) },
   };
   return { doc, bars, warmup: card.bars5.slice(0, cut) };
+}
+
+/** The chart after answering: some of what was visible, then what happened. The trade is drawn over it by the same overlay that placed it. */
+export function revealDocument(card: DrillCard, result: DrillResult, hidden5: Candle[], width: number, height: number) {
+  const start = card.decisionAt;
+  // At least an hour after the decision, and half an hour past the end of the trade.
+  const until = Math.max(start + 60 * MIN, (result.exitAt ?? start) + 30 * MIN);
+  return afterDocument(card, hidden5.filter((b) => b.time < until), width, height);
+}
+
+/** Imported-card reveal: the whole sealed aftermath after the visible tail. */
+export function aftermathPicture(card: DrillCard, aftermath5: Candle[], width: number, height: number): DrillPicture {
+  const { doc, bars, warmup } = afterDocument(card, aftermath5, width, height);
+  return draw(doc, bars, warmup, {}, "aftermath");
 }
 
 export interface TradeSpan { from: number; to: number; exit: number | null }

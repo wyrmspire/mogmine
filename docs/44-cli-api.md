@@ -196,5 +196,26 @@ per unchanged draft so a retry replays instead of double-saving. Saving
 again is a correction naming the last response revision (read from the
 revision list on open; unreadable history closes answering, fail closed).
 RPC conflicts surface in plain words; pre-migration the RPC is missing
-and the form says storage isn't live yet. Next: reveal from the answered
-card (the seal RPC, same gate).
+and the form says storage isn't live yet.
+
+## Implemented: reveal from the answered card (2026-12-13)
+
+Once a response revision is on record — answered earlier or saved in the
+same sitting — the inbox card shows **Reveal what happened**. It calls the
+docs/43 `mogmine_scenario_reveal` RPC under the owner's session; the
+database gate is the authority (no durable response, no reveal, no
+reveal-log row), so the button appearing only after an answer is teaching
+flow, not the enforcement. What comes back is shaped by
+`lib/scenario/reveal-view.ts` (fail closed: wrong decision, malformed or
+pre-decision aftermath bars refuse) and pin-checked in the browser
+(canonical SHA-256 vs `reveal_sha256`) before anything renders. Shown:
+sealed outcome + explanation, the whole aftermath as a 5m chart after the
+visible tail with the decision marked (`aftermathPicture`, sharing the
+drill reveal's document builder), and the machine replay's entry/exit/
+net/net-R/hold when the export carried one — absent fields stay absent.
+One open per card mount, so re-asking can't stack reveal-log rows.
+Correcting after the reveal still appends above; the answer that opened
+the gate (named by revision) stays untouched. Pre-migration the RPC is
+missing and the section says storage isn't live yet. Next: a review note
+after reveal (the learning half of the loop), appended as a `review`
+revision the same way.

@@ -169,3 +169,6 @@
   border: 1px solid var(--border-strong); background: var(--bg-inset);
   color: var(--text-primary); font-size: 1rem; font-variant-numeric: tabular-nums;
 }
+.scn-reveal { display: grid; gap: 8px; }
+.scn-reveal-open { min-height: 44px; padding: 4px 14px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 0.875rem; font-weight: 700; cursor: pointer; justify-self: start; }
+.scn-reveal-open:disabled { opacity: 0.45; }
