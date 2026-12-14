@@ -2,7 +2,7 @@
 // byte-identical output (fixed number format, no clock, no random ids). Prices and times come from archived `candles`;
 // the price scale also covers position marks and (within LEVEL_STRETCH_CAP) in-document levels and shelves.
 import { hasRealVolume } from "../volume.ts";
-import type { Candle } from "../trades.ts";
+import { TIMEFRAME_MINUTES, type Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
 import type { ChartDocument } from "./document.ts";
 import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionZonesLayer, positionsLayer, shelvesLayer } from "./layers.ts";
@@ -256,8 +256,13 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   if (doc.decision_at) {
-    const dx = xAt(Date.parse(doc.decision_at));
-    body.push(`<g class="decision-marker" data-decision-at="${esc(doc.decision_at)}"><line x1="${fx(dx)}" y1="${fx(top)}" x2="${fx(dx)}" y2="${fx(priceBottom)}" stroke="${t.muted}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.8"/><text x="${fx(dx - 4)}" y="${fx(top + 10)}" text-anchor="end" font-size="8" fill="${t.muted}">decision</text></g>`);
+    // Exact x inside the containing bar (elapsed fraction of its slot), not the bar center:
+    // at phone width the center sat minutes away from the stated decision. Label at the pane
+    // bottom — at the top it hid behind level pills (docs/42 gap 5 render→look).
+    const decisionMs = Date.parse(doc.decision_at);
+    const i = barIndexAt(bars, decisionMs);
+    const dx = i < 0 ? left : xs[i] - step / 2 + Math.min(1, Math.max(0, (decisionMs - bars[i].time) / (TIMEFRAME_MINUTES[doc.timeframe] * 60_000))) * step;
+    body.push(`<g class="decision-marker" data-decision-at="${esc(doc.decision_at)}"><line x1="${fx(dx)}" y1="${fx(top)}" x2="${fx(dx)}" y2="${fx(priceBottom)}" stroke="${t.muted}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.8"/><text x="${fx(dx - 4)}" y="${fx(priceBottom - 4)}" text-anchor="end" font-size="8" fill="${t.muted}">decision</text></g>`);
   }
   body.push(levels.svg);
   if (badgeSvgs.length) body.push(`<g class="badges">${badgeSvgs.join("")}</g>`);
@@ -273,7 +278,13 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const first = bars[0];
   const last = bars[n - 1];
   const formingNote = doc.forming_bar_elapsed_minutes !== undefined ? ` · forming ${doc.forming_bar_elapsed_minutes}m/${doc.timeframe}` : "";
-  const sub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
+  const fullSub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
+  // Phone-width cards (docs/42 gap 5 render→look): the full subtitle ran under the legend and the
+  // two texts collided. Estimate both widths (10.5px font ≈ 6.05px/char; legend entries are laid
+  // out below at name*6.4+30) and drop the repeated date + bar count before letting them overlap.
+  const legendW = legend.reduce((s, [name]) => s + name.length * 6.4 + 30, 0);
+  const compactSub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).hm}–${ctParts(last.time).hm} CT${formingNote}` : fullSub;
+  const sub = left + 2 + fullSub.length * 6.05 + 12 <= right - legendW ? fullSub : compactSub;
   const head = [
     doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
     `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,

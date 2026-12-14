@@ -82,8 +82,15 @@ the same geometry — one geometry object, two views, no drift.
    and `lib/__tests__/chart-openapi-parity.test.ts` pins schema keys to the
    validator's exported key lists so a CLI wrapping this API cannot be
    silently behind the document again.
-5. Render→look acceptance (Chris grammar) still owed on a real scenario card
-   at phone width before any pack is presented.
+5. Render→look at phone width: agent pass done 2026-12-13 on a synthetic
+   decision-cut specimen (15m+5m stacked, 390px, VWAP+bands, levels, volume,
+   forming bar). Fixed from the look: header subtitle collided with the VWAP
+   legend (now compacts at narrow width), decision label hid behind a level
+   pill (now pane-bottom), decision marker sat at bar center (now exact
+   elapsed fraction). Still Chris's eyes before any pack: forming bar reads
+   as a small hollow box detached from price action, explicit-level labels
+   sit right-edge with loud price pills (canonical route levels may differ),
+   a 15m card needs a pre-RTH start or its candles are chunky context-free.
 
 ## Explicitly not done here
 
