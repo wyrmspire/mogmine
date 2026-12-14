@@ -52,9 +52,20 @@ contract. Errors keep the house shape with the specific code in
 Until the docs/43 migration is applied (owner call) the RPCs do not exist
 and both endpoints fail closed `503 unavailable` — no outcome can leak.
 
+## Implemented: CLI API mode for answer/reveal (2026-12-13)
+
+`MOG_API_TOKEN=<agent key> npm run mog -- scenario answer|reveal --api
+<base-url> --scenario <id> …` — same flags and typed JSON as local mode,
+against the endpoints above, so an agent without repo access gets the
+identical landscape. The key (write scope) comes from the environment,
+never argv, and never prints. No local chain exists to default from, so
+`--expected-revision` is required and a correction names
+`--corrects-revision` explicitly; local validation (action, geometry,
+tick grid) runs before any request, server errors keep their specific
+code, `answer_required` keeps exit 3.
+
 Not yet: scenario import/show endpoints (need an insert path beside
-`SupabaseLike`), pack commands (`scenario pack`, teaching
-validate/gallery, runner run/export, journal export) from the original
-sketch, and CLI API mode itself — same `mog` commands against these
-endpoints, so an agent without repo access gets the identical landscape.
+`SupabaseLike`) — so `validate`/`show` stay local-file only — and pack
+commands (`scenario pack`, teaching validate/gallery, runner
+run/export, journal export) from the original sketch.
 No journal writes, no live data in this slice.

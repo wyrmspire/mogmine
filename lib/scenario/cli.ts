@@ -41,6 +41,10 @@ export const MOG_USAGE = [
     + " --request-id <id> [--expected-revision <n>] [--note <text>]"
     + " [--entry <price> --stop <price> --target <price>] [--tick <size>]",
   "mog scenario reveal <export.json> <chain.json>",
+  "mog scenario answer --api <base-url> --scenario <id> --action <long|short|wait|no-trade|discuss>"
+    + " --request-id <id> --expected-revision <n> [--corrects-revision <n>] [--note <text>]"
+    + " [--entry <price> --stop <price> --target <price>] [--tick <size>]  (token: MOG_API_TOKEN env)",
+  "mog scenario reveal --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env)",
 ].join("\n");
 
 function loadExport(io: CliIo, path: string):
@@ -212,4 +216,121 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
         { side: action as "long" | "short", ...landedGeometry }, landedGeometry.tick),
     } : {}),
   });
+}
+
+// ---- API mode (docs/44): same commands, MogMine API underneath ----------
+// Only answer/reveal have endpoints so far; validate/show stay local until
+// import/show endpoints exist. The agent key comes from the environment
+// (MOG_API_TOKEN, wired in scripts/mog.mts), never argv. There is no local
+// chain to default from, so --expected-revision is required and a correction
+// names --corrects-revision explicitly; both still travel in the payload.
+// Local validation mirrors the server, so a bad answer fails before any
+// request is sent. Server errors keep their specific code (error.reason);
+// answer_required keeps exit 3, everything else exit 2.
+
+export interface CliApiIo {
+  token: string | null;
+  /** POST JSON, return status + parsed body. Throws on transport failure. */
+  post(url: string, body: unknown, token: string): Promise<{ status: number; body: unknown }>;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliResult> {
+  const [group, command, ...rest] = argv;
+  if (group !== "scenario" || (command !== "answer" && command !== "reveal")) {
+    return fail(2, "usage", MOG_USAGE);
+  }
+  const base = flag(rest, "--api");
+  const scenarioId = flag(rest, "--scenario");
+  if (!base || !scenarioId) return fail(2, "usage", MOG_USAGE);
+  let url: URL;
+  try { url = new URL(base); } catch {
+    return fail(2, "bad_api_url", "--api must be an http(s) base URL");
+  }
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+    return fail(2, "bad_api_url", "--api must be an http(s) base URL without credentials");
+  }
+  if (!io.token) {
+    return fail(2, "missing_token", "set MOG_API_TOKEN to your MogMine agent key (write scope)");
+  }
+
+  let body: Record<string, unknown> | undefined;
+  if (command === "answer") {
+    const action = flag(rest, "--action");
+    const requestId = flag(rest, "--request-id");
+    if (!action || !(RESPONSE_ACTIONS as readonly string[]).includes(action)) {
+      return fail(2, "bad_action", `--action must be one of ${RESPONSE_ACTIONS.join("/")}`);
+    }
+    if (!requestId) return fail(2, "missing_request_id", "--request-id is required (idempotency)");
+    const expectedRaw = flag(rest, "--expected-revision");
+    const expectedRevision = expectedRaw === undefined ? NaN : Number(expectedRaw);
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      return fail(2, "bad_expected_revision",
+        "--expected-revision is required in API mode (no local chain to default from)");
+    }
+    const correctsRaw = flag(rest, "--corrects-revision");
+    const correctsRevision = correctsRaw === undefined ? undefined : Number(correctsRaw);
+    if (correctsRevision !== undefined
+      && (!Number.isInteger(correctsRevision) || correctsRevision < 1)) {
+      return fail(2, "bad_corrects_revision", "--corrects-revision must be a positive integer");
+    }
+    const tickRaw = flag(rest, "--tick");
+    const tick = tickRaw === undefined ? 0.25 : Number(tickRaw);
+    if (!Number.isFinite(tick) || tick <= 0) {
+      return fail(2, "bad_tick", "--tick must be a positive number");
+    }
+    const geoRaw = ["--entry", "--stop", "--target"].map((f) => flag(rest, f));
+    let geometry: { entry: number; stop: number; target: number; tick: number } | undefined;
+    if (geoRaw.some((v) => v !== undefined)) {
+      if (action !== "long" && action !== "short") {
+        return fail(2, "bad_geometry", `--action ${action} carries no entry/stop/target`);
+      }
+      if (geoRaw.some((v) => v === undefined)) {
+        return fail(2, "bad_geometry", "--entry, --stop and --target are all-or-none");
+      }
+      const [entry, stop, target] = geoRaw.map(Number);
+      if (![entry, stop, target].every((v) => Number.isFinite(v) && v > 0)) {
+        return fail(2, "bad_geometry", "entry, stop and target must be positive prices");
+      }
+      const offTick = (["entry", "stop", "target"] as const)
+        .filter((k, i) => snapToTick([entry, stop, target][i], tick) !== [entry, stop, target][i]);
+      if (offTick.length) {
+        return fail(2, "bad_geometry", `${offTick.join("/")} off the ${tick} tick grid`,
+          { issues: offTick.map((k) => `${k}_off_tick`) });
+      }
+      const issues = geometryIssues({ side: action, entry, stop, target });
+      if (issues.length) {
+        return fail(2, "bad_geometry",
+          `stop must be ${action === "long" ? "below" : "above"} entry and target `
+          + `${action === "long" ? "above" : "below"} it`, { issues });
+      }
+      geometry = { entry, stop, target, tick };
+    }
+    body = { action, requestId, expectedRevision };
+    const note = flag(rest, "--note");
+    if (note !== undefined) body.note = note;
+    if (geometry) body.geometry = geometry;
+    if (correctsRevision !== undefined) body.correctsRevision = correctsRevision;
+  }
+
+  const endpoint = `${base.replace(/\/+$/, "")}/api/v1/scenario/`
+    + `${encodeURIComponent(scenarioId)}/${command}`;
+  let res: { status: number; body: unknown };
+  try {
+    res = await io.post(endpoint, body, io.token);
+  } catch {
+    // Transport detail stays out of the output; the token never prints.
+    return fail(2, "api_unreachable", `could not reach ${url.origin}`);
+  }
+  if (isRecord(res.body) && res.body.ok === true && isRecord(res.body.data)) {
+    return ok({ mode: "api", ...res.body.data });
+  }
+  const error = isRecord(res.body) && isRecord(res.body.error) ? res.body.error : {};
+  const code = typeof error.reason === "string" ? error.reason
+    : typeof error.code === "string" ? error.code : "api_error";
+  const message = typeof error.message === "string" ? error.message
+    : `API returned ${res.status}`;
+  return fail(code === "answer_required" ? 3 : 2, code, message, { status: res.status });
 }

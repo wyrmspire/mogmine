@@ -150,3 +150,96 @@ test("bad geometry fails closed before any write", () => {
   });
   assert.equal(io.files["chain.json"], undefined, "no chain written on refusal");
 });
+
+// docs/44 API mode: same commands against the answer/reveal endpoints, fake
+// transport. Token is injected (env in scripts/mog.mts), never argv.
+import { runMogCliApi, type CliApiIo } from "../scenario/cli.ts";
+
+function fakeApi(
+  respond: (url: string, body: unknown) => { status: number; body: unknown },
+  token: string | null = "mmk_test",
+): CliApiIo & { calls: { url: string; body: unknown; token: string }[] } {
+  const calls: { url: string; body: unknown; token: string }[] = [];
+  return {
+    calls,
+    token,
+    post: async (url, body, tok) => { calls.push({ url, body, token: tok }); return respond(url, body); },
+  };
+}
+const runApi = async (io: CliApiIo, ...argv: string[]) => {
+  const r = await runMogCliApi(argv, io);
+  return { exitCode: r.exitCode, body: JSON.parse(r.stdout) as Record<string, any> };
+};
+
+test("api answer posts the CLI payload and prints the same typed JSON", async () => {
+  const io = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn 1", revision: 2, replayed: false, correctsRevision: 1 } },
+  }));
+  const r = await runApi(io, "scenario", "answer", "--api", "https://mogmine.test/",
+    "--scenario", "scn 1", "--action", "short", "--request-id", "g-2",
+    "--expected-revision", "1", "--corrects-revision", "1",
+    "--entry", "99", "--stop", "101", "--target", "95", "--note", "terrain");
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.body.mode, "api");
+  assert.equal(r.body.revision, 2);
+  assert.equal(io.calls[0].url, "https://mogmine.test/api/v1/scenario/scn%201/answer");
+  assert.deepEqual(io.calls[0].body, {
+    action: "short", requestId: "g-2", expectedRevision: 1, note: "terrain",
+    geometry: { entry: 99, stop: 101, target: 95, tick: 0.25 }, correctsRevision: 1,
+  });
+  assert.ok(!JSON.stringify(r.body).includes("mmk_test"), "token never prints");
+});
+
+test("api reveal: answer_required keeps exit 3, other errors exit 2 with reason", async () => {
+  const sealed = fakeApi(() => ({
+    status: 403,
+    body: { ok: false, error: { code: "forbidden", reason: "answer_required", message: "answer first" } },
+  }));
+  const early = await runApi(sealed, "scenario", "reveal",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(early.exitCode, 3);
+  assert.equal(early.body.code, "answer_required");
+  assert.equal(early.body.status, 403);
+
+  const down = fakeApi(() => ({
+    status: 503,
+    body: { ok: false, error: { code: "unavailable", reason: "rpc_missing", message: "unavailable" } },
+  }));
+  const r = await runApi(down, "scenario", "reveal",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.body.code, "rpc_missing");
+});
+
+test("api mode fails closed before any request: no token, bad url, no expected-revision, bad geometry", async () => {
+  const ok200 = () => ({ status: 200, body: { ok: true, data: {} } });
+  const noToken = fakeApi(ok200, null);
+  assert.equal((await runApi(noToken, "scenario", "reveal",
+    "--api", "https://mogmine.test", "--scenario", "s")).body.code, "missing_token");
+  assert.equal(noToken.calls.length, 0);
+
+  const io = fakeApi(ok200);
+  assert.equal((await runApi(io, "scenario", "reveal",
+    "--api", "ftp://mogmine.test", "--scenario", "s")).body.code, "bad_api_url");
+  assert.equal((await runApi(io, "scenario", "answer",
+    "--api", "https://mogmine.test", "--scenario", "s",
+    "--action", "long", "--request-id", "r")).body.code, "bad_expected_revision");
+  assert.equal((await runApi(io, "scenario", "answer",
+    "--api", "https://mogmine.test", "--scenario", "s",
+    "--action", "long", "--request-id", "r", "--expected-revision", "0",
+    "--entry", "99", "--stop", "101", "--target", "105")).body.code, "bad_geometry");
+  assert.equal(io.calls.length, 0, "no request sent on local refusal");
+});
+
+test("api transport failure is typed and token-free", async () => {
+  const io: CliApiIo = {
+    token: "mmk_secret",
+    post: async () => { throw new Error("ECONNREFUSED mmk_secret"); },
+  };
+  const r = await runApi(io, "scenario", "reveal",
+    "--api", "https://mogmine.test", "--scenario", "s");
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.body.code, "api_unreachable");
+  assert.ok(!JSON.stringify(r.body).includes("mmk_secret"));
+});
