@@ -140,5 +140,18 @@ vocabulary reference an agent copies when composing a teaching artifact.
 Local only; there is no teaching endpoint, so `--api` teaching is a
 usage error and sends no request.
 
-Not yet: runner run/export, journal export from the original sketch.
+## Implemented: runner export (2026-12-13)
+
+MogMech `mog runner export --in <request.json> --out <export.json>`
+(request = bars + prior_rth_bars + settings, timeframe/source_count
+carried per bar, sweep_params/filter_box dials parsed) runs the decision
+pipeline locally and writes the docs/43 envelope file this CLI consumes:
+`scenario validate|pack` locally, `scenario import --api` to land it.
+Stdout is a receipt only (decisionId, status, policy, both SHA pins) —
+reveal content never prints; an existing export file is never silently
+overwritten, and `--api-url` is a usage error (no runner endpoint; the
+pipeline runs where the bars are). Verified end to end: a runner export
+validates and packs here with identical pins.
+
+Not yet: journal export from the original sketch.
 No journal writes, no live data in this slice.
