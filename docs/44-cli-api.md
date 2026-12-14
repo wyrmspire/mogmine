@@ -38,8 +38,23 @@ chain file holding the append-only revision array.
   rides in the revision payload, so a correction's new numbers travel
   beside the original; the reply adds the points/ticks/R readout.
 
-Not yet: pack commands (`scenario pack`, teaching
+## Implemented: API endpoints for answer/reveal (2026-12-13)
+
+`POST /api/v1/scenario/{id}/answer` and `POST /api/v1/scenario/{id}/reveal`
+(`lib/agent/scenario.ts` over the docs/43 gate RPCs, write scope, audited;
+OpenAPI fragment `lib/agent/openapi-scenario.ts`). The answer body mirrors
+the CLI flags (`action`, `requestId`, `expectedRevision`, `note?`,
+`geometry?`, `correctsRevision?`) and stores the identical payload, so
+hashes agree across modes; geometry validation is the same drag-handles
+contract. Errors keep the house shape with the specific code in
+`error.reason` (`answer_required`, `revision_conflict`,
+`request_id_reused`, …). Reveal is a POST because it writes the reveal log.
+Until the docs/43 migration is applied (owner call) the RPCs do not exist
+and both endpoints fail closed `503 unavailable` — no outcome can leak.
+
+Not yet: scenario import/show endpoints (need an insert path beside
+`SupabaseLike`), pack commands (`scenario pack`, teaching
 validate/gallery, runner run/export, journal export) from the original
-sketch; API mode — same commands against MogMine endpoints once the
-scenario route exists, so an agent without repo access gets the identical
-landscape. No journal writes, no live data, no deploy in this slice.
+sketch, and CLI API mode itself — same `mog` commands against these
+endpoints, so an agent without repo access gets the identical landscape.
+No journal writes, no live data in this slice.
