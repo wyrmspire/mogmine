@@ -6,9 +6,19 @@
 // chart pair as the local drill, agent proposal stripped (blind-card.ts).
 // Until the docs/43 migration is applied the table does not exist and this
 // says so plainly (honest badge, fail closed) instead of an empty inbox.
+// Answering appends a hash-chained response revision through the docs/43
+// RPC (answer-submit.ts builds the CLI/API-identical payload); a second
+// answer is a correction naming the first, never an edit.
 import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  appendErrorMessage, appendRevisionArgs, buildAnswerPayload,
+  lastResponseRevision, parseAppendReceipt,
+} from "@/lib/scenario/answer-submit";
+import type { AnswerAction } from "@/lib/scenario/answer-submit";
 import { blindToDrillCard } from "@/lib/scenario/blind-card";
+import { canonicalJson, canonicalSha256Hex } from "@/lib/scenario/canonical";
 import { cardPicture } from "@/lib/scenario/drill-chart";
+import { DRILL_TICK, startingGeometry } from "@/lib/scenario/drill";
 import type { DrillCard } from "@/lib/scenario/drill";
 import { groupInbox, revisionLabel, rowsToInboxItems } from "@/lib/scenario/inbox-view";
 import type { ScenarioInboxItem } from "@/lib/scenario/inbox-view";
@@ -21,7 +31,10 @@ type State =
 type OpenState =
   | { kind: "loading" }
   | { kind: "refused"; message: string }
-  | { kind: "card"; card: DrillCard };
+  // correctsRevision: last response revision a new answer corrects, null
+  // when unanswered, undefined when the revision list couldn't be trusted
+  // (card renders, answering stays closed rather than guessing the link).
+  | { kind: "card"; card: DrillCard; correctsRevision: number | null | undefined };
 
 const clock = (ms: number) => new Date(ms).toLocaleString("en-US", {
   timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric",
@@ -72,9 +85,17 @@ export function ScenarioInbox() {
         return;
       }
       const card = blindToDrillCard(item.id, (data as { blind: unknown }).blind);
-      setOpen(card
-        ? { kind: "card", card }
-        : { kind: "refused", message: "That stored card is malformed or carries outcome data, so it stays closed rather than rendering a guess." });
+      if (!card) {
+        setOpen({ kind: "refused", message: "That stored card is malformed or carries outcome data, so it stays closed rather than rendering a guess." });
+        return;
+      }
+      const revisions = await db.from("mogmine_scenario_revisions")
+        .select("revision,kind").eq("scenario_id", item.id)
+        .order("revision", { ascending: true }).limit(200);
+      setOpen({
+        kind: "card", card,
+        correctsRevision: revisions.error ? undefined : lastResponseRevision(revisions.data),
+      });
     } catch {
       setOpen({ kind: "refused", message: "That card couldn't be loaded from this session." });
     }
@@ -111,7 +132,15 @@ export function ScenarioInbox() {
                 {openId === item.id && open?.kind === "refused" && (
                   <p className="scn-inbox-note">{open.message}</p>
                 )}
-                {openId === item.id && open?.kind === "card" && <BlindCardView card={open.card} />}
+                {openId === item.id && open?.kind === "card" && (
+                  <BlindCardView card={open.card} item={item}
+                    correctsRevision={open.correctsRevision}
+                    onSaved={(revision) => setState((prev) => prev.kind !== "ready" ? prev : {
+                      kind: "ready",
+                      items: prev.items.map((i) => i.id === item.id
+                        ? { ...i, currentRevision: revision, awaitingJudgment: false } : i),
+                    })} />
+                )}
               </li>
             ))}
           </ul>
@@ -121,8 +150,12 @@ export function ScenarioInbox() {
   );
 }
 
-/** The imported card at decision time: 15m over 5m, stacked full-width. */
-function BlindCardView({ card }: { card: DrillCard }) {
+/** The imported card at decision time: 15m over 5m, stacked full-width,
+ *  with the answer form under it (your call before any reveal exists). */
+function BlindCardView({ card, item, correctsRevision, onSaved }: {
+  card: DrillCard; item: ScenarioInboxItem;
+  correctsRevision: number | null | undefined; onSaved(revision: number): void;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState<number | null>(null);
   useEffect(() => {
@@ -150,6 +183,131 @@ function BlindCardView({ card }: { card: DrillCard }) {
           <div className="scn-svg" dangerouslySetInnerHTML={{ __html: pictures.entry.svg }} />
         </>
       )}
+      <AnswerForm card={card} item={item} correctsRevision={correctsRevision} onSaved={onSaved} />
+    </div>
+  );
+}
+
+const ANSWER_BUTTONS: Array<[AnswerAction, string]> = [
+  ["long", "Long"], ["short", "Short"], ["wait", "Wait"],
+  ["no-trade", "No trade"], ["discuss", "Discuss"],
+];
+
+/** Your call on the blind card, saved as an append-only response revision.
+ *  The same unchanged draft keeps its request id, so pressing save again
+ *  after a dropped connection replays instead of double-saving; changing
+ *  anything mints a new id. Saving again after a save is a correction. */
+function AnswerForm({ card, item, correctsRevision, onSaved }: {
+  card: DrillCard; item: ScenarioInboxItem;
+  correctsRevision: number | null | undefined; onSaved(revision: number): void;
+}) {
+  const [action, setAction] = useState<AnswerAction | null>(null);
+  const [prices, setPrices] = useState<{ entry: string; stop: string; target: string } | null>(null);
+  const [note, setNote] = useState("");
+  const [expected, setExpected] = useState(item.currentRevision);
+  const [corrects, setCorrects] = useState<number | null | undefined>(correctsRevision);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<{ revision: number; replayed: boolean } | null>(null);
+  const pending = useRef<{ key: string; id: string } | null>(null);
+
+  if (corrects === undefined) {
+    return <p className="scn-inbox-note">The answer history for this card couldn&rsquo;t be read, so answering stays closed rather than guessing which answer a correction would name.</p>;
+  }
+
+  const pick = (next: AnswerAction) => {
+    setAction(next); setError(null); setSaved(null);
+    if (next === "long" || next === "short") {
+      const start = startingGeometry(next, card);
+      setPrices((prev) => prev && action === next ? prev : {
+        entry: String(start.entry), stop: String(start.stop), target: String(start.target),
+      });
+    }
+  };
+  const trading = action === "long" || action === "short";
+  const geometry = trading && prices ? {
+    entry: Number(prices.entry), stop: Number(prices.stop),
+    target: Number(prices.target), tick: DRILL_TICK,
+  } : undefined;
+  const risk = geometry ? Math.abs(geometry.entry - geometry.stop) : 0;
+  const reward = geometry ? Math.abs(geometry.target - geometry.entry) : 0;
+
+  const submit = async () => {
+    if (!action || saving) return;
+    const built = buildAnswerPayload({
+      action, note, geometry,
+      ...(corrects !== null ? { correctsRevision: corrects } : {}),
+    });
+    if (!built.ok) { setError(built.error); return; }
+    setSaving(true); setError(null);
+    try {
+      const payloadSha256 = await canonicalSha256Hex(built.payload);
+      const key = `${item.id}:${expected}:${canonicalJson(built.payload)}`;
+      if (pending.current?.key !== key) {
+        pending.current = { key, id: `route-${crypto.randomUUID()}` };
+      }
+      const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
+      const { data, error: rpcError } = await getBrowserSupabaseClient().rpc(
+        "mogmine_scenario_append_revision",
+        appendRevisionArgs(item.id, expected, pending.current.id, built.payload, payloadSha256));
+      if (rpcError) { setError(appendErrorMessage(rpcError)); return; }
+      const receipt = parseAppendReceipt(data);
+      if (!receipt || receipt.payloadSha256 !== payloadSha256) {
+        setError("The save came back with a mismatched pin, so it isn't counted as saved here — reopen the card to see what's on record.");
+        return;
+      }
+      setSaved(receipt);
+      setExpected(receipt.revision);
+      setCorrects(receipt.revision);
+      pending.current = null;
+      onSaved(receipt.revision);
+    } catch {
+      setError("That answer couldn't be saved from this session.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="scn-answer">
+      <p className="scn-inbox-note">
+        {corrects === null
+          ? "Your call, before anything is revealed:"
+          : `Already answered (revision ${corrects}). Saving again appends a correction — the original stays.`}
+      </p>
+      <div className="scn-actions">
+        {ANSWER_BUTTONS.map(([value, label]) => (
+          <button key={value} type="button" className={value}
+            aria-pressed={action === value} onClick={() => pick(value)}>{label}</button>
+        ))}
+      </div>
+      {trading && prices && (
+        <div className="scn-geo">
+          {(["entry", "stop", "target"] as const).map((name) => (
+            <label key={name}>{name}
+              <input type="number" inputMode="decimal" step={DRILL_TICK} value={prices[name]}
+                onChange={(e) => { setPrices({ ...prices, [name]: e.target.value }); setSaved(null); }} />
+            </label>
+          ))}
+          <span className="scn-readout">
+            risk {risk.toFixed(2)} pts · reward {reward.toFixed(2)} pts
+            {risk > 0 ? ` · ${(reward / risk).toFixed(1)}R` : ""}
+          </span>
+        </div>
+      )}
+      <textarea className="scn-text" rows={3} value={note}
+        placeholder="Why — terrain, what you'd need to see, what would prove you wrong…"
+        onChange={(e) => { setNote(e.target.value); setSaved(null); }} />
+      {error && <p className="scn-inbox-note" role="alert">{error}</p>}
+      {saved && (
+        <p className="scn-inbox-note">
+          Saved as revision {saved.revision}{saved.replayed ? " (already on record — the retry replayed it)" : ""}.
+          Reveal opens from here next; your answer is on record first.
+        </p>
+      )}
+      <button type="button" className="scn-lock" disabled={!action || saving} onClick={submit}>
+        {saving ? "Saving…" : corrects === null ? "Save my answer" : "Save correction"}
+      </button>
     </div>
   );
 }

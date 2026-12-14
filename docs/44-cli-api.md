@@ -180,3 +180,21 @@ the same page only where a bar file is named; it no longer 404s the route.
 
 Not yet: journal export from the original sketch.
 No journal writes, no live data in this slice.
+
+## Implemented: answer from the inbox card (2026-12-13)
+
+Opening a blind card in the inbox now carries the answer form: long /
+short (entry/stop/target seeded from the drill's starting geometry, tick
+step, risk/reward/R readout) / wait / no-trade / discuss, plus the why
+note. Save appends a response revision through the docs/43
+`mogmine_scenario_append_revision` RPC under the owner's session, with
+the identical payload the CLI/API store (`lib/scenario/answer-submit.ts`),
+the canonical-JSON SHA pin computed in the browser
+(`lib/scenario/canonical.ts`, now the one canonical home persistence.ts
+re-exports), `expectedRevision` from the inbox row, and a request id kept
+per unchanged draft so a retry replays instead of double-saving. Saving
+again is a correction naming the last response revision (read from the
+revision list on open; unreadable history closes answering, fail closed).
+RPC conflicts surface in plain words; pre-migration the RPC is missing
+and the form says storage isn't live yet. Next: reveal from the answered
+card (the seal RPC, same gate).

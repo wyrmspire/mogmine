@@ -11,6 +11,9 @@
 //     gate in mogmine_scenario_reveal(); this module is the app-side twin so
 //     routes fail closed before touching the database and tests need no DB.
 import { createHash } from "node:crypto";
+import { canonicalJson } from "./canonical.ts";
+
+export { canonicalJson } from "./canonical.ts";
 
 export type JsonValue =
   | null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
@@ -25,28 +28,8 @@ export const BLIND_FORBIDDEN_KEYS = [
   "outcome", "reveal", "aftermath_bars", "replay_result", "net_points", "net_r", "exit_price",
 ] as const;
 
-/**
- * Canonical JSON shared with MogMech: keys sorted, no whitespace, integral
- * numbers without a decimal point (JS 99 == Python-normalized 99.0).
- * Non-finite numbers and undefined are refused, never silently dropped.
- */
-export function canonicalJson(value: unknown): string {
-  if (value === null) return "null";
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) throw new Error("canonical JSON: non-finite number");
-    return JSON.stringify(value);
-  }
-  if (typeof value === "string") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  if (typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
-  }
-  throw new Error(`canonical JSON: unsupported type ${typeof value}`);
-}
-
+// Canonical JSON lives in ./canonical.ts (client-safe, one home for the
+// browser answer form and this server contract); re-exported above.
 export function canonicalSha256(value: unknown): string {
   return createHash("sha256").update(canonicalJson(value), "utf8").digest("hex");
 }

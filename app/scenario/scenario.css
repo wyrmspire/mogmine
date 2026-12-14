@@ -161,3 +161,11 @@
 .scn-inbox-meta { margin-left: auto; color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; }
 .scn-inbox-open { min-height: 36px; padding: 4px 12px; border: 1px solid var(--border-strong); border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 0.8125rem; cursor: pointer; }
 .scn-inbox-card { flex-basis: 100%; min-width: 0; display: grid; gap: 8px; }
+.scn-answer { display: grid; gap: 8px; }
+.scn-geo { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.scn-geo label { display: grid; gap: 4px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+.scn-geo input {
+  width: 104px; min-height: 44px; padding: 6px 10px; border-radius: 11px;
+  border: 1px solid var(--border-strong); background: var(--bg-inset);
+  color: var(--text-primary); font-size: 1rem; font-variant-numeric: tabular-nums;
+}
