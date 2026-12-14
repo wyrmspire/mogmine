@@ -26,6 +26,9 @@ export interface ScenarioTableClient {
       eq(column: string, value: string): {
         maybeSingle(): PromiseLike<{ data: unknown; error: RpcError | null }>;
       };
+      order(column: string, options?: { ascending?: boolean }): {
+        limit(count: number): PromiseLike<{ data: unknown; error: RpcError | null }>;
+      };
     };
     insert(row: Record<string, unknown>): PromiseLike<{ error: RpcError | null }>;
   };
@@ -115,6 +118,48 @@ export async function showScenario(
       currentRevision: typeof data.current_revision === "number" ? data.current_revision : 0,
     },
   };
+}
+
+export interface ScenarioInboxItem {
+  id: string; decisionId: string; policyVersion: string;
+  blindSha256: string; currentRevision: number;
+  /** No response revision yet: this card is awaiting judgment (docs/45 inbox). */
+  awaitingJudgment: boolean; createdAt: string | null;
+}
+
+/**
+ * The read-only inbox (docs/45 §4, first slice): every imported scenario,
+ * newest first, identity + revision state only — never blind bodies, never
+ * outcome bytes. `awaitingJudgment` is revision 0 (no answer landed yet);
+ * answering still goes through the append RPC, so a correction travels as a
+ * new revision and this list simply shows the revision move.
+ */
+export async function listScenarios(
+  db: ScenarioTableClient, limit = 50,
+): Promise<GateResult<{ items: ScenarioInboxItem[] }>> {
+  const capped = Math.min(200, Math.max(1, Math.floor(limit) || 50));
+  const { data, error } = await db.from("mogmine_scenarios")
+    .select("id,decision_id,policy_version,blind_sha256,current_revision,created_at")
+    .order("created_at", { ascending: false }).limit(capped);
+  if (error) return mapTableError(error);
+  if (!Array.isArray(data)) {
+    return { ok: false, status: 502, code: "scenario_row_invalid", message: "scenario list returned no rows" };
+  }
+  const items: ScenarioInboxItem[] = [];
+  for (const row of data) {
+    if (!isRecord(row) || typeof row.id !== "string" || typeof row.decision_id !== "string"
+      || typeof row.policy_version !== "string" || typeof row.blind_sha256 !== "string") {
+      return { ok: false, status: 502, code: "scenario_row_invalid", message: "stored scenario row is malformed" };
+    }
+    const currentRevision = typeof row.current_revision === "number" ? row.current_revision : 0;
+    items.push({
+      id: row.id, decisionId: row.decision_id, policyVersion: row.policy_version,
+      blindSha256: row.blind_sha256, currentRevision,
+      awaitingJudgment: currentRevision === 0,
+      createdAt: typeof row.created_at === "string" ? row.created_at : null,
+    });
+  }
+  return { ok: true, status: 200, value: { items } };
 }
 
 function mapError(error: RpcError): GateResult<never> {

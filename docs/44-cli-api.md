@@ -76,7 +76,7 @@ and the same id with a different blind record is `409 scenario_conflict`,
 never an overwrite. `GET /api/v1/scenario/{id}` (read scope) returns the
 blind card in the CLI's `show` shape plus `currentRevision` to answer
 against; the stored blind is re-pinned and leak-scanned before returning,
-unknown ids are `404 scenario_not_found`. OpenAPI parity now 39 ops. Until
+unknown ids are `404 scenario_not_found`. OpenAPI parity then 39 ops. Until
 the docs/43 migration is applied both fail closed `503 unavailable`.
 
 ## Implemented: CLI API mode for validate/show/import (2026-12-13)
@@ -90,6 +90,16 @@ scope) validates the envelope locally first — a tampered export never leaves
 the machine — defaults `--scenario` to the export `decisionId`, and posts
 the envelope; replay/conflict keep the server codes. With this, every
 scenario command runs identically local or API; only the transport differs.
+
+## Implemented: read-only scenario inbox list (2026-12-13)
+
+`GET /api/v1/scenario?limit=1..200` (read scope, default 50) is the first
+docs/45 agent-inbox slice: imported scenarios newest first with identity,
+blind pin, `currentRevision`, and `awaitingJudgment` (true while no response
+revision has landed), plus the awaiting count. No blind bodies and never
+outcome bytes; the card still comes from `GET /scenario/{id}` and the seal
+only from reveal. OpenAPI parity now 40 ops. Until the docs/43 migration is
+applied it fails closed `503 unavailable`, like the rest.
 
 Not yet: pack commands (`scenario pack`, teaching validate/gallery, runner
 run/export, journal export) from the original sketch.

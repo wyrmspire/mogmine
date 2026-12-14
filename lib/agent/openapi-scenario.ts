@@ -15,6 +15,30 @@ const idParam = {
 };
 
 export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
+  "/scenario": {
+    get: {
+      operationId: "listScenarios",
+      summary: "List imported scenarios awaiting judgment (the read-only agent inbox)",
+      description:
+        "Returns { items: [{ id, decisionId, policyVersion, blindSha256, currentRevision, " +
+        "awaitingJudgment, createdAt }], awaitingJudgment } newest first (limit 1-200, default 50). " +
+        "Identity and revision state only — no blind bodies, never outcome bytes. awaitingJudgment " +
+        "means no response revision has landed yet (docs/45 inbox, judgment requested).",
+      "x-mogmine-scope": "read",
+      parameters: [{
+        name: "limit", in: "query", required: false,
+        description: "Maximum items, 1-200 (default 50).",
+        schema: { type: "integer", minimum: 1, maximum: 200, default: 50 },
+      }],
+      responses: {
+        "200": {
+          description: "{ items, awaitingJudgment }.",
+          content: json(ok),
+        },
+        ...errors([401, 403, 422, 429, 500, 503]),
+      },
+    },
+  },
   "/scenario/{id}": {
     parameters: [idParam],
     get: {

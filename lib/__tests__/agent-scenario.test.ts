@@ -83,6 +83,11 @@ async function makeDeps(scopes: string[] = ["read", "write"]) {
               ? { data: null, error: tableError }
               : { data: (tables.get(table) ?? []).find((row) => row[column] === value) ?? null, error: null }),
           }),
+          order: () => ({
+            limit: (count: number) => Promise.resolve(tableError
+              ? { data: null, error: tableError }
+              : { data: [...(tables.get(table) ?? [])].reverse().slice(0, count), error: null }),
+          }),
         }),
         insert: (row: Record<string, unknown>) => {
           if (tableError) return Promise.resolve({ data: null, error: tableError });
@@ -328,4 +333,34 @@ test("missing scenario tables (migration not applied) fail closed 503 on import 
   const shown = await handleScenarioRequest(get("/api/v1/scenario/scn-1", token), "show", "scn-1", { deps });
   assert.equal(shown.status, 503);
   assert.doesNotMatch(await shown.text(), /traded_target/);
+});
+
+test("list is the read-only inbox: identity + awaiting state, no blind or outcome bytes", async () => {
+  const { deps, token, setTableError } = await makeDeps();
+  const empty = await handleScenarioRequest(get("/api/v1/scenario", token), "list", null, { deps });
+  assert.equal(empty.status, 200);
+  assert.deepEqual((await empty.json() as { data: unknown }).data, { items: [], awaitingJudgment: 0 });
+
+  await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/import", token, exportEnvelope()), "import", "scn-1", { deps });
+  const readOnly = await makeDeps(["read"]);
+  const denied = await handleScenarioRequest(
+    get("/api/v1/scenario?limit=0", token), "list", null, { deps });
+  assert.equal(denied.status, 422);
+  assert.equal(readOnly.token.length > 0, true);
+
+  const listed = await handleScenarioRequest(get("/api/v1/scenario?limit=10", token), "list", null, { deps });
+  assert.equal(listed.status, 200);
+  const body = await listed.json() as { data: { items: Record<string, unknown>[]; awaitingJudgment: number } };
+  assert.equal(body.data.awaitingJudgment, 1);
+  assert.equal(body.data.items.length, 1);
+  assert.equal(body.data.items[0].id, "scn-1");
+  assert.equal(body.data.items[0].awaitingJudgment, true);
+  assert.equal(body.data.items[0].currentRevision, 0);
+  assert.equal("blind" in body.data.items[0], false);
+  assert.doesNotMatch(JSON.stringify(body), /traded_target|outcome/);
+
+  setTableError({ code: "PGRST205", message: "table not found in schema cache" });
+  const unavailable = await handleScenarioRequest(get("/api/v1/scenario", token), "list", null, { deps });
+  assert.equal(unavailable.status, 503);
 });

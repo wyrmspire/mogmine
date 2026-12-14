@@ -10,7 +10,7 @@
 // fails closed as unavailable — no reveal bytes can leak through here.
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { parseScenarioExport, RESPONSE_ACTIONS } from "../scenario/persistence.ts";
-import { appendRevisionRpc, importScenario, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
+import { appendRevisionRpc, importScenario, listScenarios, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
 import type { GateResult } from "../scenario/server-gate.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
 import { agentError, agentOk } from "./http.ts";
@@ -129,7 +129,7 @@ async function readBody(req: Request): Promise<{ ok: true; body: unknown } | { o
  */
 export async function handleScenarioRequest(
   req: Request,
-  command: "answer" | "reveal" | "import" | "show",
+  command: "answer" | "reveal" | "import" | "show" | "list",
   scenarioId: string | null,
   options: ScenarioRequestOptions = {},
 ): Promise<Response> {
@@ -147,6 +147,26 @@ export async function handleScenarioRequest(
     const ctx = auth.ctx;
     const audit = (status: number, outcome: string) =>
       recordAgentUse(deps, ctx, { method: req.method, path, status, outcome, recordType: "scenario", recordId: scenarioId ?? undefined });
+
+    if (command === "list") {
+      const raw = new URL(req.url).searchParams.get("limit");
+      const limit = raw === null ? 50 : Number(raw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 200) {
+        await audit(422, "invalid");
+        return respond(fail(422, "invalid", "bad_limit", "limit must be an integer between 1 and 200."));
+      }
+      const gate = await listScenarios(ctx.db, limit);
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk({
+        items: gate.value.items,
+        awaitingJudgment: gate.value.items.filter((i) => i.awaitingJudgment).length,
+      }));
+    }
 
     if (!scenarioId || scenarioId.length > 200) {
       await audit(422, "invalid");
