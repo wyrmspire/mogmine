@@ -37,6 +37,7 @@ const fail = (exitCode: 2 | 3, code: string, message: string,
 
 export const MOG_USAGE = [
   "mog scenario validate <export.json>",
+  "mog scenario pack <export.json> [<export.json> ...]  (validate a pack before import)",
   "mog scenario show <export.json>",
   "mog scenario answer <export.json> <chain.json> --action <long|short|wait|no-trade|discuss>"
     + " --request-id <id> [--expected-revision <n>] [--note <text>]"
@@ -104,6 +105,38 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
   const [group, command, exportPath, chainPath, ...rest] = argv;
   if (group !== "scenario" || !command || !exportPath) {
     return fail(2, "usage", MOG_USAGE);
+  }
+  if (command === "pack") {
+    // A pack is validated whole before any import: every export must pass
+    // its pins/leak scan and no decisionId may repeat (import is create-only,
+    // so a duplicate would conflict mid-pack). Identity and pins only —
+    // reveal content never prints, exactly like validate. Local only;
+    // there is no pack endpoint, so --api pack stays a usage error.
+    const paths = [exportPath, chainPath, ...rest]
+      .filter((x): x is string => x !== undefined);
+    if (paths.some((x) => x.startsWith("--"))) return fail(2, "usage", MOG_USAGE);
+    const seen = new Map<string, string>();
+    const items: Record<string, unknown>[] = [];
+    for (const path of paths) {
+      const one = loadExport(io, path);
+      if ("error" in one) {
+        const body = JSON.parse(one.error.stdout) as Record<string, unknown>;
+        return { exitCode: one.error.exitCode,
+          stdout: JSON.stringify({ ...body, file: path }) };
+      }
+      const first = seen.get(one.exp.decisionId);
+      if (first !== undefined) {
+        return fail(2, "duplicate_decision_id",
+          `decisionId ${one.exp.decisionId} appears in both ${first} and ${path}`,
+          { decisionId: one.exp.decisionId, files: [first, path] });
+      }
+      seen.set(one.exp.decisionId, path);
+      items.push({ file: path, decisionId: one.exp.decisionId,
+        policyVersion: one.exp.policyVersion,
+        blindSha256: one.exp.blindSha256, revealSha256: one.exp.revealSha256 });
+    }
+    return ok({ count: items.length,
+      policies: [...new Set(items.map((i) => i.policyVersion))].sort(), items });
   }
   const loaded = loadExport(io, exportPath);
   if ("error" in loaded) return loaded.error;

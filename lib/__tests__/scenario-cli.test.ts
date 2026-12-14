@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runMogCli, type CliIo } from "../scenario/cli.ts";
+import { canonicalSha256 } from "../scenario/persistence.ts";
 
 const EXPORT = readFileSync("lib/scenario/fixtures/mech-runner-export.json", "utf8");
 
@@ -441,4 +442,35 @@ test("api list refuses a malformed inbox or one carrying blind/outcome bytes", a
   const d = await runApi(down, "scenario", "list", "--api", "https://mogmine.test");
   assert.equal(d.exitCode, 2);
   assert.equal(d.body.code, "rpc_missing", "server code kept (migration unapplied = 503)");
+});
+
+test("pack validates the whole set, refuses duplicates, never prints reveal", () => {
+  const second = JSON.parse(EXPORT);
+  second.decisionId = "pack-second";
+  second.blind.decision_id = "pack-second";
+  second.reveal.decision_id = "pack-second";
+  second.blindSha256 = canonicalSha256(second.blind);
+  second.revealSha256 = canonicalSha256(second.reveal);
+  const io = memIo({ "a.json": EXPORT, "b.json": JSON.stringify(second) });
+  const r = run(io, "scenario", "pack", "a.json", "b.json");
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.body.count, 2);
+  assert.deepEqual(r.body.policies, ["mech-replay-v2"]);
+  assert.equal(r.body.items[1].decisionId, "pack-second");
+  assert.ok(!JSON.stringify(r.body).includes("traded_target"), "pins only");
+
+  const dup = run(io, "scenario", "pack", "a.json", "a.json");
+  assert.equal(dup.exitCode, 2);
+  assert.equal(dup.body.code, "duplicate_decision_id");
+
+  const tampered = JSON.parse(EXPORT);
+  tampered.blind.reference_close = 1;
+  const io2 = memIo({ "a.json": EXPORT, "bad.json": JSON.stringify(tampered) });
+  const bad = run(io2, "scenario", "pack", "a.json", "bad.json");
+  assert.equal(bad.exitCode, 2);
+  assert.equal(bad.body.code, "invalid_export");
+  assert.equal(bad.body.file, "bad.json", "failing file named, no partial ok");
+
+  assert.equal(run(io, "scenario", "pack", "a.json", "--api").body.code, "usage");
+  assert.equal(run(io, "scenario", "pack", "nope.json").body.code, "not_found");
 });

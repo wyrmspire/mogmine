@@ -115,6 +115,17 @@ shape-checked before printing: an item carrying a blind body or outcome
 bytes fails closed (`bad_list`) instead of printing. There is no local
 inbox, so list is API-only; without `--api` it is a usage error.
 
-Not yet: pack commands (`scenario pack`, teaching validate/gallery, runner
-run/export, journal export) from the original sketch.
+## Implemented: local pack validation (2026-12-13)
+
+`scenario pack <export.json> [<export.json> ...]` validates a whole pack
+before any import: every export passes its pins and blind leak scan, no
+`decisionId` may repeat (import is create-only, so a duplicate would
+conflict mid-pack), and the reply is count, the sorted policy versions
+present, and per-file identity + pins — reveal content never prints, same
+as `validate`. The first failing file is named (`file`) with no partial
+ok. Local only; there is no pack endpoint, so `--api` pack is a usage
+error. Import stays one export at a time, now against a checked set.
+
+Not yet: teaching validate/gallery, runner run/export, journal export
+from the original sketch.
 No journal writes, no live data in this slice.
