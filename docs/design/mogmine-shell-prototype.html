@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MogMine — Home prototype (illustrative)</title>
+<style>
+  :root{
+    --bg:#07080C; --surface:#0D0F17; --surface2:#12141F; --line:#23263a;
+    --text:#ece7d8; --muted:#9a9584; --gold:#d4af37; --gold-soft:#f5e9c8;
+    --green:#3fae7a; --red:#d96a6a; --teal:#3fb8b0; --amber:#f5b544;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,"Segoe UI",Roboto,sans-serif}
+  .proto{background:#2a2110;color:var(--gold-soft);text-align:center;padding:6px 12px;font-size:12.5px;letter-spacing:.02em}
+  .layout{display:flex;min-height:calc(100vh - 31px)}
+  /* Desktop sidebar = workshop */
+  aside{width:228px;flex:0 0 228px;background:var(--surface);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:2px}
+  .brand{font-size:20px;font-weight:700;letter-spacing:.04em;padding:2px 10px 14px}
+  .brand span{color:var(--gold)}
+  .navlabel{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--muted);padding:14px 10px 5px}
+  aside a{color:var(--text);text-decoration:none;padding:8px 10px;border-radius:8px;display:flex;justify-content:space-between;align-items:center}
+  aside a:hover{background:var(--surface2)}
+  aside a.on{background:var(--surface2);box-shadow:inset 2px 0 0 var(--gold);color:var(--gold-soft)}
+  .count{background:var(--gold);color:#1a1503;font-size:11px;font-weight:700;border-radius:99px;padding:0 7px}
+  main{flex:1;padding:28px clamp(16px,4vw,44px) 90px;max-width:1060px;margin:0 auto;width:100%}
+  .eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.16em;color:var(--gold)}
+  h1{font-size:clamp(24px,4vw,34px);margin:4px 0 2px}
+  .sub{color:var(--muted);margin-bottom:22px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+  .card{background:var(--surface);border:1px solid var(--line);border-top:1px solid rgba(212,175,55,.55);border-radius:14px;padding:16px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin-bottom:10px}
+  .wide{grid-column:1/-1}
+  .row{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+  .row:last-child{border-bottom:0}
+  .row small{color:var(--muted);display:block}
+  .badge{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);border-radius:99px;padding:1px 8px;color:var(--amber);white-space:nowrap;align-self:center}
+  .badge.ok{color:var(--green)} .badge.info{color:var(--teal)}
+  .pill{display:inline-block;background:var(--surface2);border:1px solid var(--line);border-radius:99px;padding:3px 11px;margin:0 6px 8px 0;font-size:13px}
+  .pill b{color:var(--gold-soft);font-variant-numeric:tabular-nums}
+  .btn{display:inline-block;background:linear-gradient(180deg,#e8c95c,#c39a2b);color:#1a1503;font-weight:700;border-radius:10px;padding:9px 16px;text-decoration:none;margin-top:10px}
+  .rooms{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .room{background:var(--surface2);border:1px solid var(--line);border-radius:12px;padding:14px}
+  .room b{display:block;margin-bottom:3px}.room small{color:var(--muted)}
+  /* Mobile bottom nav = one task at a time */
+  nav.bottom{display:none}
+  @media (max-width:760px){
+    aside{display:none}
+    nav.bottom{display:flex;position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--line);z-index:5}
+    nav.bottom a{flex:1;text-align:center;color:var(--muted);text-decoration:none;padding:10px 2px 12px;font-size:11.5px;position:relative}
+    nav.bottom a.on{color:var(--gold-soft)}
+    nav.bottom .count{position:absolute;top:5px;right:calc(50% - 22px)}
+  }
+</style>
+</head>
+<body>
+<div class="proto">PROTOTYPE SHELL — illustrative content only, not live data · blueprint: docs/45-mogmine-home-architecture.md</div>
+<div class="layout">
+  <aside>
+    <div class="brand">Mog<span>Mine</span></div>
+    <a class="on" href="#">Home</a>
+    <div class="navlabel">Rooms</div>
+    <a href="#">Trading</a><a href="#">Practice / Training</a>
+    <a href="#">Strategy Lab</a><a href="#">Experiences</a>
+    <div class="navlabel">Library</div>
+    <a href="#">Playbooks</a><a href="#">Journal</a>
+    <a href="#">Research / Findings</a><a href="#">Development</a>
+    <div class="navlabel">Agents</div>
+    <a href="#">Agent inbox <span class="count">4</span></a>
+    <a href="#">State</a><a href="#">Settings</a>
+  </aside>
+  <main>
+    <div class="eyebrow">Home</div>
+    <h1>Evening, Chris.</h1>
+    <p class="sub">Pick up where you left off. Nothing here is a scoreboard.</p>
+    <div class="grid">
+      <section class="card wide">
+        <h2>Today — daily cockpit</h2>
+        <span class="pill">Plan <b>written</b></span>
+        <span class="pill">Trades <b>3</b></span>
+        <span class="pill">Review queue <b>1 day</b></span>
+        <span class="pill">Settlement <b>—</b></span>
+        <br><a class="btn" href="#">Open Today</a>
+      </section>
+      <section class="card">
+        <h2>Continue</h2>
+        <div class="row"><div>Scenario pack — evening Globex<small>6 of 12 answered</small></div><span class="badge">local-only</span></div>
+        <div class="row"><div>Playbook draft — dip / reclaim<small>examples added by agent, awaiting you</small></div><span class="badge info">enriched</span></div>
+        <div class="row"><div>Day review — last session<small>half written</small></div><span class="badge ok">saved</span></div>
+      </section>
+      <section class="card">
+        <h2>Agent inbox</h2>
+        <div class="row"><div>Judgment requested<small>picker pairs, outcome hidden</small></div><span class="count">2</span></div>
+        <div class="row"><div>Ready<small>after-page from your 26 scenario trades</small></div><span class="count">1</span></div>
+        <div class="row"><div>Training<small>mechanical playground drill</small></div><span class="badge">provisional replay</span></div>
+        <div class="row"><div>Research proposal<small>level spacing vs invalidation</small></div><span class="count">1</span></div>
+      </section>
+      <section class="card wide">
+        <h2>Rooms — where you work</h2>
+        <div class="rooms">
+          <div class="room"><b>Trading</b><small>Today cockpit, plan, journal of record</small></div>
+          <div class="room"><b>Practice</b><small>Back-practice, drills — records kept separate</small></div>
+          <div class="room"><b>Strategy Lab</b><small>Research projects, Bridge/Mech learning</small></div>
+          <div class="room"><b>Experiences</b><small>Picker, scenarios, teaching — MogCraft canvas</small></div>
+        </div>
+      </section>
+      <section class="card wide">
+        <h2>Library — what you know</h2>
+        <div class="rooms">
+          <div class="room"><b>Playbooks</b><small>Overview · examples · evidence · training</small></div>
+          <div class="room"><b>Journal</b><small>Trades and days, as recorded</small></div>
+          <div class="room"><b>Research / Findings</b><small>Holds / failed / untested, labeled</small></div>
+          <div class="room"><b>Development</b><small>Corrections travel record, not just stats</small></div>
+        </div>
+      </section>
+      <section class="card wide">
+        <h2>Honest capability states</h2>
+        <div class="row"><div>Scenario Drill</div><span class="badge">local-only · file-backed</span></div>
+        <div class="row"><div>Scenario persistence (docs/43)</div><span class="badge">migration prepared · not applied</span></div>
+        <div class="row"><div>Agent inbox</div><span class="badge">blueprint · docs/45</span></div>
+        <div class="row"><div>Studio (mechanical skills)</div><span class="badge info">mogmech/tools/mogcraft-studio</span></div>
+      </section>
+    </div>
+  </main>
+</div>
+<nav class="bottom">
+  <a class="on" href="#">Home</a><a href="#">Today</a><a href="#">Experiences</a>
+  <a href="#">Inbox<span class="count">4</span></a><a href="#">More</a>
+</nav>
+</body>
+</html>
