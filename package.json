@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"lib/__tests__/*.test.ts\"",
+    "mog": "node scripts/mog.mts",
     "check:file-length": "node scripts/check-file-length.mjs"
   },
   "dependencies": {

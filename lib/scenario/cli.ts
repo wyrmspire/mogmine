@@ -1,0 +1,168 @@
+// docs/44: the `mog` CLI, local-file mode. One command surface whether the
+// bytes underneath are local files (this module) or the MogMine API (later,
+// same commands, same typed JSON). Pure core: file IO is injected, so tests
+// need no disk and the wrapper in scripts/mog.mts stays a few lines.
+//
+// Invariants carried from docs/39/43, enforced here exactly as server-side:
+//   - `show` prints the blind card only; reveal bytes never leave the file.
+//   - `answer` appends a hash-chained revision; a correction is a NEW
+//     revision, never an edit, so the correction travels with the record.
+//   - `reveal` refuses until a durable response revision exists, and the
+//     chain must verify (pins + links) before the seal opens.
+// Exit codes: 0 ok, 2 usage/validation/conflict, 3 answer_required.
+import {
+  appendRevision, cardPayload, parseScenarioExport, revealGate, verifyChain,
+  RESPONSE_ACTIONS, type ScenarioExport, type ScenarioRevision,
+} from "./persistence.ts";
+
+export interface CliIo {
+  /** Return file text, or null when the file does not exist. */
+  read(path: string): string | null;
+  write(path: string, text: string): void;
+}
+
+export interface CliResult {
+  exitCode: 0 | 2 | 3;
+  /** Typed JSON, one object, safe to pipe. Errors are JSON too. */
+  stdout: string;
+}
+
+const ok = (body: Record<string, unknown>): CliResult =>
+  ({ exitCode: 0, stdout: JSON.stringify({ ok: true, ...body }) });
+const fail = (exitCode: 2 | 3, code: string, message: string,
+  extra: Record<string, unknown> = {}): CliResult =>
+  ({ exitCode, stdout: JSON.stringify({ ok: false, code, message, ...extra }) });
+
+export const MOG_USAGE = [
+  "mog scenario validate <export.json>",
+  "mog scenario show <export.json>",
+  "mog scenario answer <export.json> <chain.json> --action <long|short|wait|no-trade|discuss>"
+    + " --request-id <id> [--expected-revision <n>] [--note <text>]",
+  "mog scenario reveal <export.json> <chain.json>",
+].join("\n");
+
+function loadExport(io: CliIo, path: string):
+  | { exp: ScenarioExport } | { error: CliResult } {
+  const text = io.read(path);
+  if (text === null) return { error: fail(2, "not_found", `no such file: ${path}`) };
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch {
+    return { error: fail(2, "bad_json", `${path}: not valid JSON`) };
+  }
+  const parsed = parseScenarioExport(raw);
+  if (!parsed.ok) {
+    return { error: fail(2, "invalid_export", "scenario export failed validation",
+      { errors: parsed.errors }) };
+  }
+  return { exp: parsed.value };
+}
+
+function loadChain(io: CliIo, path: string, decisionId: string):
+  | { chain: ScenarioRevision[] } | { error: CliResult } {
+  const text = io.read(path);
+  if (text === null) return { chain: [] };
+  let raw: unknown;
+  try { raw = JSON.parse(text); } catch {
+    return { error: fail(2, "bad_json", `${path}: not valid JSON`) };
+  }
+  if (!Array.isArray(raw)) {
+    return { error: fail(2, "bad_chain", `${path}: chain must be a JSON array of revisions`) };
+  }
+  const chain = raw as ScenarioRevision[];
+  const wrong = chain.find((r) => r.scenarioId !== decisionId);
+  if (wrong) {
+    return { error: fail(2, "chain_scenario_mismatch",
+      `chain holds revisions for ${wrong.scenarioId}, export is ${decisionId}`) };
+  }
+  const verified = verifyChain(chain);
+  if (!verified.ok) {
+    return { error: fail(2, "chain_broken", "revision chain does not verify",
+      { errors: verified.errors }) };
+  }
+  return { chain };
+}
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
+export function runMogCli(argv: string[], io: CliIo): CliResult {
+  const [group, command, exportPath, chainPath, ...rest] = argv;
+  if (group !== "scenario" || !command || !exportPath) {
+    return fail(2, "usage", MOG_USAGE);
+  }
+  const loaded = loadExport(io, exportPath);
+  if ("error" in loaded) return loaded.error;
+  const exp = loaded.exp;
+
+  if (command === "validate") {
+    // Pins and identity only; the sealed reveal is never printed here.
+    return ok({
+      decisionId: exp.decisionId, policyVersion: exp.policyVersion,
+      blindSha256: exp.blindSha256, revealSha256: exp.revealSha256,
+    });
+  }
+  if (command === "show") {
+    return ok({ card: cardPayload(exp.decisionId, exp) });
+  }
+  if (command !== "answer" && command !== "reveal") {
+    return fail(2, "usage", MOG_USAGE);
+  }
+  if (!chainPath) return fail(2, "usage", MOG_USAGE);
+  const loadedChain = loadChain(io, chainPath, exp.decisionId);
+  if ("error" in loadedChain) return loadedChain.error;
+  const chain = loadedChain.chain;
+
+  if (command === "reveal") {
+    const gate = revealGate(chain);
+    if (!gate.allowed) return fail(3, gate.code, gate.message);
+    return ok({
+      decisionId: exp.decisionId, policyVersion: exp.policyVersion,
+      responseRevision: gate.responseRevision,
+      reveal: exp.reveal, revealSha256: exp.revealSha256,
+    });
+  }
+
+  // answer: append-only. A correction is another answer revision naming the
+  // revision it corrects; the original stays in the chain untouched.
+  const action = flag(rest, "--action");
+  const requestId = flag(rest, "--request-id");
+  if (!action || !(RESPONSE_ACTIONS as readonly string[]).includes(action)) {
+    return fail(2, "bad_action", `--action must be one of ${RESPONSE_ACTIONS.join("/")}`);
+  }
+  if (!requestId) return fail(2, "missing_request_id", "--request-id is required (idempotency)");
+  const expectedRaw = flag(rest, "--expected-revision");
+  const expectedRevision = expectedRaw === undefined ? chain.length : Number(expectedRaw);
+  if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+    return fail(2, "bad_expected_revision", "--expected-revision must be a non-negative integer");
+  }
+  const note = flag(rest, "--note");
+  // A retry of a landed request must rebuild the identical payload or the
+  // idempotency check reads it as reuse; the landed payload is the truth.
+  const landed = chain.find((r) => r.requestId === requestId);
+  const sameContent = landed && landed.payload.action === action
+    && (landed.payload.note ?? undefined) === note;
+  const prior = sameContent ? landed : undefined;
+  const payload: Record<string, unknown> = prior ? prior.payload : { action };
+  if (!prior) {
+    if (note !== undefined) payload.note = note;
+    const lastResponse = [...chain].reverse().find((r) => r.kind === "response");
+    if (lastResponse) payload.corrects_revision = lastResponse.revision;
+  }
+  const appended = appendRevision(chain, {
+    scenarioId: exp.decisionId, expectedRevision, requestId, kind: "response", payload,
+  });
+  if (!appended.ok) {
+    return fail(2, appended.code, appended.message,
+      { currentRevision: appended.currentRevision });
+  }
+  if (!appended.replayed) {
+    io.write(chainPath, `${JSON.stringify(appended.chain, null, 2)}\n`);
+  }
+  return ok({
+    decisionId: exp.decisionId, revision: appended.revision.revision,
+    replayed: appended.replayed, payloadSha256: appended.revision.payloadSha256,
+    correctsRevision: payload.corrects_revision ?? null,
+  });
+}
