@@ -79,7 +79,18 @@ against; the stored blind is re-pinned and leak-scanned before returning,
 unknown ids are `404 scenario_not_found`. OpenAPI parity now 39 ops. Until
 the docs/43 migration is applied both fail closed `503 unavailable`.
 
-Not yet: CLI API mode for `validate`/`show`/`import` over these endpoints,
-and pack commands (`scenario pack`, teaching validate/gallery, runner
+## Implemented: CLI API mode for validate/show/import (2026-12-13)
+
+`scenario show|validate --api <base-url> --scenario <id>` (read scope) GETs
+the blind card; the CLI re-pins and leak-scans it locally before anything
+prints, so an unverified card never renders. `show` prints the card plus
+`currentRevision`; `validate` prints pins and identity only, same as local.
+`scenario import <export.json> --api <base-url> [--scenario <id>]` (write
+scope) validates the envelope locally first — a tampered export never leaves
+the machine — defaults `--scenario` to the export `decisionId`, and posts
+the envelope; replay/conflict keep the server codes. With this, every
+scenario command runs identically local or API; only the transport differs.
+
+Not yet: pack commands (`scenario pack`, teaching validate/gallery, runner
 run/export, journal export) from the original sketch.
 No journal writes, no live data in this slice.

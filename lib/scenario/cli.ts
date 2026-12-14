@@ -11,7 +11,8 @@
 //     chain must verify (pins + links) before the seal opens.
 // Exit codes: 0 ok, 2 usage/validation/conflict, 3 answer_required.
 import {
-  appendRevision, cardPayload, parseScenarioExport, revealGate, verifyChain,
+  appendRevision, canonicalSha256, cardPayload, findBlindLeak,
+  parseScenarioExport, revealGate, verifyChain,
   RESPONSE_ACTIONS, type ScenarioExport, type ScenarioRevision,
 } from "./persistence.ts";
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
@@ -45,9 +46,13 @@ export const MOG_USAGE = [
     + " --request-id <id> --expected-revision <n> [--corrects-revision <n>] [--note <text>]"
     + " [--entry <price> --stop <price> --target <price>] [--tick <size>]  (token: MOG_API_TOKEN env)",
   "mog scenario reveal --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env)",
+  "mog scenario show --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
+  "mog scenario validate --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
+  "mog scenario import <export.json> --api <base-url> [--scenario <id>]"
+    + "  (token: MOG_API_TOKEN env; --scenario defaults to the export decisionId)",
 ].join("\n");
 
-function loadExport(io: CliIo, path: string):
+function loadExport(io: Pick<CliIo, "read">, path: string):
   | { exp: ScenarioExport } | { error: CliResult } {
   const text = io.read(path);
   if (text === null) return { error: fail(2, "not_found", `no such file: ${path}`) };
@@ -219,17 +224,23 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
 }
 
 // ---- API mode (docs/44): same commands, MogMine API underneath ----------
-// Only answer/reveal have endpoints so far; validate/show stay local until
-// import/show endpoints exist. The agent key comes from the environment
-// (MOG_API_TOKEN, wired in scripts/mog.mts), never argv. There is no local
-// chain to default from, so --expected-revision is required and a correction
-// names --corrects-revision explicitly; both still travel in the payload.
-// Local validation mirrors the server, so a bad answer fails before any
-// request is sent. Server errors keep their specific code (error.reason);
-// answer_required keeps exit 3, everything else exit 2.
+// validate/show/import/answer/reveal all have endpoints now. The agent key
+// comes from the environment (MOG_API_TOKEN, wired in scripts/mog.mts),
+// never argv: read scope for validate/show, write for import/answer/reveal.
+// There is no local chain to default from, so answer requires
+// --expected-revision and a correction names --corrects-revision explicitly;
+// both still travel in the payload. Local validation mirrors the server, so
+// a bad answer or a tampered export fails before any request is sent, and a
+// blind card coming back is re-pinned and leak-scanned before it prints.
+// Server errors keep their specific code (error.reason); answer_required
+// keeps exit 3, everything else exit 2.
 
 export interface CliApiIo {
   token: string | null;
+  /** Return file text, or null when the file does not exist (import). */
+  read(path: string): string | null;
+  /** GET, return status + parsed body. Throws on transport failure. */
+  get(url: string, token: string): Promise<{ status: number; body: unknown }>;
   /** POST JSON, return status + parsed body. Throws on transport failure. */
   post(url: string, body: unknown, token: string): Promise<{ status: number; body: unknown }>;
 }
@@ -237,14 +248,39 @@ export interface CliApiIo {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+/** The blind card a GET returned, verified locally before anything prints. */
+function verifiedCard(data: Record<string, unknown>):
+  | { card: Record<string, unknown> } | { error: CliResult } {
+  const card = data.card;
+  if (!isRecord(card) || !isRecord(card.blind) || typeof card.blindSha256 !== "string") {
+    return { error: fail(2, "bad_card", "API returned no blind card") };
+  }
+  if (canonicalSha256(card.blind) !== card.blindSha256) {
+    return { error: fail(2, "blind_sha_mismatch",
+      "blind record from the API failed its SHA pin; not printed") };
+  }
+  const leak = findBlindLeak(card.blind);
+  if (leak) {
+    return { error: fail(2, "blind_leak",
+      `blind record from the API leaked ${leak}; not printed`) };
+  }
+  return { card };
+}
+
 export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliResult> {
   const [group, command, ...rest] = argv;
-  if (group !== "scenario" || (command !== "answer" && command !== "reveal")) {
+  const commands = ["validate", "show", "import", "answer", "reveal"];
+  if (group !== "scenario" || !command || !commands.includes(command)) {
+    return fail(2, "usage", MOG_USAGE);
+  }
+  // Only import takes a positional (the export file); a file passed to the
+  // other commands is local mode, so refuse rather than silently ignore it.
+  const positional = rest[0] && !rest[0].startsWith("--") ? rest[0] : undefined;
+  if (command === "import" ? !positional : positional !== undefined) {
     return fail(2, "usage", MOG_USAGE);
   }
   const base = flag(rest, "--api");
-  const scenarioId = flag(rest, "--scenario");
-  if (!base || !scenarioId) return fail(2, "usage", MOG_USAGE);
+  if (!base) return fail(2, "usage", MOG_USAGE);
   let url: URL;
   try { url = new URL(base); } catch {
     return fail(2, "bad_api_url", "--api must be an http(s) base URL");
@@ -252,11 +288,25 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
   if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
     return fail(2, "bad_api_url", "--api must be an http(s) base URL without credentials");
   }
+
+  // Import validates the envelope locally first: a tampered export never
+  // leaves the machine, and --scenario defaults to its decisionId.
+  let envelope: ScenarioExport | undefined;
+  if (command === "import") {
+    const loaded = loadExport(io, positional as string);
+    if ("error" in loaded) return loaded.error;
+    envelope = loaded.exp;
+  }
+  const scenarioId = flag(rest, "--scenario") ?? envelope?.decisionId;
+  if (!scenarioId) return fail(2, "usage", MOG_USAGE);
   if (!io.token) {
-    return fail(2, "missing_token", "set MOG_API_TOKEN to your MogMine agent key (write scope)");
+    const scope = command === "validate" || command === "show" ? "read" : "write";
+    return fail(2, "missing_token",
+      `set MOG_API_TOKEN to your MogMine agent key (${scope} scope)`);
   }
 
-  let body: Record<string, unknown> | undefined;
+  let body: Record<string, unknown> | ScenarioExport | undefined;
+  if (command === "import") body = envelope;
   if (command === "answer") {
     const action = flag(rest, "--action");
     const requestId = flag(rest, "--request-id");
@@ -315,17 +365,35 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
     if (correctsRevision !== undefined) body.correctsRevision = correctsRevision;
   }
 
-  const endpoint = `${base.replace(/\/+$/, "")}/api/v1/scenario/`
-    + `${encodeURIComponent(scenarioId)}/${command}`;
+  const root = `${base.replace(/\/+$/, "")}/api/v1/scenario/`
+    + encodeURIComponent(scenarioId);
+  const endpoint = command === "validate" || command === "show"
+    ? root : `${root}/${command}`;
   let res: { status: number; body: unknown };
   try {
-    res = await io.post(endpoint, body, io.token);
+    res = command === "validate" || command === "show"
+      ? await io.get(endpoint, io.token)
+      : await io.post(endpoint, body, io.token);
   } catch {
     // Transport detail stays out of the output; the token never prints.
     return fail(2, "api_unreachable", `could not reach ${url.origin}`);
   }
   if (isRecord(res.body) && res.body.ok === true && isRecord(res.body.data)) {
-    return ok({ mode: "api", ...res.body.data });
+    const data = res.body.data;
+    if (command === "validate" || command === "show") {
+      const verified = verifiedCard(data);
+      if ("error" in verified) return verified.error;
+      if (command === "show") return ok({ mode: "api", ...data });
+      // Pins and identity only, same as local validate; no blind content.
+      return ok({
+        mode: "api", scenarioId,
+        decisionId: verified.card.decisionId,
+        policyVersion: verified.card.policyVersion,
+        blindSha256: verified.card.blindSha256,
+        currentRevision: data.currentRevision ?? null,
+      });
+    }
+    return ok({ mode: "api", ...data });
   }
   const error = isRecord(res.body) && isRecord(res.body.error) ? res.body.error : {};
   const code = typeof error.reason === "string" ? error.reason

@@ -158,12 +158,21 @@ import { runMogCliApi, type CliApiIo } from "../scenario/cli.ts";
 function fakeApi(
   respond: (url: string, body: unknown) => { status: number; body: unknown },
   token: string | null = "mmk_test",
-): CliApiIo & { calls: { url: string; body: unknown; token: string }[] } {
-  const calls: { url: string; body: unknown; token: string }[] = [];
+  files: Record<string, string> = {},
+): CliApiIo & { calls: { method: string; url: string; body: unknown; token: string }[] } {
+  const calls: { method: string; url: string; body: unknown; token: string }[] = [];
   return {
     calls,
     token,
-    post: async (url, body, tok) => { calls.push({ url, body, token: tok }); return respond(url, body); },
+    read: (path) => files[path] ?? null,
+    get: async (url, tok) => {
+      calls.push({ method: "GET", url, body: undefined, token: tok });
+      return respond(url, undefined);
+    },
+    post: async (url, body, tok) => {
+      calls.push({ method: "POST", url, body, token: tok });
+      return respond(url, body);
+    },
   };
 }
 const runApi = async (io: CliApiIo, ...argv: string[]) => {
@@ -235,6 +244,8 @@ test("api mode fails closed before any request: no token, bad url, no expected-r
 test("api transport failure is typed and token-free", async () => {
   const io: CliApiIo = {
     token: "mmk_secret",
+    read: () => null,
+    get: async () => { throw new Error("ECONNREFUSED mmk_secret"); },
     post: async () => { throw new Error("ECONNREFUSED mmk_secret"); },
   };
   const r = await runApi(io, "scenario", "reveal",
@@ -242,4 +253,127 @@ test("api transport failure is typed and token-free", async () => {
   assert.equal(r.exitCode, 2);
   assert.equal(r.body.code, "api_unreachable");
   assert.ok(!JSON.stringify(r.body).includes("mmk_secret"));
+});
+
+// docs/44 CLI API mode for validate/show/import over the import/show
+// endpoints. The blind card is re-pinned locally before it prints; import
+// validates the envelope before any request, so a tampered export (sealed
+// reveal included) never leaves the machine.
+const EXPORT_OBJ = JSON.parse(EXPORT) as Record<string, any>;
+const cardData = () => ({
+  status: 200,
+  body: {
+    ok: true,
+    data: {
+      card: {
+        id: "scn-1", decisionId: EXPORT_OBJ.decisionId,
+        policyVersion: EXPORT_OBJ.policyVersion,
+        blind: structuredClone(EXPORT_OBJ.blind), blindSha256: EXPORT_OBJ.blindSha256,
+      },
+      currentRevision: 2,
+    },
+  },
+});
+
+test("api show GETs the blind card; api validate prints pins only", async () => {
+  const io = fakeApi(cardData);
+  const shown = await runApi(io, "scenario", "show",
+    "--api", "https://mogmine.test/", "--scenario", "scn-1");
+  assert.equal(shown.exitCode, 0);
+  assert.equal(shown.body.mode, "api");
+  assert.equal(shown.body.card.blindSha256, EXPORT_OBJ.blindSha256);
+  assert.equal(shown.body.currentRevision, 2);
+  assert.equal(io.calls[0].method, "GET");
+  assert.equal(io.calls[0].url, "https://mogmine.test/api/v1/scenario/scn-1");
+  assert.ok(!JSON.stringify(shown.body).includes("traded_target"), "blind card only");
+
+  const v = await runApi(io, "scenario", "validate",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(v.exitCode, 0);
+  assert.equal(v.body.decisionId, EXPORT_OBJ.decisionId);
+  assert.equal(v.body.blindSha256, EXPORT_OBJ.blindSha256);
+  assert.equal(v.body.currentRevision, 2);
+  assert.equal(v.body.card, undefined, "validate prints no blind content");
+});
+
+test("api show/validate refuse a card that fails its pin or leaks", async () => {
+  const tampered = fakeApi(() => {
+    const r = cardData();
+    (r.body.data.card.blind as Record<string, unknown>).reference_close = 1;
+    return r;
+  });
+  const r = await runApi(tampered, "scenario", "show",
+    "--api", "https://mogmine.test", "--scenario", "scn-1");
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.body.code, "blind_sha_mismatch");
+  assert.ok(!JSON.stringify(r.body).includes("reference_close"), "card not printed");
+
+  const missing = fakeApi(() => ({
+    status: 404,
+    body: { ok: false, error: { code: "not_found", reason: "scenario_not_found", message: "no scenario with that id" } },
+  }));
+  const nf = await runApi(missing, "scenario", "validate",
+    "--api", "https://mogmine.test", "--scenario", "nope");
+  assert.equal(nf.exitCode, 2);
+  assert.equal(nf.body.code, "scenario_not_found");
+  assert.equal(nf.body.status, 404);
+});
+
+test("api import validates locally, defaults --scenario to decisionId, posts the envelope", async () => {
+  const io = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: EXPORT_OBJ.decisionId, replayed: false, currentRevision: 0 } },
+  }), "mmk_test", { "exp.json": EXPORT });
+  const r = await runApi(io, "scenario", "import", "exp.json",
+    "--api", "https://mogmine.test");
+  assert.equal(r.exitCode, 0);
+  assert.equal(r.body.replayed, false);
+  assert.equal(io.calls[0].method, "POST");
+  assert.equal(io.calls[0].url,
+    `https://mogmine.test/api/v1/scenario/${EXPORT_OBJ.decisionId}/import`);
+  assert.deepEqual(io.calls[0].body, EXPORT_OBJ);
+  assert.ok(!JSON.stringify(r.body).includes("mmk_test"), "token never prints");
+
+  // Explicit id wins; a conflict keeps the server code.
+  const conflict = fakeApi(() => ({
+    status: 409,
+    body: { ok: false, error: { code: "conflict", reason: "scenario_conflict", message: "different blind" } },
+  }), "mmk_test", { "exp.json": EXPORT });
+  const c = await runApi(conflict, "scenario", "import", "exp.json",
+    "--api", "https://mogmine.test", "--scenario", "scn-9");
+  assert.equal(c.exitCode, 2);
+  assert.equal(c.body.code, "scenario_conflict");
+  assert.equal(conflict.calls[0].url, "https://mogmine.test/api/v1/scenario/scn-9/import");
+});
+
+test("api import fails closed before any request: tampered or missing file, no token", async () => {
+  const tampered = JSON.stringify({ ...EXPORT_OBJ, blindSha256: "0".repeat(64) });
+  const io = fakeApi(() => ({ status: 200, body: { ok: true, data: {} } }),
+    "mmk_test", { "exp.json": tampered });
+  const r = await runApi(io, "scenario", "import", "exp.json",
+    "--api", "https://mogmine.test");
+  assert.equal(r.exitCode, 2);
+  assert.equal(r.body.code, "invalid_export");
+  assert.equal(io.calls.length, 0, "tampered envelope never sent");
+
+  const missing = await runApi(io, "scenario", "import", "nope.json",
+    "--api", "https://mogmine.test");
+  assert.equal(missing.body.code, "not_found");
+  assert.equal(io.calls.length, 0);
+
+  const noToken = fakeApi(() => ({ status: 200, body: { ok: true, data: {} } }),
+    null, { "exp.json": EXPORT });
+  const nt = await runApi(noToken, "scenario", "import", "exp.json",
+    "--api", "https://mogmine.test");
+  assert.equal(nt.body.code, "missing_token");
+  assert.ok(JSON.stringify(nt.body).includes("write scope"));
+  const ntShow = await runApi(noToken, "scenario", "show",
+    "--api", "https://mogmine.test", "--scenario", "s");
+  assert.ok(JSON.stringify(ntShow.body).includes("read scope"));
+  assert.equal(noToken.calls.length, 0);
+
+  // A file positional on show is local mode; refuse instead of ignoring it.
+  const stray = await runApi(io, "scenario", "show", "exp.json",
+    "--api", "https://mogmine.test", "--scenario", "s");
+  assert.equal(stray.body.code, "usage");
 });
