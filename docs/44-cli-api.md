@@ -216,6 +216,24 @@ net/net-R/hold when the export carried one — absent fields stay absent.
 One open per card mount, so re-asking can't stack reveal-log rows.
 Correcting after the reveal still appends above; the answer that opened
 the gate (named by revision) stays untouched. Pre-migration the RPC is
-missing and the section says storage isn't live yet. Next: a review note
-after reveal (the learning half of the loop), appended as a `review`
-revision the same way.
+missing and the section says storage isn't live yet.
+
+## Implemented: review note after reveal (2026-12-13)
+
+Under the opened seal, the card now carries the learning half: a note
+plus an optional verdict — take it again / pass next time / can't tell
+(judgment and outcome stay separate; can't-tell is a real answer).
+Saving appends a `review` revision through the same docs/43 append RPC
+(`lib/scenario/review-submit.ts` builds the payload,
+`components/ScenarioReviewForm.tsx` is the form), pinned to the answer
+that opened the gate (`response_revision`) and the exact sealed object
+shown (`reveal_sha256`), so the lesson stays tied to its outcome even
+after corrections. An empty review (no words, no verdict) is refused.
+The head revision and last review are read fresh at save time — a
+correction appended above since the card opened doesn't stale the
+optimistic lock, a second review names the first as its correction,
+and unreadable history closes saving, fail closed. Request id kept per
+unchanged draft, so a retry replays. Pre-migration the RPC is missing
+and the form says storage isn't live yet. Next: the after-page — Chris's
+answers and reviews beside research ideas — or a CLI/API review verb so
+agents append the same payload.

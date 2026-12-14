@@ -11,7 +11,9 @@
 // answer is a correction naming the first, never an edit. Only then does
 // the reveal button appear: it calls the seal RPC, which refuses in the
 // database until that durable response exists, and the returned outcome
-// is pin-checked before anything renders (reveal-view.ts).
+// is pin-checked before anything renders (reveal-view.ts). Under the
+// opened seal, the review form (ScenarioReviewForm.tsx) appends the
+// learning half as a `review` revision pinned to that answer and seal.
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   appendErrorMessage, appendRevisionArgs, buildAnswerPayload,
@@ -26,6 +28,7 @@ import type { DrillCard } from "@/lib/scenario/drill";
 import { groupInbox, revisionLabel, rowsToInboxItems } from "@/lib/scenario/inbox-view";
 import type { ScenarioInboxItem } from "@/lib/scenario/inbox-view";
 import { parseRevealReceipt, revealErrorMessage } from "@/lib/scenario/reveal-view";
+import { ScenarioReviewForm } from "./ScenarioReviewForm";
 import type { RevealView } from "@/lib/scenario/reveal-view";
 
 type State =
@@ -194,7 +197,7 @@ function BlindCardView({ card, item, correctsRevision, onSaved }: {
       <AnswerForm card={card} item={item} correctsRevision={correctsRevision}
         onSaved={(revision) => { setAnswered(revision); onSaved(revision); }} />
       {answered !== null && answered !== undefined && (
-        <RevealSection card={card} item={item} width={width} />
+        <RevealSection card={card} item={item} width={width} onSaved={onSaved} />
       )}
     </div>
   );
@@ -336,8 +339,9 @@ const signed = (v: number, digits = 2) => `${v > 0 ? "+" : ""}${v.toFixed(digits
  *  authority (no durable response, no reveal — and no reveal-log row);
  *  this button merely asks, then pin-checks what came back before any of
  *  it renders. One open per mount: re-asking would log another reveal. */
-function RevealSection({ card, item, width }: {
+function RevealSection({ card, item, width, onSaved }: {
   card: DrillCard; item: ScenarioInboxItem; width: number | null;
+  onSaved(revision: number): void;
 }) {
   const [state, setState] = useState<RevealState>({ kind: "sealed" });
   const picture = useMemo(() => (
@@ -413,6 +417,9 @@ function RevealSection({ card, item, width }: {
         Changing your mind now still appends a correction above — the answer
         that opened this reveal stays on record untouched.
       </p>
+      <ScenarioReviewForm scenarioId={item.id}
+        responseRevision={view.responseRevision}
+        revealSha256={view.revealSha256} onSaved={onSaved} />
     </div>
   );
 }
