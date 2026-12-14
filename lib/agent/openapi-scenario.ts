@@ -59,6 +59,28 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
       },
     },
   },
+  "/scenario/{id}/record": {
+    parameters: [idParam],
+    get: {
+      operationId: "getScenarioRecord",
+      summary: "Read the after-page record: call, corrections, and review, oldest first",
+      description:
+        "Returns { scenarioId, record: { entries: [{ revision, kind: response|review, headline, " +
+        "lines, note, createdAt }], latestCall, latestVerdict }, currentRevision } — the same fold " +
+        "the answered card renders, so agents read his corrections back exactly as shown. Only " +
+        "response/review revisions surface; scenario/note bookkeeping and the sealed outcome never " +
+        "do. An unanswered card returns an empty record; an unknown id is 404; a malformed or " +
+        "truncated chain fails closed instead of presenting a partial record.",
+      "x-mogmine-scope": "read",
+      responses: {
+        "200": {
+          description: "{ scenarioId, record, currentRevision }.",
+          content: json(ok),
+        },
+        ...errors([401, 403, 404, 429, 500, 503]),
+      },
+    },
+  },
   "/scenario/{id}/import": {
     parameters: [idParam],
     post: {

@@ -7,6 +7,8 @@ import {
   canonicalSha256, findBlindLeak, scenarioRows,
   type AppendRequest, type ScenarioExport,
 } from "./persistence.ts";
+import { rowsToRecord } from "./after-page.ts";
+import type { ScenarioRecord } from "./after-page.ts";
 
 export interface RpcError { code?: string; message?: string }
 export interface RpcClient {
@@ -25,6 +27,9 @@ export interface ScenarioTableClient {
     select(columns?: string): {
       eq(column: string, value: string): {
         maybeSingle(): PromiseLike<{ data: unknown; error: RpcError | null }>;
+        order(column: string, options?: { ascending?: boolean }): {
+          limit(count: number): PromiseLike<{ data: unknown; error: RpcError | null }>;
+        };
       };
       order(column: string, options?: { ascending?: boolean }): {
         limit(count: number): PromiseLike<{ data: unknown; error: RpcError | null }>;
@@ -181,6 +186,42 @@ export async function listScenarios(
     });
   }
   return { ok: true, status: 200, value: { items } };
+}
+
+/**
+ * The after-page record for agents (docs/44): his call, corrections, and
+ * review folded from the revision chain by the same pure fold the route
+ * renders (after-page.ts), so an agent reads exactly what the card shows.
+ * Only response/review payloads surface; the sealed reveal is never read
+ * here. Unknown scenario is 404 (an empty record is a real unanswered
+ * card, not a missing one); a malformed or truncated chain fails closed
+ * rather than presenting a partial record as the whole.
+ */
+export async function recordScenario(
+  db: ScenarioTableClient, scenarioId: string,
+): Promise<GateResult<{ record: ScenarioRecord; currentRevision: number }>> {
+  const head = await db.from("mogmine_scenarios")
+    .select("id,current_revision").eq("id", scenarioId).maybeSingle();
+  if (head.error) return mapTableError(head.error);
+  if (!isRecord(head.data)) {
+    return { ok: false, status: 404, code: "scenario_not_found", message: "no scenario with that id" };
+  }
+  const currentRevision = typeof head.data.current_revision === "number"
+    ? head.data.current_revision : 0;
+  const { data, error } = await db.from("mogmine_scenario_revisions")
+    .select("revision,kind,payload,created_at").eq("scenario_id", scenarioId)
+    .order("revision", { ascending: true }).limit(200);
+  if (error) return mapTableError(error);
+  if (!Array.isArray(data) || data.length !== currentRevision) {
+    return { ok: false, status: 502, code: "record_incomplete",
+      message: "revision chain does not match the scenario head; record not shown" };
+  }
+  const record = rowsToRecord(data);
+  if (!record) {
+    return { ok: false, status: 502, code: "record_invalid",
+      message: "stored revision chain is malformed; record not shown" };
+  }
+  return { ok: true, status: 200, value: { record, currentRevision } };
 }
 
 function mapError(error: RpcError): GateResult<never> {

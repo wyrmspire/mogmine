@@ -272,3 +272,19 @@ in the same sitting refolds the record without reopening the card.
 Next: research ideas beside the record (agent-side note revisions are
 the natural carrier), or the same record through CLI/API so agents
 read his corrections back.
+
+## Implemented: CLI/API record read-back (2026-12-14)
+
+The after-page record now travels to agents too: `GET
+/api/v1/scenario/{id}/record` (read scope, OpenAPI parity now 42 ops),
+`scenario record --api …`, and local `scenario record <export.json>
+<chain.json>` all return the same fold the answered card renders
+(`lib/scenario/after-page.ts` via `recordScenario` in
+`lib/scenario/server-gate.ts`): entries oldest-first with headline,
+geometry lines, and note, plus `latestCall` / `latestVerdict` and the
+head `currentRevision`. Only `response`/`review` revisions surface —
+bookkeeping kinds and the sealed outcome never do, and the CLI refuses
+a record smuggling outcome bytes. An unanswered card is an empty
+record, an unknown id is 404, and a malformed or head-mismatched chain
+fails closed rather than presenting a partial record as the whole.
+Next: research ideas beside the record (agent-side note revisions).

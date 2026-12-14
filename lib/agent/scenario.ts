@@ -11,7 +11,7 @@
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { parseScenarioExport, RESPONSE_ACTIONS } from "../scenario/persistence.ts";
 import { buildReviewPayload, REVIEW_VERDICTS } from "../scenario/review-submit.ts";
-import { appendRevisionRpc, importScenario, listScenarios, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
+import { appendRevisionRpc, importScenario, listScenarios, recordScenario, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
 import type { GateResult } from "../scenario/server-gate.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
 import { agentError, agentOk } from "./http.ts";
@@ -130,7 +130,7 @@ async function readBody(req: Request): Promise<{ ok: true; body: unknown } | { o
  */
 export async function handleScenarioRequest(
   req: Request,
-  command: "answer" | "reveal" | "review" | "import" | "show" | "list",
+  command: "answer" | "reveal" | "review" | "import" | "show" | "list" | "record",
   scenarioId: string | null,
   options: ScenarioRequestOptions = {},
 ): Promise<Response> {
@@ -191,6 +191,24 @@ export async function handleScenarioRequest(
           blind: gate.value.blind,
           blindSha256: gate.value.blindSha256,
         },
+        currentRevision: gate.value.currentRevision,
+      }));
+    }
+
+    if (command === "record") {
+      // After-page read-back (read scope): the folded call/corrections/
+      // review the card shows, same fold (after-page.ts via server-gate).
+      // His words only — the seal still opens solely through reveal.
+      const gate = await recordScenario(ctx.db, scenarioId);
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk({
+        scenarioId,
+        record: gate.value.record,
         currentRevision: gate.value.currentRevision,
       }));
     }

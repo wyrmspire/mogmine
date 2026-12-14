@@ -82,6 +82,15 @@ async function makeDeps(scopes: string[] = ["read", "write"]) {
             maybeSingle: () => Promise.resolve(tableError
               ? { data: null, error: tableError }
               : { data: (tables.get(table) ?? []).find((row) => row[column] === value) ?? null, error: null }),
+            order: (orderColumn: string, options?: { ascending?: boolean }) => ({
+              limit: (count: number) => Promise.resolve(tableError
+                ? { data: null, error: tableError }
+                : { data: (tables.get(table) ?? [])
+                    .filter((row) => row[column] === value)
+                    .sort((a, b) => (options?.ascending === false ? -1 : 1)
+                      * (Number(a[orderColumn]) - Number(b[orderColumn])))
+                    .slice(0, count), error: null }),
+            }),
           }),
           order: () => ({
             limit: (count: number) => Promise.resolve(tableError
@@ -411,4 +420,48 @@ test("review appends the route-form payload through the gate RPC; empty refused 
   assert.equal(empty.status, 422);
   assert.equal((await empty.json() as { error: { reason: string } }).error.reason, "bad_review");
   assert.equal(rpcCalls.length, 1, "empty review never reaches the RPC");
+});
+
+test("record reads back the folded call, correction, review (read scope); unknown 404, malformed fails closed", async () => {
+  const { deps, token, tables } = await makeDeps(["read"]);
+  const pin = "b".repeat(64);
+  tables.set("mogmine_scenarios", [{ id: "scn-1", current_revision: 3 }]);
+  tables.set("mogmine_scenario_revisions", [
+    { scenario_id: "scn-1", revision: 2, kind: "response",
+      payload: { action: "wait", note: "too extended after all", corrects_revision: 1 },
+      created_at: "2026-12-14T00:02:00.000Z" },
+    { scenario_id: "scn-1", revision: 1, kind: "response",
+      payload: { action: "long", note: "dip into shelf",
+        geometry: { entry: 6800, stop: 6785, target: 6820, tick: 0.25 } },
+      created_at: "2026-12-14T00:01:00.000Z" },
+    { scenario_id: "scn-1", revision: 3, kind: "review",
+      payload: { response_revision: 1, reveal_sha256: pin, verdict: "pass-next-time", note: "chased it" },
+      created_at: "2026-12-14T00:03:00.000Z" },
+  ]);
+  const res = await handleScenarioRequest(
+    get("/api/v1/scenario/scn-1/record", token), "record", "scn-1", { deps });
+  assert.equal(res.status, 200);
+  const body = await res.json() as { data: { currentRevision: number;
+    record: { entries: { headline: string }[]; latestCall: string; latestVerdict: string } } };
+  assert.equal(body.data.currentRevision, 3);
+  assert.deepEqual(body.data.record.entries.map((e) => e.headline),
+    ["Long", "Correction — wait", "Review — pass next time"]);
+  assert.equal(body.data.record.latestCall, "wait");
+  assert.equal(body.data.record.latestVerdict, "pass-next-time");
+  assert.doesNotMatch(JSON.stringify(body), /traded_target|outcome/);
+
+  const missing = await handleScenarioRequest(
+    get("/api/v1/scenario/nope/record", token), "record", "nope", { deps });
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json() as { error: { reason: string } }).error.reason,
+    "scenario_not_found");
+
+  // Head says 3, chain holds 2: partial record never presents as whole.
+  tables.set("mogmine_scenario_revisions",
+    (tables.get("mogmine_scenario_revisions") ?? []).slice(0, 2));
+  const partial = await handleScenarioRequest(
+    get("/api/v1/scenario/scn-1/record", token), "record", "scn-1", { deps });
+  assert.equal(partial.status, 503);
+  assert.equal((await partial.json() as { error: { reason: string } }).error.reason,
+    "record_incomplete");
 });

@@ -569,3 +569,48 @@ test("review appends after reveal gate, second review corrects first, empty refu
   assert.equal(refused.body.code, "bad_review");
   assert.equal(api.calls.length, 1, "no request sent for an empty review");
 });
+
+test("record folds call, correction, review locally and over the API; no outcome bytes", async () => {
+  const io = memIo({ "exp.json": EXPORT });
+  const empty = run(io, "scenario", "record", "exp.json", "chain.json");
+  assert.equal(empty.exitCode, 0);
+  assert.deepEqual(empty.body.record.entries, []);
+  assert.equal(empty.body.record.latestCall, null);
+  run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "long", "--request-id", "req-1", "--note", "dip into shelf",
+    "--entry", "6800", "--stop", "6785", "--target", "6820");
+  run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "wait", "--request-id", "req-2", "--note", "too extended after all");
+  run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-1", "--verdict", "pass-next-time", "--note", "chased it");
+  const rec = run(io, "scenario", "record", "exp.json", "chain.json");
+  assert.equal(rec.exitCode, 0);
+  assert.equal(rec.body.currentRevision, 3);
+  assert.deepEqual(rec.body.record.entries.map((e: any) => e.headline),
+    ["Long", "Correction — wait", "Review — pass next time"]);
+  assert.equal(rec.body.record.latestCall, "wait");
+  assert.equal(rec.body.record.latestVerdict, "pass-next-time");
+  assert.ok(rec.body.record.entries[0].lines[0].includes("entry 6800.00"));
+  assert.ok(!JSON.stringify(rec.body).includes("traded_target"), "seal stays shut");
+
+  const api = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn-1", currentRevision: 3, record: rec.body.record } },
+  }));
+  const got = await runApi(api, "scenario", "record", "--api", "https://mogmine.test",
+    "--scenario", "scn-1");
+  assert.equal(got.exitCode, 0);
+  assert.equal(api.calls[0].method, "GET");
+  assert.equal(api.calls[0].url, "https://mogmine.test/api/v1/scenario/scn-1/record");
+  assert.equal(got.body.record.latestCall, "wait");
+
+  // A record smuggling outcome bytes is refused, never printed.
+  const leaky = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn-1", record: { entries: [] }, reveal: { outcome: "x" } } },
+  }));
+  const refused = await runApi(leaky, "scenario", "record", "--api", "https://mogmine.test",
+    "--scenario", "scn-1");
+  assert.equal(refused.exitCode, 2);
+  assert.equal(refused.body.code, "bad_record");
+});

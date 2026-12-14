@@ -17,6 +17,7 @@ import {
 } from "./persistence.ts";
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { buildReviewPayload, REVIEW_VERDICTS } from "./review-submit.ts";
+import { rowsToRecord } from "./after-page.ts";
 import { validateTeachingArtifact } from "../teaching/validate.ts";
 import { ROOM_BLOCK_GALLERY } from "../teaching/gallery.ts";
 import { TEACHING_BLOCK_TYPES } from "../teaching/schema.ts";
@@ -47,6 +48,7 @@ export const MOG_USAGE = [
     + " --request-id <id> [--expected-revision <n>] [--note <text>]"
     + " [--entry <price> --stop <price> --target <price>] [--tick <size>]",
   "mog scenario reveal <export.json> <chain.json>",
+  "mog scenario record <export.json> <chain.json>  (after-page: call, corrections, review)",
   "mog scenario review <export.json> <chain.json> --request-id <id>"
     + " [--expected-revision <n>] [--note <text>] [--verdict <take-again|pass-next-time|cant-tell>]",
   "mog scenario answer --api <base-url> --scenario <id> --action <long|short|wait|no-trade|discuss>"
@@ -57,6 +59,7 @@ export const MOG_USAGE = [
     + " --response-revision <n> --reveal-sha256 <pin> [--corrects-revision <n>] [--note <text>]"
     + " [--verdict <take-again|pass-next-time|cant-tell>]  (token: MOG_API_TOKEN env)",
   "mog scenario show --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
+  "mog scenario record --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
   "mog scenario validate --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
   "mog scenario import <export.json> --api <base-url> [--scenario <id>]"
     + "  (token: MOG_API_TOKEN env; --scenario defaults to the export decisionId)",
@@ -210,7 +213,7 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
   if (command === "show") {
     return ok({ card: cardPayload(exp.decisionId, exp) });
   }
-  if (command !== "answer" && command !== "reveal" && command !== "review") {
+  if (command !== "answer" && command !== "reveal" && command !== "review" && command !== "record") {
     return fail(2, "usage", MOG_USAGE);
   }
   if (!chainPath) return fail(2, "usage", MOG_USAGE);
@@ -225,6 +228,22 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
       decisionId: exp.decisionId, policyVersion: exp.policyVersion,
       responseRevision: gate.responseRevision,
       reveal: exp.reveal, revealSha256: exp.revealSha256,
+    });
+  }
+
+  if (command === "record") {
+    // After-page read-back, local chain: same fold the card and the API
+    // serve (after-page.ts). The chain verified above; his words only,
+    // reveal bytes never print. An unanswered chain is an empty record.
+    const record = rowsToRecord(chain.map((r) => ({
+      revision: r.revision, kind: r.kind, payload: r.payload, created_at: null,
+    })));
+    if (!record) {
+      return fail(2, "record_invalid",
+        "revision chain payloads do not fold into a record; not printed");
+    }
+    return ok({
+      decisionId: exp.decisionId, currentRevision: chain.length, record,
     });
   }
 
@@ -375,9 +394,9 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
 }
 
 // ---- API mode (docs/44): same commands, MogMine API underneath ----------
-// validate/show/import/answer/reveal/review/list all have endpoints now. The agent key
+// validate/show/import/answer/reveal/review/list/record all have endpoints now. The agent key
 // comes from the environment (MOG_API_TOKEN, wired in scripts/mog.mts),
-// never argv: read scope for validate/show/list, write for import/answer/reveal/review.
+// never argv: read scope for validate/show/list/record, write for import/answer/reveal/review.
 // There is no local chain to default from, so answer requires
 // --expected-revision and a correction names --corrects-revision explicitly;
 // both still travel in the payload. Local validation mirrors the server, so
@@ -420,7 +439,7 @@ function verifiedCard(data: Record<string, unknown>):
 
 export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliResult> {
   const [group, command, ...rest] = argv;
-  const commands = ["validate", "show", "import", "answer", "reveal", "review", "list"];
+  const commands = ["validate", "show", "import", "answer", "reveal", "review", "list", "record"];
   if (group !== "scenario" || !command || !commands.includes(command)) {
     return fail(2, "usage", MOG_USAGE);
   }
@@ -462,7 +481,7 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
   const scenarioId = flag(rest, "--scenario") ?? envelope?.decisionId;
   if (command !== "list" && !scenarioId) return fail(2, "usage", MOG_USAGE);
   if (!io.token) {
-    const scope = command === "validate" || command === "show" || command === "list"
+    const scope = command === "validate" || command === "show" || command === "list" || command === "record"
       ? "read" : "write";
     return fail(2, "missing_token",
       `set MOG_API_TOKEN to your MogMine agent key (${scope} scope)`);
@@ -566,7 +585,7 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
     : command === "validate" || command === "show" ? root : `${root}/${command}`;
   let res: { status: number; body: unknown };
   try {
-    res = command === "validate" || command === "show" || command === "list"
+    res = command === "validate" || command === "show" || command === "list" || command === "record"
       ? await io.get(endpoint, io.token)
       : await io.post(endpoint, body, io.token);
   } catch {
@@ -587,6 +606,17 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
         blindSha256: verified.card.blindSha256,
         currentRevision: data.currentRevision ?? null,
       });
+    }
+    if (command === "record") {
+      // His words only: a record carrying outcome bytes, or entries that
+      // are not response/review, means the contract broke; refuse it.
+      const record = data.record;
+      if (!isRecord(record) || !Array.isArray(record.entries)
+        || "reveal" in data || "outcome" in data
+        || record.entries.some((e) => !isRecord(e)
+          || (e.kind !== "response" && e.kind !== "review"))) {
+        return fail(2, "bad_record", "API record failed its shape check; not printed");
+      }
     }
     if (command === "list") {
       // Identity and revision state only: an item carrying a blind body or
