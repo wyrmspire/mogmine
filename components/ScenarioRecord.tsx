@@ -1,8 +1,10 @@
 "use client";
 // The after-page record (docs/44): what Chris already said on this card —
-// his call, corrections, and the review after the seal — read back from
-// the append-only revision chain under his own RLS and folded by
-// lib/scenario/after-page.ts. It renders only his words; the sealed
+// his call, corrections, and the review after the seal, with attributed
+// agent research ideas beside them — read back from the append-only
+// revision chain under his own RLS and folded by
+// lib/scenario/after-page.ts. Research ideas render under their author's
+// name, never as his words; the sealed
 // outcome still arrives solely through the gated reveal. A history that
 // can't be trusted hides the record rather than guessing (fail closed),
 // and an unanswered card shows nothing here at all.
@@ -66,7 +68,7 @@ export function ScenarioRecordView({ scenarioId, refreshKey }: {
         ))}
       </ol>
       <p className="scn-inbox-note">
-        Corrections and reviews append — nothing above is ever edited.
+        Corrections, reviews and research ideas append — nothing above is ever edited.
       </p>
     </div>
   );

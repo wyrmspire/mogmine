@@ -2,10 +2,12 @@
 // his call, every correction, and the review he wrote after the seal
 // opened — folded from the append-only revision chain so reopening an
 // answered card shows what he actually said, in order, beside the blind
-// picture. Pure and client-safe, same rule as answer-submit.ts. Only
-// `response` and `review` revisions are his words; `scenario`/`note`
-// revisions are bookkeeping and stay off the page. A malformed row or a
-// malformed response/review payload fails closed (null): the record hides
+// picture. Pure and client-safe, same rule as answer-submit.ts.
+// `response` and `review` revisions are his words; a `note` revision
+// carrying an author is an agent research idea (note-submit.ts) and sits
+// beside them under its author's name, never as his. `scenario` rows and
+// authorless `note` bookkeeping stay off the page. A malformed row or a
+// malformed response/review/research payload fails closed (null): the record hides
 // rather than guessing at what he said. Nothing here reads the sealed
 // reveal — outcome words arrive only through the gated reveal RPC.
 import { ANSWER_ACTIONS } from "./answer-submit.ts";
@@ -15,7 +17,7 @@ import type { ReviewVerdict } from "./review-submit.ts";
 
 export interface RecordEntry {
   revision: number;
-  kind: "response" | "review";
+  kind: "response" | "review" | "note";
   /** Plain headline: "Long", "Correction — wait", "Review — take it again". */
   headline: string;
   /** Geometry / pin lines under the headline; absent facts stay absent. */
@@ -80,6 +82,29 @@ function responseEntry(revision: number, p: Record<string, unknown>,
   };
 }
 
+function noteEntry(revision: number, p: Record<string, unknown>,
+  createdAt: string | null): RecordEntry | null | undefined {
+  // Authorless note = bookkeeping, stays off the page (undefined). A note
+  // claiming an author is a research idea and must validate whole, or the
+  // record fails closed (null) rather than showing half-attributed words.
+  if (p.author === undefined) return undefined;
+  if (typeof p.author !== "string" || !p.author.trim() || p.author.length > 80) return null;
+  if (!isRevision(p.response_revision)) return null;
+  if (typeof p.reveal_sha256 !== "string" || !/^[0-9a-f]{64}$/.test(p.reveal_sha256)) return null;
+  if (p.corrects_revision !== undefined && !isRevision(p.corrects_revision)) return null;
+  const note = noteOf(p);
+  if (note === undefined || note === null || !note.trim()) return null;
+  const lines = [`research idea drawn from the answer at revision ${p.response_revision} and the seal it opened`];
+  if (p.corrects_revision !== undefined) {
+    lines.push(`corrects the research idea at revision ${p.corrects_revision}`);
+  }
+  return {
+    revision, kind: "note",
+    headline: `Research idea — ${p.author}`,
+    lines, note, createdAt,
+  };
+}
+
 function reviewEntry(revision: number, p: Record<string, unknown>,
   createdAt: string | null): RecordEntry | null {
   if (!isRevision(p.response_revision)) return null;
@@ -129,7 +154,11 @@ export function rowsToRecord(data: unknown): ScenarioRecord | null {
       if (row.payload.verdict !== undefined) {
         latestVerdict = row.payload.verdict as ReviewVerdict;
       }
-    } else if (row.kind !== "scenario" && row.kind !== "note") {
+    } else if (row.kind === "note") {
+      const entry = noteEntry(row.revision, row.payload, createdAt);
+      if (entry === null) return null;
+      if (entry) entries.push(entry);
+    } else if (row.kind !== "scenario") {
       return null;
     }
   }

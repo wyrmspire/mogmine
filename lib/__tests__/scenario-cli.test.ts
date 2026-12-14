@@ -614,3 +614,62 @@ test("record folds call, correction, review locally and over the API; no outcome
   assert.equal(refused.exitCode, 2);
   assert.equal(refused.body.code, "bad_record");
 });
+
+test("note appends an attributed research idea after the gate; same author corrects, record shows it", async () => {
+  const io = memIo({ "exp.json": EXPORT });
+  const early = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-0", "--author", "Tappy", "--note", "try the band stop");
+  assert.equal(early.exitCode, 3, "no durable response, no research idea");
+  assert.equal(early.body.code, "answer_required");
+  run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "long", "--request-id", "req-1", "--note", "dip into shelf");
+  const anon = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-x", "--note", "unattributed");
+  assert.equal(anon.exitCode, 2);
+  assert.equal(anon.body.code, "bad_note");
+  const n1 = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-1", "--author", "Tappy", "--note", "try the band stop");
+  assert.equal(n1.exitCode, 0);
+  assert.equal(n1.body.revision, 2);
+  assert.equal(n1.body.author, "Tappy");
+  assert.equal(n1.body.correctsRevision, null);
+  const retry = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-1", "--author", "Tappy", "--note", "try the band stop");
+  assert.equal(retry.body.replayed, true);
+  const n2 = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-2", "--author", "Tappy", "--note", "band stop too tight; structure instead");
+  assert.equal(n2.body.correctsRevision, 2, "same author corrects, original stays");
+  const other = run(io, "scenario", "note", "exp.json", "chain.json",
+    "--request-id", "note-3", "--author", "Astra", "--note", "check the 15m shelf first");
+  assert.equal(other.body.correctsRevision, null, "another author stands alone");
+  const chain = JSON.parse(io.files["chain.json"]);
+  assert.equal(chain[1].kind, "note");
+  assert.equal(chain[1].payload.author, "Tappy");
+  assert.equal(chain[1].payload.response_revision, 1);
+  const rec = run(io, "scenario", "record", "exp.json", "chain.json");
+  assert.deepEqual(rec.body.record.entries.map((e: any) => e.headline),
+    ["Long", "Research idea — Tappy", "Research idea — Tappy", "Research idea — Astra"]);
+  assert.equal(rec.body.record.latestCall, "long");
+
+  // API mode posts the same fields; an unattributed note fails pre-request.
+  const api = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn-1", revision: 4, replayed: false } },
+  }));
+  const pin = "b".repeat(64);
+  const posted = await runApi(api, "scenario", "note", "--api", "https://mogmine.test",
+    "--scenario", "scn-1", "--request-id", "note-9", "--expected-revision", "3",
+    "--response-revision", "1", "--reveal-sha256", pin,
+    "--author", "Tappy", "--note", "try the band stop");
+  assert.equal(posted.exitCode, 0);
+  assert.equal(api.calls[0].url, "https://mogmine.test/api/v1/scenario/scn-1/note");
+  assert.deepEqual(api.calls[0].body, {
+    requestId: "note-9", expectedRevision: 3, responseRevision: 1,
+    revealSha256: pin, author: "Tappy", note: "try the band stop",
+  });
+  const refused = await runApi(api, "scenario", "note", "--api", "https://mogmine.test",
+    "--scenario", "scn-1", "--request-id", "note-10", "--expected-revision", "4",
+    "--response-revision", "1", "--reveal-sha256", pin, "--note", "unattributed");
+  assert.equal(refused.body.code, "bad_note");
+  assert.equal(api.calls.length, 1, "no request sent for an unattributed note");
+});

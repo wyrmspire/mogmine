@@ -465,3 +465,27 @@ test("record reads back the folded call, correction, review (read scope); unknow
   assert.equal((await partial.json() as { error: { reason: string } }).error.reason,
     "record_incomplete");
 });
+
+test("note appends the attributed research payload through the gate RPC; unattributed refused pre-RPC", async () => {
+  const { deps, token, rpcCalls, setRpc } = await makeDeps();
+  setRpc({ data: [{ revision: 4, payload_sha256: "c".repeat(64), replayed: false }], error: null });
+  const pin = "b".repeat(64);
+  const res = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/note", token, {
+      requestId: "note-1", expectedRevision: 3, responseRevision: 1,
+      revealSha256: pin, author: "Tappy", note: "try the band stop",
+    }), "note", "scn-1", { deps });
+  assert.equal(res.status, 200);
+  const payload = { author: "Tappy", response_revision: 1, reveal_sha256: pin, note: "try the band stop" };
+  assert.equal(rpcCalls[0].args.p_kind, "note");
+  assert.deepEqual(rpcCalls[0].args.p_payload, payload);
+  assert.equal(rpcCalls[0].args.p_payload_sha256, canonicalSha256(payload));
+  const anon = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/note", token, {
+      requestId: "note-2", expectedRevision: 4, responseRevision: 1,
+      revealSha256: pin, note: "unattributed",
+    }), "note", "scn-1", { deps });
+  assert.equal(anon.status, 422);
+  assert.equal((await anon.json() as { error: { reason: string } }).error.reason, "bad_note");
+  assert.equal(rpcCalls.length, 1, "unattributed note never reaches the RPC");
+});

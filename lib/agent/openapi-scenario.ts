@@ -63,12 +63,13 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
     parameters: [idParam],
     get: {
       operationId: "getScenarioRecord",
-      summary: "Read the after-page record: call, corrections, and review, oldest first",
+      summary: "Read the after-page record: call, corrections, review, and research ideas, oldest first",
       description:
-        "Returns { scenarioId, record: { entries: [{ revision, kind: response|review, headline, " +
+        "Returns { scenarioId, record: { entries: [{ revision, kind: response|review|note, headline, " +
         "lines, note, createdAt }], latestCall, latestVerdict }, currentRevision } — the same fold " +
         "the answered card renders, so agents read his corrections back exactly as shown. Only " +
-        "response/review revisions surface; scenario/note bookkeeping and the sealed outcome never " +
+        "response/review revisions and attributed note research ideas surface; scenario and " +
+        "authorless-note bookkeeping and the sealed outcome never " +
         "do. An unanswered card returns an empty record; an unknown id is 404; a malformed or " +
         "truncated chain fails closed instead of presenting a partial record.",
       "x-mogmine-scope": "read",
@@ -201,6 +202,46 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
       responses: {
         "200": {
           description: "{ scenarioId, revision, replayed, payloadSha256, responseRevision, revealSha256, correctsRevision }.",
+          content: json(ok),
+        },
+        ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
+      },
+    },
+  },
+  "/scenario/{id}/note": {
+    parameters: [idParam],
+    post: {
+      operationId: "noteScenario",
+      summary: "Append an attributed agent research idea beside the record (pinned to gate answer and seal)",
+      description:
+        "Body: { requestId (idempotency, required), expectedRevision, responseRevision (the answer " +
+        "that opened the reveal gate), revealSha256 (pin of the sealed outcome shown), author " +
+        "(required — a research idea is attributed words, never the trader's), note (required), " +
+        "correctsRevision? }. Unattributed or empty notes are refused; a second note by the same " +
+        "author corrects the first, never edits it. The stored payload matches the mog CLI byte " +
+        "for byte, so hashes agree across modes. It surfaces on the after-page record under its " +
+        "author's name.",
+      "x-mogmine-scope": "write",
+      requestBody: {
+        required: true,
+        description: "{ requestId, expectedRevision, responseRevision, revealSha256, author, note, correctsRevision? }",
+        content: json({
+          type: "object", additionalProperties: false,
+          required: ["requestId", "expectedRevision", "responseRevision", "revealSha256", "author", "note"],
+          properties: {
+            requestId: { type: "string", maxLength: 200 },
+            expectedRevision: { type: "integer", minimum: 0 },
+            responseRevision: { type: "integer", minimum: 1 },
+            revealSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+            author: { type: "string", maxLength: 80 },
+            note: { type: "string", maxLength: 4000 },
+            correctsRevision: { type: "integer", minimum: 1 },
+          },
+        }),
+      },
+      responses: {
+        "200": {
+          description: "{ scenarioId, revision, replayed, payloadSha256, author, responseRevision, revealSha256, correctsRevision }.",
           content: json(ok),
         },
         ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),

@@ -17,6 +17,7 @@ import {
 } from "./persistence.ts";
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { buildReviewPayload, REVIEW_VERDICTS } from "./review-submit.ts";
+import { buildNotePayload } from "./note-submit.ts";
 import { rowsToRecord } from "./after-page.ts";
 import { validateTeachingArtifact } from "../teaching/validate.ts";
 import { ROOM_BLOCK_GALLERY } from "../teaching/gallery.ts";
@@ -51,6 +52,8 @@ export const MOG_USAGE = [
   "mog scenario record <export.json> <chain.json>  (after-page: call, corrections, review)",
   "mog scenario review <export.json> <chain.json> --request-id <id>"
     + " [--expected-revision <n>] [--note <text>] [--verdict <take-again|pass-next-time|cant-tell>]",
+  "mog scenario note <export.json> <chain.json> --request-id <id> --author <name> --note <text>"
+    + " [--expected-revision <n>]  (agent research idea beside the record, after the reveal gate)", 
   "mog scenario answer --api <base-url> --scenario <id> --action <long|short|wait|no-trade|discuss>"
     + " --request-id <id> --expected-revision <n> [--corrects-revision <n>] [--note <text>]"
     + " [--entry <price> --stop <price> --target <price>] [--tick <size>]  (token: MOG_API_TOKEN env)",
@@ -58,6 +61,9 @@ export const MOG_USAGE = [
   "mog scenario review --api <base-url> --scenario <id> --request-id <id> --expected-revision <n>"
     + " --response-revision <n> --reveal-sha256 <pin> [--corrects-revision <n>] [--note <text>]"
     + " [--verdict <take-again|pass-next-time|cant-tell>]  (token: MOG_API_TOKEN env)",
+  "mog scenario note --api <base-url> --scenario <id> --request-id <id> --expected-revision <n>"
+    + " --response-revision <n> --reveal-sha256 <pin> --author <name> --note <text>"
+    + " [--corrects-revision <n>]  (token: MOG_API_TOKEN env)", 
   "mog scenario show --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
   "mog scenario record --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
   "mog scenario validate --api <base-url> --scenario <id>  (token: MOG_API_TOKEN env, read scope)",
@@ -213,7 +219,7 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
   if (command === "show") {
     return ok({ card: cardPayload(exp.decisionId, exp) });
   }
-  if (command !== "answer" && command !== "reveal" && command !== "review" && command !== "record") {
+  if (command !== "answer" && command !== "reveal" && command !== "review" && command !== "note" && command !== "record") {
     return fail(2, "usage", MOG_USAGE);
   }
   if (!chainPath) return fail(2, "usage", MOG_USAGE);
@@ -300,6 +306,63 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
     return ok({
       decisionId: exp.decisionId, revision: appended.revision.revision,
       replayed: appended.replayed, payloadSha256: appended.revision.payloadSha256,
+      responseRevision: gate.responseRevision, revealSha256: exp.revealSha256,
+      correctsRevision: payload.corrects_revision ?? null,
+    });
+  }
+
+  if (command === "note") {
+    // Agent research idea beside the record, same payload the API stores
+    // (note-submit.ts): attributed, pinned to the gate answer and the
+    // sealed pin. No durable response, no note -- an idea drawn from the
+    // outcome must never precede the answer that opens the seal. A second
+    // note by the same author corrects the first; another author's note
+    // stands as its own entry.
+    const gate = revealGate(chain);
+    if (!gate.allowed) return fail(3, gate.code, gate.message);
+    const requestId = flag(rest, "--request-id");
+    if (!requestId) return fail(2, "missing_request_id", "--request-id is required (idempotency)");
+    const expectedRaw = flag(rest, "--expected-revision");
+    const expectedRevision = expectedRaw === undefined ? chain.length : Number(expectedRaw);
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      return fail(2, "bad_expected_revision", "--expected-revision must be a non-negative integer");
+    }
+    const author = flag(rest, "--author");
+    const note = flag(rest, "--note");
+    const landed = chain.find((r) => r.requestId === requestId);
+    const sameContent = landed && landed.kind === "note"
+      && landed.payload.author === author?.trim()
+      && landed.payload.note === note
+      && landed.payload.response_revision === gate.responseRevision
+      && landed.payload.reveal_sha256 === exp.revealSha256;
+    let payload: Record<string, unknown>;
+    if (sameContent) {
+      payload = landed.payload;
+    } else {
+      const lastOwn = [...chain].reverse().find((r) => r.kind === "note"
+        && r.payload.author === author?.trim());
+      const built = buildNotePayload({
+        author, note,
+        responseRevision: gate.responseRevision, revealSha256: exp.revealSha256,
+        correctsRevision: lastOwn?.revision,
+      });
+      if (!built.ok) return fail(2, "bad_note", built.error);
+      payload = built.payload;
+    }
+    const appended = appendRevision(chain, {
+      scenarioId: exp.decisionId, expectedRevision, requestId, kind: "note", payload,
+    });
+    if (!appended.ok) {
+      return fail(2, appended.code, appended.message,
+        { currentRevision: appended.currentRevision });
+    }
+    if (!appended.replayed) {
+      io.write(chainPath, `${JSON.stringify(appended.chain, null, 2)}\n`);
+    }
+    return ok({
+      decisionId: exp.decisionId, revision: appended.revision.revision,
+      replayed: appended.replayed, payloadSha256: appended.revision.payloadSha256,
+      author: payload.author,
       responseRevision: gate.responseRevision, revealSha256: exp.revealSha256,
       correctsRevision: payload.corrects_revision ?? null,
     });
@@ -394,9 +457,9 @@ export function runMogCli(argv: string[], io: CliIo): CliResult {
 }
 
 // ---- API mode (docs/44): same commands, MogMine API underneath ----------
-// validate/show/import/answer/reveal/review/list/record all have endpoints now. The agent key
+// validate/show/import/answer/reveal/review/note/list/record all have endpoints now. The agent key
 // comes from the environment (MOG_API_TOKEN, wired in scripts/mog.mts),
-// never argv: read scope for validate/show/list/record, write for import/answer/reveal/review.
+// never argv: read scope for validate/show/list/record, write for import/answer/reveal/review/note.
 // There is no local chain to default from, so answer requires
 // --expected-revision and a correction names --corrects-revision explicitly;
 // both still travel in the payload. Local validation mirrors the server, so
@@ -439,7 +502,7 @@ function verifiedCard(data: Record<string, unknown>):
 
 export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliResult> {
   const [group, command, ...rest] = argv;
-  const commands = ["validate", "show", "import", "answer", "reveal", "review", "list", "record"];
+  const commands = ["validate", "show", "import", "answer", "reveal", "review", "note", "list", "record"];
   if (group !== "scenario" || !command || !commands.includes(command)) {
     return fail(2, "usage", MOG_USAGE);
   }
@@ -578,6 +641,30 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
     if (correctsRevision !== undefined) body.correctsRevision = correctsRevision;
   }
 
+  if (command === "note") {
+    // Same flags and payload as local; the gate answer and seal pin the
+    // reveal returned are named explicitly, author always travels.
+    const requestId = flag(rest, "--request-id");
+    if (!requestId) return fail(2, "missing_request_id", "--request-id is required (idempotency)");
+    const expectedRaw = flag(rest, "--expected-revision");
+    const expectedRevision = expectedRaw === undefined ? NaN : Number(expectedRaw);
+    if (!Number.isInteger(expectedRevision) || expectedRevision < 0) {
+      return fail(2, "bad_expected_revision",
+        "--expected-revision is required in API mode (no local chain to default from)");
+    }
+    const responseRaw = flag(rest, "--response-revision");
+    const responseRevision = responseRaw === undefined ? NaN : Number(responseRaw);
+    const revealSha256 = flag(rest, "--reveal-sha256") ?? "";
+    const correctsRaw = flag(rest, "--corrects-revision");
+    const correctsRevision = correctsRaw === undefined ? undefined : Number(correctsRaw);
+    const author = flag(rest, "--author");
+    const note = flag(rest, "--note");
+    const built = buildNotePayload({ author, note, responseRevision, revealSha256, correctsRevision });
+    if (!built.ok) return fail(2, "bad_note", built.error);
+    body = { requestId, expectedRevision, responseRevision, revealSha256, author: author?.trim(), note };
+    if (correctsRevision !== undefined) body.correctsRevision = correctsRevision;
+  }
+
   const collection = `${base.replace(/\/+$/, "")}/api/v1/scenario`;
   const root = `${collection}/${encodeURIComponent(scenarioId ?? "")}`;
   const endpoint = command === "list"
@@ -608,13 +695,14 @@ export async function runMogCliApi(argv: string[], io: CliApiIo): Promise<CliRes
       });
     }
     if (command === "record") {
-      // His words only: a record carrying outcome bytes, or entries that
-      // are not response/review, means the contract broke; refuse it.
+      // His words plus attributed research ideas: a record carrying
+      // outcome bytes, or entries that are not response/review/note,
+      // means the contract broke; refuse it.
       const record = data.record;
       if (!isRecord(record) || !Array.isArray(record.entries)
         || "reveal" in data || "outcome" in data
         || record.entries.some((e) => !isRecord(e)
-          || (e.kind !== "response" && e.kind !== "review"))) {
+          || (e.kind !== "response" && e.kind !== "review" && e.kind !== "note"))) {
         return fail(2, "bad_record", "API record failed its shape check; not printed");
       }
     }

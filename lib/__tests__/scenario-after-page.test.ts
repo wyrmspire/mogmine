@@ -47,6 +47,29 @@ test("a review without a verdict keeps the earlier verdict as latest", () => {
   assert.equal(record.latestVerdict, "cant-tell");
 });
 
+test("attributed research ideas sit beside his words; half-attributed fails closed", () => {
+  const record = rowsToRecord([
+    row(1, "response", { action: "long", note: "dip into shelf" }),
+    row(2, "note", { author: "Tappy", response_revision: 1, reveal_sha256: PIN,
+      note: "try the same dip with the weekly VWAP band as the stop" }),
+    row(3, "note", { author: "Tappy", response_revision: 1, reveal_sha256: PIN,
+      note: "band stop was too tight; structure stop instead", corrects_revision: 2 }),
+  ]);
+  assert.ok(record);
+  assert.deepEqual(record.entries.map((e) => [e.kind, e.headline]), [
+    ["response", "Long"],
+    ["note", "Research idea — Tappy"],
+    ["note", "Research idea — Tappy"],
+  ]);
+  assert.match(record.entries[1].lines[0], /research idea drawn from the answer at revision 1/);
+  assert.match(record.entries[2].lines[1], /corrects the research idea at revision 2/);
+  assert.equal(record.latestCall, "long", "a research idea never moves his call");
+  // Author claimed but pins/note missing: refuse the whole record.
+  assert.equal(rowsToRecord([row(1, "note", { author: "Tappy", note: "x" })]), null);
+  assert.equal(rowsToRecord([row(1, "note",
+    { author: "Tappy", response_revision: 1, reveal_sha256: PIN })]), null);
+});
+
 test("malformed rows or payloads fail closed instead of guessing", () => {
   assert.equal(rowsToRecord(null), null);
   assert.equal(rowsToRecord([{ revision: 1, kind: "response" }]), null);

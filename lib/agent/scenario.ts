@@ -11,6 +11,7 @@
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { parseScenarioExport, RESPONSE_ACTIONS } from "../scenario/persistence.ts";
 import { buildReviewPayload, REVIEW_VERDICTS } from "../scenario/review-submit.ts";
+import { buildNotePayload } from "../scenario/note-submit.ts";
 import { appendRevisionRpc, importScenario, listScenarios, recordScenario, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
 import type { GateResult } from "../scenario/server-gate.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
@@ -130,7 +131,7 @@ async function readBody(req: Request): Promise<{ ok: true; body: unknown } | { o
  */
 export async function handleScenarioRequest(
   req: Request,
-  command: "answer" | "reveal" | "review" | "import" | "show" | "list" | "record",
+  command: "answer" | "reveal" | "review" | "note" | "import" | "show" | "list" | "record",
   scenarioId: string | null,
   options: ScenarioRequestOptions = {},
 ): Promise<Response> {
@@ -198,7 +199,8 @@ export async function handleScenarioRequest(
     if (command === "record") {
       // After-page read-back (read scope): the folded call/corrections/
       // review the card shows, same fold (after-page.ts via server-gate).
-      // His words only — the seal still opens solely through reveal.
+      // His words plus attributed research ideas — the seal still opens
+      // solely through reveal.
       const gate = await recordScenario(ctx.db, scenarioId);
       if (!gate.ok) {
         const response = gateFail(gate);
@@ -314,6 +316,60 @@ export async function handleScenarioRequest(
         revision: gate.value.revision,
         replayed: gate.value.replayed,
         payloadSha256: gate.value.payloadSha256,
+        responseRevision,
+        revealSha256,
+        correctsRevision: built.payload.corrects_revision ?? null,
+      }));
+    }
+    if (command === "note") {
+      // Agent research idea beside the record: identical payload to the
+      // CLI (note-submit.ts), attributed and pinned to the gate answer +
+      // seal pin the reveal returned. Unattributed/empty notes refuse
+      // before any RPC.
+      const b = isRecord(body.body) ? body.body : {};
+      const { requestId, expectedRevision, author, note, responseRevision, revealSha256, correctsRevision } = b;
+      if (typeof requestId !== "string" || !requestId || requestId.length > 200) {
+        await audit(422, "missing_request_id");
+        return respond(fail(422, "invalid", "missing_request_id", "requestId is required (<=200 chars, idempotency)"));
+      }
+      if (!Number.isInteger(expectedRevision) || (expectedRevision as number) < 0) {
+        await audit(422, "bad_expected_revision");
+        return respond(fail(422, "invalid", "bad_expected_revision", "expectedRevision must be a non-negative integer"));
+      }
+      if (author !== undefined && typeof author !== "string") {
+        await audit(422, "bad_note");
+        return respond(fail(422, "invalid", "bad_note", "author must be a string"));
+      }
+      if (note !== undefined && typeof note !== "string") {
+        await audit(422, "bad_note");
+        return respond(fail(422, "invalid", "bad_note", "note must be a string"));
+      }
+      const built = buildNotePayload({
+        author: author as string | undefined, note: note as string | undefined,
+        responseRevision: responseRevision as number,
+        revealSha256: typeof revealSha256 === "string" ? revealSha256 : "",
+        correctsRevision: correctsRevision as number | undefined,
+      });
+      if (!built.ok) {
+        await audit(422, "bad_note");
+        return respond(fail(422, "invalid", "bad_note", built.error));
+      }
+      const gate = await appendRevisionRpc(ctx.db, {
+        scenarioId, expectedRevision: expectedRevision as number,
+        requestId, kind: "note", payload: built.payload,
+      });
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk({
+        scenarioId,
+        revision: gate.value.revision,
+        replayed: gate.value.replayed,
+        payloadSha256: gate.value.payloadSha256,
+        author: built.payload.author,
         responseRevision,
         revealSha256,
         correctsRevision: built.payload.corrects_revision ?? null,

@@ -288,3 +288,28 @@ a record smuggling outcome bytes. An unanswered card is an empty
 record, an unknown id is 404, and a malformed or head-mismatched chain
 fails closed rather than presenting a partial record as the whole.
 Next: research ideas beside the record (agent-side note revisions).
+
+## Implemented: research ideas beside the record (2026-12-14)
+
+The after-page now carries the agent half Chris asked for: an attributed
+research idea appends as a `note` revision (the kind docs/43 already
+allows) and folds into the record beside his call, corrections and
+review, under its author's name — never as his words, and it never moves
+`latestCall`/`latestVerdict`. One payload builder
+(`lib/scenario/note-submit.ts`) serves CLI and API: `author` (required,
+<=80 chars) and `note` (required) pinned to the gate answer
+(`response_revision`) and the sealed outcome it was drawn from
+(`reveal_sha256`), so an idea cannot float free of the answer/seal pair
+or land before a durable response (local CLI gates on the same
+`answer_required` rule as reveal; API callers name the pins the reveal
+returned). A second note by the same author corrects the first
+(`corrects_revision`); another author's note stands as its own entry.
+Surfaces: local `scenario note <export.json> <chain.json> --author …
+--note …`, `POST /api/v1/scenario/{id}/note` (write scope, OpenAPI parity
+now 43 ops), and `scenario note --api …`; the record fold
+(`lib/scenario/after-page.ts`) shows authored notes and still hides
+authorless `note` bookkeeping, while a note claiming an author without
+valid pins/note fails the whole record closed. Until the docs/43
+migration is applied (owner call) the API endpoint fails closed like the
+rest. Next: a research-idea prompt on the card after reveal, or fresh
+random-moment sampling for the drill.
