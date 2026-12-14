@@ -389,3 +389,26 @@ test("list is the read-only inbox: identity + awaiting state, no blind or outcom
   const unavailable = await handleScenarioRequest(get("/api/v1/scenario", token), "list", null, { deps });
   assert.equal(unavailable.status, 503);
 });
+
+test("review appends the route-form payload through the gate RPC; empty refused pre-RPC", async () => {
+  const { deps, token, rpcCalls, setRpc } = await makeDeps();
+  setRpc({ data: [{ revision: 3, payload_sha256: "c".repeat(64), replayed: false }], error: null });
+  const pin = "b".repeat(64);
+  const res = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/review", token, {
+      requestId: "rev-1", expectedRevision: 2, responseRevision: 1,
+      revealSha256: pin, verdict: "take-again", note: "dip held",
+    }), "review", "scn-1", { deps });
+  assert.equal(res.status, 200);
+  const payload = { response_revision: 1, reveal_sha256: pin, note: "dip held", verdict: "take-again" };
+  assert.equal(rpcCalls[0].args.p_kind, "review");
+  assert.deepEqual(rpcCalls[0].args.p_payload, payload);
+  assert.equal(rpcCalls[0].args.p_payload_sha256, canonicalSha256(payload));
+  const empty = await handleScenarioRequest(
+    post("/api/v1/scenario/scn-1/review", token, {
+      requestId: "rev-2", expectedRevision: 3, responseRevision: 1, revealSha256: pin,
+    }), "review", "scn-1", { deps });
+  assert.equal(empty.status, 422);
+  assert.equal((await empty.json() as { error: { reason: string } }).error.reason, "bad_review");
+  assert.equal(rpcCalls.length, 1, "empty review never reaches the RPC");
+});

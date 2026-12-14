@@ -237,3 +237,19 @@ unchanged draft, so a retry replays. Pre-migration the RPC is missing
 and the form says storage isn't live yet. Next: the after-page — Chris's
 answers and reviews beside research ideas — or a CLI/API review verb so
 agents append the same payload.
+
+## Implemented: CLI/API review verb (2026-12-13)
+
+Agents now append the same learning revision the route form stores.
+Local: `scenario review <export.json> <chain.json> --request-id <id>
+[--note …] [--verdict take-again|pass-next-time|cant-tell]` — refused
+exit 3 `answer_required` until a durable response exists (the reveal
+gate), pinned to that gate answer and the export's seal pin; a second
+review corrects the first, retry replays. API: `POST
+/api/v1/scenario/{id}/review` (write scope, OpenAPI parity now 41 ops)
+and `scenario review --api … --response-revision <n> --reveal-sha256
+<pin>` naming what the reveal returned, since no local chain/export
+exists to pin from. One payload builder (`lib/scenario/review-submit.ts`)
+serves route, CLI, and API, so hashes agree; an empty review (no note,
+no verdict) refuses before any write in every mode. Next: the
+after-page — answers and reviews beside research ideas.

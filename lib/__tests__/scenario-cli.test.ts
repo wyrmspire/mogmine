@@ -518,3 +518,54 @@ test("teaching gallery is the validated specimen covering every block type", asy
   assert.equal(r.body.code, "usage");
   assert.equal(api.calls.length, 0, "no request sent");
 });
+
+test("review appends after reveal gate, second review corrects first, empty refused", async () => {
+  const io = memIo({ "exp.json": EXPORT });
+  const early = run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-0", "--verdict", "cant-tell");
+  assert.equal(early.exitCode, 3, "no durable response, no review");
+  assert.equal(early.body.code, "answer_required");
+  run(io, "scenario", "answer", "exp.json", "chain.json",
+    "--action", "no-trade", "--request-id", "req-1");
+  const empty = run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-x");
+  assert.equal(empty.exitCode, 2);
+  assert.equal(empty.body.code, "bad_review");
+  const r1 = run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-1", "--verdict", "take-again", "--note", "dip held");
+  assert.equal(r1.exitCode, 0);
+  assert.equal(r1.body.revision, 2);
+  assert.equal(r1.body.responseRevision, 1);
+  assert.equal(r1.body.correctsRevision, null);
+  const retry = run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-1", "--verdict", "take-again", "--note", "dip held");
+  assert.equal(retry.body.replayed, true);
+  const r2 = run(io, "scenario", "review", "exp.json", "chain.json",
+    "--request-id", "rev-2", "--verdict", "cant-tell");
+  assert.equal(r2.body.correctsRevision, 2, "correction travels, original stays");
+  const chain = JSON.parse(io.files["chain.json"]);
+  assert.equal(chain[1].kind, "review");
+  assert.equal(chain[1].payload.reveal_sha256, r1.body.revealSha256);
+  assert.equal(chain[2].payload.corrects_revision, 2);
+
+  // API mode posts the same fields; empty review fails before any request.
+  const api = fakeApi(() => ({
+    status: 200,
+    body: { ok: true, data: { scenarioId: "scn-1", revision: 3, replayed: false } },
+  }));
+  const pin = "b".repeat(64);
+  const posted = await runApi(api, "scenario", "review", "--api", "https://mogmine.test",
+    "--scenario", "scn-1", "--request-id", "rev-9", "--expected-revision", "2",
+    "--response-revision", "1", "--reveal-sha256", pin, "--verdict", "pass-next-time");
+  assert.equal(posted.exitCode, 0);
+  assert.equal(api.calls[0].url, "https://mogmine.test/api/v1/scenario/scn-1/review");
+  assert.deepEqual(api.calls[0].body, {
+    requestId: "rev-9", expectedRevision: 2, responseRevision: 1,
+    revealSha256: pin, verdict: "pass-next-time",
+  });
+  const refused = await runApi(api, "scenario", "review", "--api", "https://mogmine.test",
+    "--scenario", "scn-1", "--request-id", "rev-10", "--expected-revision", "3",
+    "--response-revision", "1", "--reveal-sha256", pin);
+  assert.equal(refused.body.code, "bad_review");
+  assert.equal(api.calls.length, 1, "no request sent for an empty review");
+});

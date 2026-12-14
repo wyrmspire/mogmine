@@ -10,6 +10,7 @@
 // fails closed as unavailable — no reveal bytes can leak through here.
 import { geometryIssues, geometryReadout, snapToTick } from "../chart-svg/drag-handles.ts";
 import { parseScenarioExport, RESPONSE_ACTIONS } from "../scenario/persistence.ts";
+import { buildReviewPayload, REVIEW_VERDICTS } from "../scenario/review-submit.ts";
 import { appendRevisionRpc, importScenario, listScenarios, revealScenarioRpc, showScenario } from "../scenario/server-gate.ts";
 import type { GateResult } from "../scenario/server-gate.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
@@ -129,7 +130,7 @@ async function readBody(req: Request): Promise<{ ok: true; body: unknown } | { o
  */
 export async function handleScenarioRequest(
   req: Request,
-  command: "answer" | "reveal" | "import" | "show" | "list",
+  command: "answer" | "reveal" | "review" | "import" | "show" | "list",
   scenarioId: string | null,
   options: ScenarioRequestOptions = {},
 ): Promise<Response> {
@@ -247,6 +248,58 @@ export async function handleScenarioRequest(
     if (!body.ok) {
       await audit(body.response.status, "invalid");
       return respond(body.response);
+    }
+    if (command === "review") {
+      // Learning half over the API: identical payload to the route form and
+      // the CLI (review-submit.ts), pinned to the gate answer + seal pin the
+      // reveal returned. Empty reviews refuse before any RPC.
+      const b = isRecord(body.body) ? body.body : {};
+      const { requestId, expectedRevision, note, verdict, responseRevision, revealSha256, correctsRevision } = b;
+      if (typeof requestId !== "string" || !requestId || requestId.length > 200) {
+        await audit(422, "missing_request_id");
+        return respond(fail(422, "invalid", "missing_request_id", "requestId is required (<=200 chars, idempotency)"));
+      }
+      if (!Number.isInteger(expectedRevision) || (expectedRevision as number) < 0) {
+        await audit(422, "bad_expected_revision");
+        return respond(fail(422, "invalid", "bad_expected_revision", "expectedRevision must be a non-negative integer"));
+      }
+      if (note !== undefined && typeof note !== "string") {
+        await audit(422, "bad_note");
+        return respond(fail(422, "invalid", "bad_note", "note must be a string"));
+      }
+      if (verdict !== undefined && !(REVIEW_VERDICTS as readonly string[]).includes(verdict as string)) {
+        await audit(422, "bad_verdict");
+        return respond(fail(422, "invalid", "bad_verdict", `verdict must be one of ${REVIEW_VERDICTS.join("/")}`));
+      }
+      const built = buildReviewPayload({
+        note: note as string | undefined, verdict: verdict as never,
+        responseRevision: responseRevision as number,
+        revealSha256: typeof revealSha256 === "string" ? revealSha256 : "",
+        correctsRevision: correctsRevision as number | undefined,
+      });
+      if (!built.ok) {
+        await audit(422, "bad_review");
+        return respond(fail(422, "invalid", "bad_review", built.error));
+      }
+      const gate = await appendRevisionRpc(ctx.db, {
+        scenarioId, expectedRevision: expectedRevision as number,
+        requestId, kind: "review", payload: built.payload,
+      });
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk({
+        scenarioId,
+        revision: gate.value.revision,
+        replayed: gate.value.replayed,
+        payloadSha256: gate.value.payloadSha256,
+        responseRevision,
+        revealSha256,
+        correctsRevision: built.payload.corrects_revision ?? null,
+      }));
     }
     const parsed = parseAnswer(body.body);
     if (!parsed.ok) {

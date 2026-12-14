@@ -147,6 +147,44 @@ export const SCENARIO_OPENAPI_PATHS: Record<string, unknown> = {
       },
     },
   },
+  "/scenario/{id}/review": {
+    parameters: [idParam],
+    post: {
+      operationId: "reviewScenario",
+      summary: "Append a review revision after reveal (the lesson, pinned to gate answer and seal)",
+      description:
+        "Body: { requestId (idempotency, required), expectedRevision, responseRevision (the answer " +
+        "that opened the reveal gate), revealSha256 (pin of the sealed outcome shown), note?, " +
+        "verdict?: take-again|pass-next-time|cant-tell, correctsRevision? }. A review with no note " +
+        "and no verdict is refused; a second review corrects the first, never edits it. The stored " +
+        "payload matches the route form and the mog CLI byte for byte, so hashes agree across modes.",
+      "x-mogmine-scope": "write",
+      requestBody: {
+        required: true,
+        description: "{ requestId, expectedRevision, responseRevision, revealSha256, note?, verdict?, correctsRevision? }",
+        content: json({
+          type: "object", additionalProperties: false,
+          required: ["requestId", "expectedRevision", "responseRevision", "revealSha256"],
+          properties: {
+            requestId: { type: "string", maxLength: 200 },
+            expectedRevision: { type: "integer", minimum: 0 },
+            responseRevision: { type: "integer", minimum: 1 },
+            revealSha256: { type: "string", pattern: "^[0-9a-f]{64}$" },
+            note: { type: "string", maxLength: 4000 },
+            verdict: { type: "string", enum: ["take-again", "pass-next-time", "cant-tell"] },
+            correctsRevision: { type: "integer", minimum: 1 },
+          },
+        }),
+      },
+      responses: {
+        "200": {
+          description: "{ scenarioId, revision, replayed, payloadSha256, responseRevision, revealSha256, correctsRevision }.",
+          content: json(ok),
+        },
+        ...errors([400, 401, 403, 409, 413, 422, 429, 500, 503]),
+      },
+    },
+  },
   "/scenario/{id}/reveal": {
     parameters: [idParam],
     post: {
