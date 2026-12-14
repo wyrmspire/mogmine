@@ -153,5 +153,18 @@ overwritten, and `--api-url` is a usage error (no runner endpoint; the
 pipeline runs where the bars are). Verified end to end: a runner export
 validates and packs here with identical pins.
 
+## Implemented: correction travels in the drill route (2026-12-13)
+
+The `/scenario` drill no longer treats the first answer as the last word:
+after the reveal, **Correct it** appends a new response revision naming
+`corrects_revision` (the latest response), with the same hash chain,
+request-id idempotency, and card pin as the original — a retry replays
+rather than correcting the correction, and the same request id with
+different content conflicts. The reveal returns the original answer and
+result untouched plus every correction in landing order, so any consumer
+sees both and the order; corrections never reopen the card or move the
+reveal gate. Server: `DrillDesk.correct` + `correctCard` action; UI reuses
+the call buttons, tick nudges, and note field in the reveal rail.
+
 Not yet: journal export from the original sketch.
 No journal writes, no live data in this slice.

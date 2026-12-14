@@ -15,7 +15,11 @@ const HELD_BACK_FROM = Date.parse("2026-08-30T22:00:00Z");
 
 export interface DrillProgress { answered: number; total: number }
 export type NextCard = { card: DrillCard | null; progress: DrillProgress };
-export interface DrillReveal { answer: DrillAnswer; result: DrillResult; hidden5: Candle[]; hour: { up: number; down: number } | null }
+export interface DrillReveal {
+  answer: DrillAnswer; result: DrillResult; hidden5: Candle[]; hour: { up: number; down: number } | null;
+  /** Corrections in the order they landed. The original answer above never changes. */
+  corrections: DrillAnswer[];
+}
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: string };
 
 type Env = Record<string, string | undefined>;
@@ -99,6 +103,32 @@ export class DrillDesk {
     return { ok: true, value: { replayed: saved.replayed } };
   }
 
+  /**
+   * A correction after the reveal: appended as a new response revision naming
+   * the revision it corrects (docs/44, correction travels). The original
+   * answer stays first in the chain and keeps gating the reveal; retrying the
+   * same request replays instead of correcting the correction.
+   */
+  correct(id: string, requestId: string, raw: unknown): Reply<{ replayed: boolean; revision: number; correctsRevision: number }> {
+    const card = this.card(id);
+    if (!card) return { ok: false, error: "That card doesn't exist." };
+    const parsed = parseAnswer(raw);
+    if (!parsed.ok) return parsed;
+    const chain = this.chains().get(id) ?? [];
+    if (!revealGate(chain).allowed) return { ok: false, error: "Answer first — a correction comes after your first answer." };
+    const prior = chain.find((r) => r.requestId === requestId);
+    const latest = [...chain].reverse().find((r) => r.kind === "response")!;
+    const correctsRevision = typeof prior?.payload.corrects_revision === "number"
+      ? prior.payload.corrects_revision : latest.revision;
+    const saved = appendRevision(chain, {
+      scenarioId: id, expectedRevision: chain.length, requestId, kind: "response",
+      payload: { ...parsed.value, card_sha256: canonicalSha256(card), decision_at: card.decisionAt, last_price: card.lastPrice, corrects_revision: correctsRevision },
+    });
+    if (!saved.ok) return { ok: false, error: saved.message };
+    if (!saved.replayed) this.write(saved.revision);
+    return { ok: true, value: { replayed: saved.replayed, revision: saved.revision.revision, correctsRevision } };
+  }
+
   /** What happened next. Refused until an answer is on disk. */
   reveal(id: string): Reply<DrillReveal> {
     const card = this.card(id);
@@ -108,8 +138,15 @@ export class DrillDesk {
     if (!gate.allowed) return { ok: false, error: "Answer first, then you can see what happened." };
     const parsed = parseAnswer(chain[gate.responseRevision - 1].payload);
     if (!parsed.ok) return parsed;
+    const corrections: DrillAnswer[] = [];
+    for (const rev of chain) {
+      if (rev.kind !== "response" || typeof rev.payload.corrects_revision !== "number") continue;
+      const fixed = parseAnswer(rev.payload);
+      if (!fixed.ok) return fixed;
+      corrections.push(fixed.value);
+    }
     const hidden = hiddenBars(this.bars, card.decisionAt);
-    return { ok: true, value: { answer: parsed.value, result: replayAnswer(parsed.value, hidden, card.lastPrice), hidden5: aggregate(hidden, 5), hour: nextHour(hidden, card.lastPrice) } };
+    return { ok: true, value: { answer: parsed.value, result: replayAnswer(parsed.value, hidden, card.lastPrice), hidden5: aggregate(hidden, 5), hour: nextHour(hidden, card.lastPrice), corrections } };
   }
 }
 

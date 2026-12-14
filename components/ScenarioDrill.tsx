@@ -2,7 +2,7 @@
 // Quick drill (docs/39 thin slice): one stopped moment, your trade or your pass, then what happened. Next.
 // Studio fusion layout: chart card left, execution rail right, one screen on desktop. Engine unchanged.
 import { useEffect, useMemo, useRef, useState } from "react";
-import { answerCard, nextCard } from "@/app/scenario/actions";
+import { answerCard, correctCard, nextCard } from "@/app/scenario/actions";
 import { applyDrag, geometryReadout } from "@/lib/chart-svg/drag-handles";
 import type { DragHandleKind, TradeGeometry } from "@/lib/chart-svg/drag-handles";
 import { DRILL_READS, DRILL_SYMBOL, DRILL_TICK, ORDER_LIFE_MIN, orderKind, parseAnswer, startingGeometry } from "@/lib/scenario/drill";
@@ -76,7 +76,9 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reveal, setReveal] = useState<DrillReveal | null>(null);
+  const [correcting, setCorrecting] = useState(false);
   const pending = useRef<{ id: string; body: string } | null>(null);
+  const pendingFix = useRef<{ id: string; body: string } | null>(null);
 
   const width = size?.width ?? null;
   const bigH = size ? Math.round((size.height - CHART_GAP) * 0.39) : 230;
@@ -120,6 +122,34 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
     try {
       const reply = await answerCard(card.id, pending.current.id, draft.value);
       if (reply.ok) { setCross(null); setReveal(reply.value); onAnswered(); window.scrollTo({ top: 0 }); } else setError(reply.error);
+    } catch { setError("Couldn't confirm the save. Press it again."); }
+    setSaving(false);
+  };
+
+  /** Start a correction from the answer on record; saving appends it, the original stays. */
+  const startCorrecting = () => {
+    if (!reveal) return;
+    setAction(reveal.answer.action);
+    setNote("");
+    setRead(reveal.answer.read);
+    if ("entry" in reveal.answer) {
+      const g = { side: reveal.answer.action, entry: reveal.answer.entry, stop: reveal.answer.stop, target: reveal.answer.target };
+      move(g);
+      settle(g);
+    }
+    setError(null);
+    setCorrecting(true);
+  };
+  const submitCorrection = async () => {
+    const draft = parseAnswer(trade ? { action, entry: trade.entry, stop: trade.stop, target: trade.target, note, read } : { action, note, read });
+    if (!draft.ok) { setError(draft.error); return; }
+    const body = JSON.stringify(draft.value);
+    if (pendingFix.current?.body !== body) pendingFix.current = { id: crypto.randomUUID(), body };
+    setSaving(true);
+    setError(null);
+    try {
+      const reply = await correctCard(card.id, pendingFix.current.id, draft.value);
+      if (reply.ok) { setReveal(reply.value); setCorrecting(false); } else setError(reply.error);
     } catch { setError("Couldn't confirm the save. Press it again."); }
     setSaving(false);
   };
@@ -209,6 +239,34 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
             <Result reveal={reveal} />
             {reveal.answer.read && <p className="scn-note muted">Your read: {reveal.answer.read}.</p>}
             {reveal.answer.note && <p className="scn-note muted">You said: &ldquo;{reveal.answer.note}&rdquo;</p>}
+            {reveal.corrections.map((fix, i) => (
+              <p key={i} className="scn-note muted">Correction: {describeAnswer(fix)}{fix.note && <> — &ldquo;{fix.note}&rdquo;</>}</p>
+            ))}
+            {correcting ? (
+              <>
+                <div className="scn-actions" role="group" aria-label="Your corrected call">
+                  {ACTIONS.map(([key, label]) => <button key={key} type="button" className={key} aria-pressed={action === key} onClick={() => pick(key)}>{label}</button>)}
+                </div>
+                {trade && readout && (
+                  <div className="scn-nudge">
+                    <div className="scn-steps">
+                      <div className="scn-pick" role="group" aria-label="Price to move">
+                        {HANDLES.map(([key, label]) => <button key={key} type="button" aria-pressed={selected === key} onClick={() => setSelected(key)}>{label}</button>)}
+                      </div>
+                      <button type="button" className="scn-step" onClick={() => nudge(-1)} aria-label={`${selected} down one tick`}>▼</button>
+                      <button type="button" className="scn-step" onClick={() => nudge(1)} aria-label={`${selected} up one tick`}>▲</button>
+                    </div>
+                    <p className="scn-readout num">Risk {pts(readout.riskPoints ?? 0)} · Reward {pts(readout.rewardPoints ?? 0)}</p>
+                  </div>
+                )}
+                <textarea className="scn-text" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="What changed your mind? (optional)" aria-label="What changed your mind? Optional note" />
+                {error && <p role="alert" className="negative">{error}</p>}
+                <button type="button" className="scn-lock" onClick={submitCorrection} disabled={!action || saving}>{saving ? "Saving…" : "Save correction"}</button>
+                <button type="button" className="scn-guide-btn" onClick={() => setCorrecting(false)}>Cancel</button>
+              </>
+            ) : (
+              <button type="button" className="scn-guide-btn" onClick={startCorrecting}>Correct it</button>
+            )}
             <div className="scn-rail-foot">
               {nextError && <p role="alert" className="negative">{nextError}</p>}
               <button type="button" className="scn-lock" onClick={onNext} disabled={loading}>{loading ? "Loading…" : "Next one"}</button>
@@ -266,6 +324,10 @@ function DrillCardView({ card, onNext, onAnswered, loading, nextError }: { card:
     </div>
   );
 }
+
+const describeAnswer = (a: DrillAnswer) =>
+  "entry" in a ? `${a.action} ${price(a.entry)}, stop ${price(a.stop)}, target ${price(a.target)}`
+    : a.action === "wait" ? "wait" : "no trade";
 
 function Result({ reveal: { answer, result, hour } }: { reveal: DrillReveal }) {
   const { points, r, best, outcome } = result;

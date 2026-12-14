@@ -135,6 +135,29 @@ test("desk: no reveal before a saved answer, retries are safe, answers are final
   assert.ok(new DrillDesk(bars, file).reveal(second.card.id).ok, "a cut-short line does not swallow the next one");
 });
 
+test("desk: a correction travels beside the original, never replaces it, and retries replay", () => {
+  const file = join(mkdtempSync(join(tmpdir(), "drill-")), "answers.jsonl");
+  const desk = new DrillDesk(week(), file);
+  const { card } = desk.next();
+  assert.ok(card);
+  assert.ok(!desk.correct(card.id, "c0", { action: "wait" }).ok, "no correction before a first answer");
+  assert.ok(desk.answer(card.id, "r1", { action: "no-trade", note: "chop" }).ok);
+  assert.deepEqual(desk.correct(card.id, "c1", { action: "wait", note: "should have waited for the retest" }),
+    { ok: true, value: { replayed: false, revision: 2, correctsRevision: 1 } });
+  assert.deepEqual(desk.correct(card.id, "c1", { action: "wait", note: "should have waited for the retest" }),
+    { ok: true, value: { replayed: true, revision: 2, correctsRevision: 1 } }, "retry replays, does not correct the correction");
+  assert.ok(!desk.correct(card.id, "c1", { action: "no-trade" }).ok, "same request id, different content conflicts");
+  assert.deepEqual(desk.correct(card.id, "c2", { action: "no-trade", note: "no — pass was right" }),
+    { ok: true, value: { replayed: false, revision: 3, correctsRevision: 2 } });
+  const shown = new DrillDesk(week(), file).reveal(card.id);
+  assert.ok(shown.ok);
+  assert.equal(shown.value.answer.note, "chop", "original answer untouched");
+  assert.deepEqual(shown.value.corrections.map((c) => c.note),
+    ["should have waited for the retest", "no — pass was right"]);
+  const after = desk.next();
+  assert.ok(after.card && after.card.id !== card.id && after.progress.answered === 1, "corrections do not reopen the card");
+});
+
 test("the drill is off unless a local bar file is named, and never on Vercel; held-back bars are dropped", () => {
   assert.equal(drillEnabled({}), false);
   assert.equal(drillEnabled({ MOGMINE_SCENARIO_BARS: "x" }), true);
