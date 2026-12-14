@@ -54,7 +54,7 @@ export function ScenarioDrill({ first }: { first: NextCard }) {
     setLoading(false);
   };
   return (
-    <div className="page scn">
+    <div>
       <div className="scn-head"><h1>What would you do here?</h1><span className="muted num">{Math.max(done, progress.answered)} of {progress.total} done</span></div>
       {card
         ? <DrillCardView key={card.id} card={card} onNext={advance} onAnswered={() => setDone(progress.answered + 1)} loading={loading} nextError={error} />

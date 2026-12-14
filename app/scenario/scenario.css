@@ -146,3 +146,16 @@
   .scn-stats span { font-size: 0.5625rem; letter-spacing: 0.02em; }
   .scn-ohlcv { gap: 4px 10px; font-size: 0.75rem; }
 }
+
+/* Inbox (docs/45 first slice): identity + revision state, grouped by ask. */
+.scn-inbox { padding: 4px 2px 14px; }
+.scn-inbox-note { color: var(--text-muted); font-size: 0.875rem; padding: 8px 2px; }
+.scn-inbox-group h2 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); padding: 10px 2px 6px; }
+.scn-inbox-group ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.scn-inbox-group li {
+  display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline;
+  border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-surface); padding: 10px 14px;
+  font-size: 0.875rem;
+}
+.scn-inbox-id { font-weight: 700; overflow-wrap: anywhere; }
+.scn-inbox-meta { margin-left: auto; color: var(--text-muted); font-size: 0.75rem; white-space: nowrap; }

@@ -166,5 +166,17 @@ sees both and the order; corrections never reopen the card or move the
 reveal gate. Server: `DrillDesk.correct` + `correctCard` action; UI reuses
 the call buttons, tick nudges, and note field in the reveal rail.
 
+## Implemented: route inbox (2026-12-13)
+
+`/scenario` now always renders the inbox (docs/45 first slice): imported
+scenarios grouped **Needs your call** (revision 0) then **Answered**, with
+corrections counted from later revisions — identity + revision state only,
+read under the signed-in owner's RLS (`components/ScenarioInbox.tsx` +
+pure `lib/scenario/inbox-view.ts`; the route cannot reuse server-gate,
+which pulls `node:crypto`). Until the docs/43 migration is applied it
+shows an honest "storage isn't live yet" state instead of an empty list,
+and a malformed row hides the list (fail closed). The local drill joins
+the same page only where a bar file is named; it no longer 404s the route.
+
 Not yet: journal export from the original sketch.
 No journal writes, no live data in this slice.
