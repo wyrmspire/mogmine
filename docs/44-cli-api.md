@@ -313,3 +313,19 @@ valid pins/note fails the whole record closed. Until the docs/43
 migration is applied (owner call) the API endpoint fails closed like the
 rest. Next: a research-idea prompt on the card after reveal, or fresh
 random-moment sampling for the drill.
+
+## Implemented: research-idea prompt on the card after reveal (2026-12-14)
+
+The revealed card now closes the loop visually: under Chris's review
+form, `components/ScenarioResearchPrompt.tsx` shows a copyable prompt
+(`lib/scenario/research-prompt.ts`, pure/client-safe) carrying the exact
+pins — scenario id, the answer revision that opened the seal, and the
+`reveal_sha256` — plus the two CLI-wrapping-API commands an agent needs:
+`scenario record --api` first (his call, corrections, review, existing
+ideas, head revision), then `scenario note --api` with those pins,
+`--author <your name>` and `--corrects-revision` for correcting its own
+earlier idea. The prompt instructs challenge over agreement and keeps
+judgment separate from outcome; it saves nothing itself, so Chris never
+authors an agent note and no idea can float free of the answer/seal pair.
+A malformed id (restricted to a shell-safe charset) or pin fails closed
+and renders nothing. Next: fresh random-moment sampling for the drill.

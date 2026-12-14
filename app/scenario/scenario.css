@@ -181,3 +181,7 @@
 .scn-record-head span { color: var(--text-muted); font-size: 0.75rem; }
 .scn-record-line { margin: 2px 0 0; color: var(--text-muted); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .scn-record-note { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Research-idea prompt (docs/44): copyable pinned ask under the review form. */
+.scn-research { display: grid; gap: 8px; justify-items: start; }
+.scn-research-prompt { margin: 0; max-width: 100%; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-inset); padding: 10px 12px; font-size: 0.75rem; line-height: 1.5; }

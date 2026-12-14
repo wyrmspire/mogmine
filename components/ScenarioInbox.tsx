@@ -32,6 +32,7 @@ import { groupInbox, revisionLabel, rowsToInboxItems } from "@/lib/scenario/inbo
 import type { ScenarioInboxItem } from "@/lib/scenario/inbox-view";
 import { parseRevealReceipt, revealErrorMessage } from "@/lib/scenario/reveal-view";
 import { ScenarioRecordView } from "./ScenarioRecord";
+import { ScenarioResearchPrompt } from "./ScenarioResearchPrompt";
 import { ScenarioReviewForm } from "./ScenarioReviewForm";
 import type { RevealView } from "@/lib/scenario/reveal-view";
 
@@ -428,6 +429,9 @@ function RevealSection({ card, item, width, onSaved }: {
       <ScenarioReviewForm scenarioId={item.id}
         responseRevision={view.responseRevision}
         revealSha256={view.revealSha256} onSaved={onSaved} />
+      <ScenarioResearchPrompt scenarioId={item.id}
+        responseRevision={view.responseRevision}
+        revealSha256={view.revealSha256} />
     </div>
   );
 }
