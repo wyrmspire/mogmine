@@ -19,6 +19,8 @@ export interface RenderReport {
   /** The opening range as drawn, when the layer was requested and a range exists. `complete`
    * false means the picture's range is developing or gappy and is labelled "(incomplete)". */
   openingRange: { minutes: 15 | 30; complete: boolean } | null;
+  /** The price plot in px, set on every render, so an overlay shares the picture's own scale (docs/42 drag handles). */
+  plot?: { left: number; right: number; top: number; bottom: number; firstX: number; step: number; lastBarX: number };
 }
 
 export function emptyReport(): RenderReport {

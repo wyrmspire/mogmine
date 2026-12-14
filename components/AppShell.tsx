@@ -92,6 +92,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
   const badgeForItem = (item: (typeof nav)[number]) => (item === home ? homeBadge : item.href === "/journal" ? journalBadge : item.href === "/review" ? reviewBadge : null);
 
+  // The drill is one thing at a time: no menus, account picker or add button around it.
+  if (pathname === "/scenario") {
+    return (
+      <div className="shell shell-bare">
+        <Link href="/" className="shell-back">← MogMine</Link>
+        <main id="main-content" tabIndex={-1}>{children}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">Skip to main content</a>

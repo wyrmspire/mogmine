@@ -49,6 +49,12 @@ export interface RenderOptions {
   warmup?: readonly Candle[];
   /** Filled with layout measurements while rendering. */
   report?: RenderReport;
+  /** Empty bar slots after the last bar: room to place a trade on a chart that ends at "now" (docs/42). */
+  futureSlots?: number;
+  /** Extra prices the scale must cover without drawing them, for example drag handles drawn by an overlay. */
+  scalePrices?: readonly number[];
+  /** Short header (symbol, timeframe, forming bar) so a phone-width chart's header never runs into its legend. */
+  compactHeader?: boolean;
 }
 
 /** Render one chart. `candles` must be sorted archived bars inside the document window. */
@@ -63,7 +69,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // Scale-setting marks: position prices (entry, stop, target, exit and the trade grammar). Annotations are
   // NOT marks: a far one must not compress the price action — it draws as an edge marker instead (layers.ts).
   // Levels and shelf spans are not marks either, but they stretch the domain within a cap — see below.
-  const marks = [...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit,
+  const marks = [...(options.scalePrices ?? []), ...(layers.positions ?? []).flatMap((p) => [p.entry, p.stop, p.target, p.exit,
     ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
 
@@ -78,7 +84,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const candleBottom = priceBottom - overlayH;
 
   const n = bars.length;
-  const step = (right - left) / Math.max(1, n);
+  const step = (right - left) / Math.max(1, n + Math.max(0, options.futureSlots ?? 0));
   const xs = bars.map((_, i) => left + (i + 0.5) * step);
   const lows = [...bars.map((b) => b.low), ...marks];
   const highs = [...bars.map((b) => b.high), ...marks];
@@ -120,6 +126,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   report.coreHigh = bars.length ? Math.max(...bars.map((b) => b.high)) : 0;
   report.scaleLow = lo;
   report.scaleHigh = hi;
+  report.plot = { left, right, top, bottom: candleBottom, firstX: left + step / 2, step, lastBarX: n ? xs[n - 1] + step / 2 : left };
   const y = (p: number) => top + ((hi - p) / (hi - lo)) * (candleBottom - top);
   const xAt = (ms: number) => {
     const i = barIndexAt(bars, ms);
@@ -273,7 +280,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const first = bars[0];
   const last = bars[n - 1];
   const formingNote = doc.forming_bar_elapsed_minutes !== undefined ? ` · forming ${doc.forming_bar_elapsed_minutes}m/${doc.timeframe}` : "";
-  const sub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
+  const sub = n && options.compactHeader ? `${symbol} · ${doc.timeframe}${formingNote ? ` · ${doc.forming_bar_elapsed_minutes} min in` : ""}` : n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
   const head = [
     doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
     `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,
@@ -281,7 +288,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   let lx = right;
   for (const [name, color, dash] of [...legend].reverse()) {
     const wText = name.length * 6.4;
-    lx -= wText + 30;
+    lx -= wText + (options.compactHeader ? 40 : 30);
     head.push(`<line x1="${fx(lx)}" y1="${doc.title ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
       + `<text x="${fx(lx + 23)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
   }
