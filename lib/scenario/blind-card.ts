@@ -10,7 +10,7 @@
 // is his own read of the tape, not agreement with the machine. Only
 // decision-time facts travel: visible bars, the swept level's name/price,
 // and the reference close.
-import { aggregate } from "./drill.ts";
+import { aggregate, attachCardSource1m } from "./drill.ts";
 import type { DrillCard, DrillLevel } from "./drill.ts";
 import type { Candle } from "../trades.ts";
 
@@ -80,7 +80,7 @@ export function blindToDrillCard(id: string, blind: unknown): DrillCard | null {
   if (!bars5.length || !bars15.length) return null;
   const recent = bars5.slice(-12);
   const into = (decisionAt / 60_000) % 15;
-  return {
+  const card: DrillCard = {
     id,
     decisionAt,
     lastPrice,
@@ -91,4 +91,6 @@ export function blindToDrillCard(id: string, blind: unknown): DrillCard | null {
     recap: [], // recap lines are computed from 1m session bars; imported cards don't fake them
     typicalRange: recent.reduce((sum, b) => sum + b.high - b.low, 0) / recent.length,
   };
+  if (timeframe === 1) attachCardSource1m(card, base);
+  return card;
 }

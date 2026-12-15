@@ -111,6 +111,14 @@ export function findDecision(bars: readonly Candle[], date: string, prevDate: st
   return null;
 }
 
+const card1mSources = new WeakMap<DrillCard, readonly Candle[]>();
+export function attachCardSource1m(card: DrillCard, bars1m: readonly Candle[]): void {
+  card1mSources.set(card, bars1m);
+}
+export function cardSource1m(card: DrillCard): readonly Candle[] | undefined {
+  return card1mSources.get(card);
+}
+
 /** The card for one decision. Bars are cut at `at` before anything is computed, so nothing later can leak in. */
 export function buildCard(bars: readonly Candle[], id: string, at: number, levels: DrillLevel[]): DrillCard {
   const seen = bars.slice(0, barIndexAt(bars, at - 1) + 1);
@@ -119,12 +127,14 @@ export function buildCard(bars: readonly Candle[], id: string, at: number, level
   const bars15 = tail(15, BARS_SENT["15m"]);
   const into = (at / MIN) % 15;
   const recent = bars5.slice(-12);
-  return {
+  const card: DrillCard = {
     id, decisionAt: at, lastPrice: seen[seen.length - 1].close, bars5, bars15, levels,
     recap: buildRecap(seen, MAX_OPEN_GAP),
     forming15: into === 0 ? null : into,
     typicalRange: recent.reduce((sum, b) => sum + b.high - b.low, 0) / Math.max(1, recent.length),
   };
+  attachCardSource1m(card, seen);
+  return card;
 }
 
 /** Every day in the archive that has a card, in a fixed shuffled order so neighbouring days are not back to back. */

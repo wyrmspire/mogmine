@@ -55,6 +55,10 @@ export interface RenderOptions {
   scalePrices?: readonly number[];
   /** Short header (symbol, timeframe, forming bar) so a phone-width chart's header never runs into its legend. */
   compactHeader?: boolean;
+  /** Require full session history from Globex open before drawing VWAP; otherwise surface cant-tell. */
+  requireFullSessionVwap?: boolean;
+  /** Optional 1m source bars for exact timeframe-invariant VWAP projection. */
+  source1m?: readonly Candle[];
 }
 
 /** Render one chart. `candles` must be sorted archived bars inside the document window. */
@@ -244,21 +248,29 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (levels.linesSvg) clipped.push(levels.linesSvg);
   const legend: Array<[string, string, string]> = [];
   const warm = [...(options.warmup ?? [])].sort((a, b) => a.time - b.time);
-  const series = computeIndicators(warm, bars, layers, hasRealVolume(bars), doc.timeframe);
+  const series = computeIndicators(warm, bars, layers, hasRealVolume(bars), doc.timeframe, {
+    requireFullSessionVwap: options.requireFullSessionVwap,
+    source1m: options.source1m,
+  });
   if (layers.vwap_bands && series.vwapBands) {
     for (const [key, opacity] of [["upper1", "0.65"], ["lower1", "0.65"], ["upper2", "0.3"], ["lower2", "0.3"]] as const) {
       clipped.push(`<path class="vwap-band" d="${linePath(xs, series.vwapBands.map((point) => point?.[key] ?? null), y)}" fill="none" stroke="${t.vwap}" stroke-width="0.75" stroke-opacity="${opacity}"/>`);
     }
   }
   if (series.vwap) {
-    clipped.push(`<path class="vwap" d="${linePath(xs, series.vwap, y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
-    legend.push(["VWAP", t.vwap, ""]);
+    const vwapCantTell = options.requireFullSessionVwap && series.vwapCoverage?.status === "cant-tell";
+    if (!vwapCantTell) {
+      clipped.push(`<path class="vwap" d="${linePath(xs, series.vwap, y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
+    }
+    legend.push([vwapCantTell ? "VWAP (cant-tell)" : "VWAP", t.vwap, ""]);
   }
   (layers.ema ?? []).forEach((period, k) => {
     const color = t.ema[k % t.ema.length];
     const dash = ["", "5 3", "2 2", "8 3 2 3", "1 3", "10 4"][k % 6];
     clipped.push(`<path class="ema" d="${linePath(xs, series.ema[k].values, y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
-    legend.push([`EMA ${period}`, color, dash]);
+    const cov = series.emaCoverage[k];
+    const emaCantTell = options.requireFullSessionVwap && cov?.status === "cant-tell";
+    legend.push([emaCantTell ? `EMA ${period} (cant-tell ${cov.barsAvailable}/${cov.barsRequired})` : `EMA ${period}`, color, dash]);
   });
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);

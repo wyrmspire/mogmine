@@ -51,45 +51,132 @@ export function selectWarmup(prior: readonly Candle[], firstVisible: number, nee
   const from = anchor !== undefined && need.emaBars > 0 ? Math.min(anchor, ...(need.vwap ? [sessionOpenOf(firstVisible)] : [])) : Math.min(...starts);
   const emaMet = need.emaBars === 0 || sorted.length >= need.emaBars;
   const weekMet = weekOpen === undefined || (sorted.length > 0 && sorted[0].time <= weekOpen);
-  return { bars: sorted.filter((b) => b.time >= from), complete: emaMet && weekMet };
+  const vwapMet = !need.vwap || firstVisible <= sessionOpenOf(firstVisible) || (sorted.length > 0 && sorted[0].time <= sessionOpenOf(firstVisible));
+  return { bars: sorted.filter((b) => b.time >= from), complete: emaMet && weekMet && vwapMet };
+}
+
+export interface IndicatorCoverage {
+  status: "complete" | "cant-tell";
+  reason?: "session-truncated" | "no-volume" | "short-history";
+  sessionOpenMs?: number;
+  firstBarMs?: number;
+  barsAvailable?: number;
+  barsRequired?: number;
+}
+
+export interface ComputeIndicatorOptions {
+  requireFullSessionVwap?: boolean;
+  source1m?: readonly Candle[];
 }
 
 export interface IndicatorSeries {
   vwap: Array<number | null> | null;
   vwapBands: Array<{ upper1: number; lower1: number; upper2: number; lower2: number } | null> | null;
+  vwapCoverage: IndicatorCoverage | null;
   ema: Array<{ period: number; values: Array<number | null> }>;
+  emaCoverage: Array<{ period: number } & IndicatorCoverage>;
 }
 
 /** Engine VWAP band point known at each bar of the stream: one cumulative pass per session date
  * (the engine vwapBandsSeries over that session window), carried forward across bars that emit
  * no point of their own, so a bar holds the last point known by its close. */
-function sessionBandSeries(all: readonly Candle[], barMs: number): Array<VwapBandPoint | null> {
+function sessionBandSeries(all: readonly Candle[], barMs: number, requireFullSession = false): Array<VwapBandPoint | null> {
   const out: Array<VwapBandPoint | null> = all.map(() => null);
   let start = 0;
   for (let i = 1; i <= all.length; i += 1) {
     if (i < all.length && sessionDate(all[i].time) === sessionDate(all[start].time)) continue;
-    const points = vwapBandsSeries(all.slice(start, i), barMs);
-    let p = 0;
-    let last: VwapBandPoint | null = null;
-    for (let j = start; j < i; j += 1) {
-      while (p < points.length && points[p].time <= all[j].time + barMs) { last = points[p]; p += 1; }
-      out[j] = last;
+    const openMs = sessionOpenOf(all[start].time);
+    const truncated = all[start].time > openMs;
+    if (!(requireFullSession && truncated)) {
+      const points = vwapBandsSeries(all.slice(start, i), barMs);
+      let p = 0;
+      let last: VwapBandPoint | null = null;
+      for (let j = start; j < i; j += 1) {
+        while (p < points.length && points[p].time <= all[j].time + barMs) { last = points[p]; p += 1; }
+        out[j] = last;
+      }
     }
     start = i;
   }
   return out;
 }
 
+function projectSource1mBands(
+  source1m: readonly Candle[],
+  visible: readonly Candle[],
+  barMs: number,
+  requireFullSession: boolean,
+): Array<VwapBandPoint | null> {
+  const sorted1m = [...source1m].sort((a, b) => a.time - b.time);
+  const bands1m = sessionBandSeries(sorted1m, 60_000, requireFullSession);
+  const bySession = new Map<string, Array<{ closeMs: number; point: VwapBandPoint | null }>>();
+  for (let i = 0; i < sorted1m.length; i += 1) {
+    const sess = sessionDate(sorted1m[i].time);
+    const list = bySession.get(sess) ?? [];
+    list.push({ closeMs: sorted1m[i].time + 60_000, point: bands1m[i] });
+    bySession.set(sess, list);
+  }
+  return visible.map((bar) => {
+    const list = bySession.get(sessionDate(bar.time));
+    if (!list || list.length === 0) return null;
+    const targetClose = bar.time + barMs;
+    let best: VwapBandPoint | null = null;
+    for (const item of list) {
+      if (item.closeMs <= targetClose) best = item.point;
+      else break;
+    }
+    return best;
+  });
+}
+
+function resolveVwapCoverage(
+  source: readonly Candle[],
+  visible: readonly Candle[],
+  vwapUsable: boolean,
+): IndicatorCoverage {
+  if (!vwapUsable) return { status: "cant-tell", reason: "no-volume" };
+  if (visible.length === 0 || source.length === 0) return { status: "cant-tell", reason: "session-truncated" };
+  const targetSession = sessionDate(visible[visible.length - 1].time);
+  const sessionBars = source.filter((b) => sessionDate(b.time) === targetSession);
+  if (sessionBars.length === 0) return { status: "cant-tell", reason: "session-truncated" };
+  const firstBarMs = Math.min(...sessionBars.map((b) => b.time));
+  const sessionOpenMs = sessionOpenOf(firstBarMs);
+  if (firstBarMs > sessionOpenMs) {
+    return { status: "cant-tell", reason: "session-truncated", sessionOpenMs, firstBarMs };
+  }
+  return { status: "complete", sessionOpenMs, firstBarMs };
+}
+
 /** Indicator values for the visible bars only, computed over warm-up + visible. */
-export function computeIndicators(warmup: readonly Candle[], visible: readonly Candle[], layers: { vwap?: boolean; vwap_bands?: boolean; ema?: number[] }, vwapUsable: boolean, timeframe: keyof typeof TIMEFRAME_MINUTES = "1m"): IndicatorSeries {
+export function computeIndicators(
+  warmup: readonly Candle[],
+  visible: readonly Candle[],
+  layers: { vwap?: boolean; vwap_bands?: boolean; ema?: number[] },
+  vwapUsable: boolean,
+  timeframe: keyof typeof TIMEFRAME_MINUTES = "1m",
+  options: ComputeIndicatorOptions = {},
+): IndicatorSeries {
   const all = [...warmup, ...visible];
   const cut = warmup.length;
   const barMs = TIMEFRAME_MINUTES[timeframe] * 60_000;
-  const bands = (layers.vwap || layers.vwap_bands) && vwapUsable ? sessionBandSeries(all, barMs).slice(cut) : null;
+  const requireFull = Boolean(options.requireFullSessionVwap);
+  const wantsVwap = Boolean(layers.vwap || layers.vwap_bands);
+  const vwapSource = options.source1m?.length ? options.source1m : all;
+  const vwapCoverage = wantsVwap ? resolveVwapCoverage(vwapSource, visible, vwapUsable) : null;
+  const bands = wantsVwap && vwapUsable
+    ? (options.source1m?.length
+      ? projectSource1mBands(options.source1m, visible, barMs, requireFull)
+      : sessionBandSeries(all, barMs, requireFull).slice(cut))
+    : null;
+  const emaPeriods = layers.ema ?? [];
   return {
     vwap: layers.vwap ? (bands?.map((point) => point?.value ?? null) ?? null) : null,
     vwapBands: bands?.map((point) => point ? { upper1: point.upper1, lower1: point.lower1, upper2: point.upper2, lower2: point.lower2 } : null) ?? null,
-    ema: (layers.ema ?? []).map((period) => ({ period, values: emaSeries(all, period).slice(cut).map((point) => point?.value ?? null) })),
+    vwapCoverage,
+    ema: emaPeriods.map((period) => ({ period, values: emaSeries(all, period).slice(cut).map((point) => point?.value ?? null) })),
+    emaCoverage: emaPeriods.map((period) => (all.length >= period
+      ? { period, status: "complete" as const, barsAvailable: all.length, barsRequired: period }
+      : { period, status: "cant-tell" as const, reason: "short-history" as const, barsAvailable: all.length, barsRequired: period })),
   };
 }
 

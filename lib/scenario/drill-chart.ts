@@ -5,7 +5,7 @@ import { renderChartSvg } from "../chart-svg/render.ts";
 import { emptyReport } from "../chart-svg/telemetry.ts";
 import type { RenderReport } from "../chart-svg/telemetry.ts";
 import type { Candle } from "../trades.ts";
-import { DRILL_SYMBOL } from "./drill.ts";
+import { cardSource1m, DRILL_SYMBOL } from "./drill.ts";
 import type { DrillAnswer, DrillCard, DrillResult, DrillTimeframe } from "./drill.ts";
 
 const MIN = 60_000;
@@ -25,7 +25,7 @@ function levelInputs(card: DrillCard, from: number, to: number): NonNullable<Cha
   }));
 }
 
-function draw(doc: ChartDocument, bars: Candle[], warmup: Candle[], extra: { futureSlots?: number; scalePrices?: number[] }, uid: string): DrillPicture {
+function draw(doc: ChartDocument, bars: Candle[], warmup: Candle[], extra: { futureSlots?: number; scalePrices?: number[]; requireFullSessionVwap?: boolean; source1m?: readonly Candle[] }, uid: string): DrillPicture {
   const report = emptyReport();
   const svg = renderChartSvg(doc, bars, { warmup, report, compactHeader: true, ...extra });
   // Several charts share one page, so each keeps its own clip ids.
@@ -44,12 +44,12 @@ export function cardDocument(card: DrillCard, tf: DrillTimeframe, width: number,
     ...(tf === "15m" && card.forming15 !== null ? { forming_bar_elapsed_minutes: card.forming15 } : {}),
     layers: { candles: true, volume: "pane", vwap: true, ema: [200], levels: levelInputs(card, bars[0].time, card.decisionAt) },
   };
-  return { doc, bars, warmup: all.slice(0, cut), futureSlots };
+  return { doc, bars, warmup: all.slice(0, cut), futureSlots, source1m: cardSource1m(card), requireFullSessionVwap: true };
 }
 
 export function cardPicture(card: DrillCard, tf: DrillTimeframe, width: number, height: number, scalePrices: number[]): DrillPicture {
-  const { doc, bars, warmup, futureSlots } = cardDocument(card, tf, width, height);
-  return draw(doc, bars, warmup, { futureSlots, scalePrices }, tf);
+  const { doc, bars, warmup, futureSlots, source1m, requireFullSessionVwap } = cardDocument(card, tf, width, height);
+  return draw(doc, bars, warmup, { futureSlots, scalePrices, source1m, requireFullSessionVwap }, tf);
 }
 
 /** Visible tail, then what happened, decision marked. Shared by the drill
@@ -64,7 +64,7 @@ function afterDocument(card: DrillCard, after: Candle[], width: number, height: 
     symbol: DRILL_SYMBOL, timeframe: "5m", from: iso(bars[0].time), to: iso(to), width, height, decision_at: iso(start),
     layers: { candles: true, volume: "pane", vwap: true, ema: [200], levels: levelInputs(card, bars[0].time, to) },
   };
-  return { doc, bars, warmup: card.bars5.slice(0, cut) };
+  return { doc, bars, warmup: card.bars5.slice(0, cut), source1m: cardSource1m(card), requireFullSessionVwap: true };
 }
 
 /** The chart after answering: some of what was visible, then what happened. The trade is drawn over it by the same overlay that placed it. */
@@ -77,15 +77,15 @@ export function revealDocument(card: DrillCard, result: DrillResult, hidden5: Ca
 
 /** Imported-card reveal: the whole sealed aftermath after the visible tail. */
 export function aftermathPicture(card: DrillCard, aftermath5: Candle[], width: number, height: number): DrillPicture {
-  const { doc, bars, warmup } = afterDocument(card, aftermath5, width, height);
-  return draw(doc, bars, warmup, {}, "aftermath");
+  const { doc, bars, warmup, source1m, requireFullSessionVwap } = afterDocument(card, aftermath5, width, height);
+  return draw(doc, bars, warmup, { source1m, requireFullSessionVwap }, "aftermath");
 }
 
 export interface TradeSpan { from: number; to: number; exit: number | null }
 export function revealPicture(card: DrillCard, answer: DrillAnswer, result: DrillResult, hidden5: Candle[], width: number, height: number): DrillPicture & { span: TradeSpan } {
-  const { doc, bars, warmup } = revealDocument(card, result, hidden5, width, height);
+  const { doc, bars, warmup, source1m, requireFullSessionVwap } = revealDocument(card, result, hidden5, width, height);
   const prices = "entry" in answer ? [answer.entry, answer.stop, answer.target, ...(result.exit !== null ? [result.exit] : [])] : [];
-  const picture = draw(doc, bars, warmup, { scalePrices: prices }, "reveal");
+  const picture = draw(doc, bars, warmup, { scalePrices: prices, source1m, requireFullSessionVwap }, "reveal");
   const x = (ms: number) => picture.plot.firstX + barIndexAt(bars, ms) * picture.plot.step;
   const from = x(result.fillAt ?? card.decisionAt);
   return { ...picture, span: { from, to: result.exitAt === null ? picture.plot.right : Math.max(from + 2, x(result.exitAt)), exit: result.exit } };
