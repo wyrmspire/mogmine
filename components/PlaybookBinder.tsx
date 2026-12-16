@@ -2,7 +2,8 @@
 
 // CD-3b: the binder (docs/23 §5.4).
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useMemo, useState } from "react";
 import { PlaybookCard } from "./PlaybookCard";
 import { PlaybookEvidenceStrip } from "./PlaybookEvidenceStrip";
 import { useDrills } from "@/lib/drills-store";
@@ -22,6 +23,7 @@ import { loadRecipeStore } from "@/lib/strategy-lab/recipes-store";
 import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
 import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
 import { NO_SETUP_ID } from "@/lib/playbooks";
+import { resolvePracticeSetup } from "@/lib/practice-setup";
 
 function openEvidenceVersion(playbook: { version_history?: readonly { version: number }[] } | undefined): number | undefined {
   return playbook?.version_history?.length ? playbook.version_history[playbook.version_history.length - 1].version : undefined;
@@ -47,6 +49,12 @@ export function PlaybookModeTabs({ active }: { active: "binder" | "lab" }) {
 }
 
 export function PlaybookBinder() {
+  return <Suspense fallback={<div className="page binder-page" role="status">Loading playbooks…</div>}><PlaybookBinderContent /></Suspense>;
+}
+
+function PlaybookBinderContent() {
+  const router = useRouter();
+  const params = useSearchParams();
   const journal = useJournal();
   const playbooks = usePlaybooks();
   const { records } = useDrills();
@@ -55,7 +63,7 @@ export function PlaybookBinder() {
   const practice = usePracticeSessionsStore();
   const projectsState = useResearchProjects(DEFAULT_OWNER_USER_ID);
   const labPersistence = useLabPersistence({ getRecipes: () => loadRecipeStore(typeof window === "undefined" ? null : window.localStorage).store, setRecipes: () => {} });
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [localId, setLocalId] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
 
   const view = useMemo(
@@ -68,6 +76,8 @@ export function PlaybookBinder() {
   }, [journal.trades, now, accounts.accounts, prefs]);
   const byId = useMemo(() => new Map(journal.trades.map((trade) => [trade.id, trade])), [journal.trades]);
 
+  const requested = resolvePracticeSetup(params.getAll("setup"), playbooks);
+
   if (!journal.hydrated || !playbooks.hydrated) {
     return (
       <div className="page binder-page" role="status" aria-label="Loading playbooks…">
@@ -77,6 +87,21 @@ export function PlaybookBinder() {
     );
   }
 
+  if (requested.kind === "unavailable") {
+    return (
+      <div className="page binder-page">
+        <PlaybookModeTabs active="binder" />
+        <section className="specular-card card-pad" role="status">
+          <h1>Setup unavailable</h1>
+          <p>This setup is missing or archived. Choose an active playbook from the Binder.</p>
+          <Link className="btn-secondary" href="/playbooks" style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}>All playbooks</Link>
+        </section>
+      </div>
+    );
+  }
+
+  // Plain Binder tiles also include No Setup, which is viewable but never a practice target.
+  const openId = requested.kind === "ready" ? requested.setup.id : localId;
   const open = openId ? view.cards.find((card) => card.playbook_id === openId) : undefined;
   const openPlaybook = openId ? playbooks.playbooks.find((p) => p.id === openId) : undefined;
   const openEvidence = openId
@@ -106,7 +131,7 @@ export function PlaybookBinder() {
         <PlaybookModeTabs active="binder" />
         <div className="page-head">
           <div><span className="eyebrow">Binder</span><h1>{open.name}</h1></div>
-          <button type="button" className="btn-secondary" onClick={() => setOpenId(null)} aria-label="Back to all playbooks in binder" style={{ minHeight: 44 }}>All playbooks</button>
+          <button type="button" className="btn-secondary" onClick={() => requested.kind === "ready" ? router.replace("/playbooks") : setLocalId(null)} aria-label="Back to all playbooks in binder" style={{ minHeight: 44 }}>All playbooks</button>
         </div>
         {openPlaybook && !openPlaybook.archived && open.playbook_id !== NO_SETUP_ID && <Link
           className="btn-primary"
@@ -137,7 +162,7 @@ export function PlaybookBinder() {
               <button
                 type="button"
                 className="specular-card binder-tile"
-                onClick={() => setOpenId(card.playbook_id)}
+                onClick={() => setLocalId(card.playbook_id)}
                 aria-label={`View ${card.name} playbook: ${card.rules.length} ${card.rules.length === 1 ? "rule" : "rules"}, ${tileStats}, ${playbookSampleLine(card)}`}
               >
                 <span className="eyebrow" aria-hidden="true">Playbook</span>
