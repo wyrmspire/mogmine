@@ -75,3 +75,42 @@ test("redraw: previous rides beside the document, never inside it", () => {
   const none = splitChartRequest(BASE);
   assert.equal(none.ok && none.previous, null);
 });
+
+// Review 2026-12-17: opinion can change without any price moving. Each of these
+// reported "nothing moved" in the first cut; the diff must name every one.
+test("redraw: a role flip, dropped known-at and truth change are named", () => {
+  const role = diffChartDocuments(doc(), doc((d) => { d.layers.levels[0].role = "support" as never; }));
+  assert.ok(role.changes.some((c) => c === "first obstacle role resistance -> support"));
+  const known = diffChartDocuments(doc(), doc((d) => { delete (d.layers.levels[0] as Record<string, unknown>).known_at; }));
+  assert.ok(known.changes.some((c) => c.startsWith("first obstacle known-at dropped")));
+  const truth = diffChartDocuments(doc(), doc((d) => { d.layers.positions[0].truth = "hypothetical" as never; }));
+  assert.ok(truth.changes.some((c) => c === "position truth plan -> hypothetical"));
+});
+
+test("redraw: hindsight framing, canonical keys and exits cannot slip in", () => {
+  const base = { ...BASE, levels_at: "entry" } as typeof BASE & { levels_at: string; level_keys?: unknown };
+  const parse = (raw: unknown) => { const p = parseChartDocument(raw); if (!p.ok) throw new Error(p.error); return p.value; };
+  const hindsight = diffChartDocuments(parse(base), parse({ ...base, levels_at: "chart_end" }));
+  assert.ok(hindsight.changes.some((c) => c === "levels resolved at chart_end (was entry)"));
+  const keyed = diffChartDocuments(parse(base), parse({ ...base, level_keys: [{ key: "pdh_rth" }] }));
+  assert.ok(keyed.changes.some((c) => c === "pdh_rth level added"));
+  const exited = diffChartDocuments(doc(), doc((d) => {
+    (d.layers.positions[0] as Record<string, unknown>).exit = 6019;
+    (d.layers.positions[0] as Record<string, unknown>).exit_at = "2026-11-23T16:00:00Z";
+  }));
+  assert.ok(exited.changes.some((c) => c === "exit added at 6,019.00"));
+});
+
+test("redraw: a rewritten note and a duplicate-labelled level are not invisible", () => {
+  const noted = { ...BASE, layers: { ...BASE.layers, annotations: [{ at: "2026-11-23T15:30:00Z", price: 6004, text: "planned dip", truth: "plan" }] } };
+  const parse = (raw: unknown) => { const p = parseChartDocument(raw); if (!p.ok) throw new Error(p.error); return p.value; };
+  const rewritten = JSON.parse(JSON.stringify(noted));
+  rewritten.layers.annotations[0].text = "obvious long, size up";
+  const noteDiff = diffChartDocuments(parse(noted), parse(rewritten));
+  assert.ok(noteDiff.changes.some((c) => c.startsWith("note rewritten:")));
+  const dup = diffChartDocuments(doc(), doc((d) => {
+    d.layers.levels.push({ price: 6030, label: "first obstacle", role: "resistance" } as never);
+  }));
+  assert.ok(dup.changes.some((c) => c === "first obstacle added at 6,030.00"));
+  assert.equal(dup.changes.some((c) => c.includes("->")), false);
+});
