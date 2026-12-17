@@ -25,6 +25,13 @@ test("default warm-up: first point at bar index 101, nulls before, reason when t
   const short = computeQqeMomo(bars(closes.slice(0, 60)));
   assert.equal(short.firstPointIndex, null);
   assert.match(short.unavailableReason ?? "", /warm-up \(60 available\)/);
+  // Boundary: 102 bars is exactly enough (first point index 101), 101 is not,
+  // and the reason names 102, not 103.
+  const exact = computeQqeMomo(bars(closes.slice(0, 102)));
+  assert.equal(exact.firstPointIndex, 101);
+  const oneShort = computeQqeMomo(bars(closes.slice(0, 101)));
+  assert.equal(oneShort.firstPointIndex, null);
+  assert.match(oneShort.unavailableReason ?? "", /at least 102 bars/);
 });
 
 test("constant closes: RSI 50, zero band distance, trailing line on rsi_ma, MoMo up", () => {

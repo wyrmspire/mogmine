@@ -165,17 +165,21 @@ export function computeQqeMomo(
     shortBand[i] = prevShort !== null && rs < prevShort && rs < prevShort ? Math.min(prevShort, newShort) : newShort;
 
     // trend: cross(RSIndex, shortband[1]) -> 1; cross(longband[1], RSIndex) -> -1; else hold.
+    // Pine cross(a, b) is crossover or crossunder: an equality touch on the previous bar
+    // (a[1] == b[1]) still counts when this bar moves through, so compare with <= / >=,
+    // not a strict sign flip. The band series is shifted: b is shortband[1], so the
+    // previous comparison is RSIndex[1] against shortband[2].
     const prev2Long = i > 1 ? longBand[i - 2] : null;
     const prev2Short = i > 1 ? shortBand[i - 2] : null;
-    const signFlip = (now: number | null, before: number | null) =>
-      now !== null && before !== null && now !== 0 && before !== 0 && now > 0 !== before > 0;
+    const pineCross = (now: number | null, before: number | null) =>
+      now !== null && before !== null && ((before <= 0 && now > 0) || (before >= 0 && now < 0));
     if (
       firstPointIndex !== null &&
-      signFlip(prevShort === null ? null : rs - prevShort, prevRs === null || prev2Short === null ? null : prevRs - prev2Short)
+      pineCross(prevShort === null ? null : rs - prevShort, prevRs === null || prev2Short === null ? null : prevRs - prev2Short)
     ) trend = 1;
     else if (
       firstPointIndex !== null &&
-      signFlip(prevLong === null ? null : prevLong - rs, prev2Long === null || prevRs === null ? null : prev2Long - prevRs)
+      pineCross(prevLong === null ? null : prevLong - rs, prev2Long === null || prevRs === null ? null : prev2Long - prevRs)
     ) trend = -1;
 
     const tl = trend === 1 ? (longBand[i] as number) : (shortBand[i] as number);
@@ -190,7 +194,10 @@ export function computeQqeMomo(
       momo: tl > rs ? "down" : "up",
       buyCross: prev !== null && prev.rsiMa <= prev.fastAtrRsiTl && rs > tl,
       sellCross: prev !== null && prev.fastAtrRsiTl <= prev.rsiMa && tl > rs,
-      midCross: prevRs !== null && (prevRs - settings.midBand) * (rs - settings.midBand) < 0,
+      midCross:
+        prevRs !== null &&
+        ((prevRs <= settings.midBand && rs > settings.midBand) ||
+          (prevRs >= settings.midBand && rs < settings.midBand)),
     };
     if (firstPointIndex === null) firstPointIndex = i;
   }
@@ -202,7 +209,7 @@ export function computeQqeMomo(
     firstPointIndex,
     unavailableReason:
       firstPointIndex === null
-        ? `Needs at least ${rsiPeriod + slowFactor + 2 * wilderPeriod} bars for QQEMoMoTV warm-up (${bars.length} available)`
+        ? `Needs at least ${rsiPeriod + slowFactor + 2 * wilderPeriod - 1} bars for QQEMoMoTV warm-up (${bars.length} available)`
         : null,
   };
 }
