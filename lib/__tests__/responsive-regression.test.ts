@@ -9,6 +9,8 @@ const read = (relPath: string) => readFileSync(join(ROOT, relPath), "utf8");
 const globalsCss = read("app/globals.css");
 const chartPolishCss = read("app/chart-polish.css");
 const labCss = read("app/lab.css");
+const studioCss = read("app/studio-shell.css");
+const practiceReview = read("components/PracticeReviewStudio.tsx");
 const runnerScript = read("scripts/check-responsive-regression.mjs");
 
 function extractMediaBlock(css: string, query: string): string {
@@ -97,4 +99,12 @@ test("RM-B10: check-responsive-regression.mjs covers 390x844, 1280x900, all 6 ca
   assert.match(runnerScript, /nav/);
   assert.match(runnerScript, /--screenshots/);
   assert.match(runnerScript, /Playwright is not installed/);
+});
+
+test("look debt: practice-review chart is mobile-designed, never a sideways desktop chart", () => {
+  // Chris 2026-12-16 22:54 CT: a horizontal-scroll chart is not a mobile chart.
+  assert.doesNotMatch(studioCss, /\.studio-chart\{min-width:720px\}/);
+  assert.doesNotMatch(studioCss, /\.studio-canvas\{overflow-x:auto\}/);
+  assert.match(practiceReview, /matchMedia\("\(max-width: 759px\)"\)/);
+  assert.match(practiceReview, /mobile \? 400 : 1200/);
 });

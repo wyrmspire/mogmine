@@ -28,10 +28,16 @@ const CANDLES: readonly (readonly [number, number, number, number])[] = [
 const VOLUMES = [31, 36, 28, 34, 39, 30, 37, 44, 42, 48, 46, 38, 33, 29, 41, 35, 31, 27, 45];
 const PDH = 5992, STOP = 6002.5, REF = 5987.5, OBSTACLE = 5976, TARGET = 5967.5, PDL = 5942;
 
-function SpecimenChart() {
-  const W = 1200, H = 700;
-  const plotL = 58, decisionX = 872, hiddenR = 1028, pillX = 1040;
-  const chartT = 70, chartB = 500, volT = 524, volB = 612;
+function SpecimenChart({ mobile }: { mobile: boolean }) {
+  // Mobile is a design, not a shrink (Chris 2026-12-16 22:54 CT: a
+  // horizontal-scroll chart is not a mobile chart). Phone geometry is
+  // drawn for ~390px: decision, stop, first obstacle and pills all in
+  // frame, no sideways scroll. Desktop geometry is unchanged.
+  const W = mobile ? 400 : 1200, H = mobile ? 640 : 700;
+  const plotL = mobile ? 44 : 58, decisionX = mobile ? 288 : 872;
+  const hiddenR = mobile ? 396 : 1028, pillX = mobile ? 302 : 1040;
+  const chartT = mobile ? 64 : 70, chartB = mobile ? 452 : 500;
+  const volT = mobile ? 476 : 524, volB = mobile ? 560 : 612;
   const lo = 5950, hi = 6020;
   const y = (p: number) => chartT + ((hi - p) / (hi - lo)) * (chartB - chartT);
   const step = (decisionX - plotL) / CANDLES.length;
@@ -46,21 +52,27 @@ function SpecimenChart() {
     { letter: "B", i: 14, price: 6007, chosen: false },
     { letter: "A", i: 18, price: 6001.5, chosen: true },
   ];
+  const pillW = mobile ? 94 : 148, pillH = mobile ? 26 : 30;
+  const pillFont = mobile ? 12 : 15;
   const pill = (label: string, price: number, fill: string, text: string) => (
     <g key={label} fontFamily="ui-monospace, SFMono-Regular, Menlo, monospace">
-      <rect x={pillX} y={y(price) - 15} width={148} height={30} rx={5} fill={fill} />
-      <text x={pillX + 12} y={y(price) + 5} fontSize={15} fontWeight={700} fill={text}>{label}</text>
-      <text x={pillX + 136} y={y(price) + 5} fontSize={15} fontWeight={700} textAnchor="end" fill={text}>{price.toFixed(2)}</text>
+      <rect x={pillX} y={y(price) - pillH / 2} width={pillW} height={pillH} rx={5} fill={fill} />
+      <text x={pillX + (mobile ? 8 : 12)} y={y(price) + 5} fontSize={pillFont} fontWeight={700} fill={text}>{label}</text>
+      <text x={pillX + pillW - (mobile ? 8 : 12)} y={y(price) + 5} fontSize={pillFont} fontWeight={700} textAnchor="end" fill={text}>{price.toFixed(2)}</text>
     </g>
   );
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Synthetic MES 5 minute specimen: sweep and reclaim, PDH level, anchors A B C, decision line with hidden future, stop reference and PDL pills, VWAP wave and volume" className="studio-chart">
+    <svg viewBox={`0 0 ${W} ${H}`} data-mobile={mobile} role="img" aria-label="Synthetic MES 5 minute specimen: sweep and reclaim, PDH level, anchors A B C, decision line with hidden future, stop reference and PDL pills, VWAP wave and volume" className="studio-chart">
       <rect x="0" y="0" width={W} height={H} fill="#101622" />
       {/* faint grid */}
       {[6010, 6000, 5990, 5980, 5970, 5960].map((p) => (
         <g key={p}>
           <line x1={plotL} x2={hiddenR} y1={y(p)} y2={y(p)} stroke="#232e42" strokeWidth="1" />
-          <text x={pillX + 4} y={y(p) + 5} className="studio-chart-axis">{p.toFixed(2)}</text>
+          {mobile ? (
+            <text x={plotL - 5} y={y(p) + 5} textAnchor="end" className="studio-chart-axis">{p}</text>
+          ) : (
+            <text x={pillX + 4} y={y(p) + 5} className="studio-chart-axis">{p.toFixed(2)}</text>
+          )}
         </g>
       ))}
       {[0, 6, 12, 18].map((i) => (
@@ -99,25 +111,32 @@ function SpecimenChart() {
       <circle cx={cx(18)} cy={y(REF)} r="4.5" fill="#101622" stroke="#e8ecf3" strokeWidth="2" />
       {/* decision vertical + hidden future */}
       <line x1={decisionX} x2={decisionX} y1={chartT - 22} y2={volB} stroke="#ffcb72" strokeWidth="1.2" strokeDasharray="4 4" />
-      <text x={decisionX} y={chartT - 34} textAnchor="middle" fontSize={15} fontWeight={700} fill="#ffcb72">10:05 CT · decision</text>
-      <text x={(decisionX + hiddenR) / 2} y={volT + 42} textAnchor="middle" fontSize={14} fontWeight={800} letterSpacing="2" fill="#8b96a9">HIDDEN</text>
+      <text x={decisionX} y={chartT - (mobile ? 28 : 34)} textAnchor="middle" fontSize={mobile ? 13 : 15} fontWeight={700} fill="#ffcb72">{mobile ? "10:05 · decision" : "10:05 CT · decision"}</text>
+      <text x={(decisionX + hiddenR) / 2} y={volT + 42} textAnchor="middle" fontSize={mobile ? 12 : 14} fontWeight={800} letterSpacing={mobile ? "1.5" : "2"} fill="#8b96a9">HIDDEN</text>
       {/* lettered anchors pinned to wicks */}
       {anchors.map((a) => (
         <g key={a.letter}>
-          <line x1={cx(a.i)} x2={cx(a.i)} y1={y(a.price) - 34} y2={y(a.price) - 5} stroke={a.chosen ? "#ffcb72" : "#8b96a9"} strokeWidth="1.2" />
+          <line x1={cx(a.i)} x2={cx(a.i)} y1={y(a.price) - (mobile ? 28 : 34)} y2={y(a.price) - 5} stroke={a.chosen ? "#ffcb72" : "#8b96a9"} strokeWidth="1.2" />
           <circle cx={cx(a.i)} cy={y(a.price) - 3} r="3" fill="#e8ecf3" />
-          <circle cx={cx(a.i)} cy={y(a.price) - 52} r="17" fill={a.chosen ? "#ffcb72" : "#232e42"} stroke={a.chosen ? "#ffcb72" : "#5b6a82"} strokeWidth="1.4" />
-          <text x={cx(a.i)} y={y(a.price) - 46} textAnchor="middle" fontSize={16} fontWeight={800} fill={a.chosen ? "#101622" : "#e8ecf3"}>{a.letter}</text>
+          <circle cx={cx(a.i)} cy={y(a.price) - (mobile ? 43 : 52)} r={mobile ? 14 : 17} fill={a.chosen ? "#ffcb72" : "#232e42"} stroke={a.chosen ? "#ffcb72" : "#5b6a82"} strokeWidth="1.4" />
+          <text x={cx(a.i)} y={y(a.price) - (mobile ? 38 : 46)} textAnchor="middle" fontSize={mobile ? 14 : 16} fontWeight={800} fill={a.chosen ? "#101622" : "#e8ecf3"}>{a.letter}</text>
         </g>
       ))}
       {pill("STOP", STOP, "#3a2027", "#ff8a92")}
       {pill("REF", REF, "#2a3345", "#f4f5f7")}
       {pill("OBST", OBSTACLE, "#12332c", "#3fd9b6")}
       {/* time axis */}
-      {[[0, "08:30"], [6, "09:00"], [12, "09:30"], [18, "10:00"]].map(([i, t]) => (
+      {(mobile ? [[0, "08:30"], [12, "09:30"], [18, "10:00"]] : [[0, "08:30"], [6, "09:00"], [12, "09:30"], [18, "10:00"]]).map(([i, t]) => (
         <text key={t as string} x={cx(i as number)} y={volB + 28} textAnchor="middle" className="studio-chart-axis">{t}</text>
       ))}
-      <text x={plotL} y={H - 14} className="studio-chart-axis">synthetic-average specimen · not market data · PDL 5942.00 off-frame</text>
+      {mobile ? (
+        <>
+          <text x={plotL} y={H - 34} className="studio-chart-axis">synthetic specimen · not market data</text>
+          <text x={plotL} y={H - 14} className="studio-chart-axis">PDL 5942.00 off-frame</text>
+        </>
+      ) : (
+        <text x={plotL} y={H - 14} className="studio-chart-axis">synthetic-average specimen · not market data · PDL 5942.00 off-frame</text>
+      )}
     </svg>
   );
 }
@@ -133,12 +152,21 @@ const PIPELINE = [
 ] as const;
 
 export function PracticeReviewStudio() {
+  const [mobile, setMobile] = useState(false);
   const [words, setWords] = useState("");
   const [decision, setDecision] = useState<Decision | null>(null);
   const [pictureName, setPictureName] = useState<string | null>(null);
   const [pictureUrl, setPictureUrl] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 759px)");
+    const apply = () => setMobile(mq.matches);
+    apply();
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, []);
 
   useEffect(() => {
     try {
@@ -193,7 +221,7 @@ export function PracticeReviewStudio() {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={pictureUrl} alt={`Your screenshot: ${pictureName ?? "chosen picture"}`} className="studio-shot" />
         ) : (
-          <SpecimenChart />
+          <SpecimenChart mobile={mobile} />
         )}
       </section>
 
