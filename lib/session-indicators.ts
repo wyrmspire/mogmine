@@ -78,6 +78,35 @@ export interface OpeningRange {
   complete: boolean;
 }
 
+/** The one calculation version every surface reports for session VWAP/bands. Bump only with the maths. */
+export const SESSION_INDICATORS_CALC_VERSION = "session-indicators-v1";
+
+/**
+ * The one bar-alignment rule for computed points, shared by the interactive chart and the SVG easel.
+ * `points` and `bars` must be time-sorted; a point's `time` is when it becomes known (its bar close).
+ * Each displayed bar takes the latest point known by its own close - never a later one, so no lookahead.
+ * With `carry`, that point is held across bars that emit no point of their own (the easel's dense series).
+ * Without it, a bar whose latest known point fell before the bar opened gets null (the interactive line
+ * only draws a value inside the bar it belongs to). The policy difference is deliberate and pinned in
+ * indicator-engine-package.test.ts; the alignment maths underneath is this one function.
+ */
+export function alignPointsToBars<T extends { time: number }>(
+  points: readonly T[],
+  bars: readonly Pick<Candle, "time">[],
+  barMs: number,
+  carry: boolean,
+): Array<T | null> {
+  const out: Array<T | null> = [];
+  let i = 0;
+  for (const bar of bars) {
+    const close = bar.time + barMs;
+    while (i < points.length && points[i].time <= close) i += 1;
+    const known = points[i - 1];
+    out.push(known && (carry || known.time > bar.time) ? known : null);
+  }
+  return out;
+}
+
 /** The shared bar-series VWAP core. HLC3 and volume-weighted population variance are intentional. */
 export function vwapBandsSeries(bars: readonly Candle[], barMs: number): VwapBandPoint[] {
   return sessionVwap(bars, barMs);
@@ -309,7 +338,7 @@ export function computeSessionIndicators(candles: readonly Candle[], options: Se
   }
 
   return {
-    calcVersion: "session-indicators-v1",
+    calcVersion: SESSION_INDICATORS_CALC_VERSION,
     symbol, sessionDate: date, previousSessionDate: priorDate, asOf, anchor, timeframe,
     coverage: {
       anchored: { ...anchored.coverage, ...gaps, approximate: partial && vwap.length > 0, partial },

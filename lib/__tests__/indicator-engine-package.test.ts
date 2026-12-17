@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeSessionIndicators, openingRange, overnightVwap, valueArea, weeklyVwap } from "../session-indicators.ts";
+import { alignPointsToBars, computeSessionIndicators, openingRange, overnightVwap, SESSION_INDICATORS_CALC_VERSION, valueArea, weeklyVwap } from "../session-indicators.ts";
+import { VWAP_CALC_VERSION } from "../chart-svg/indicators.ts";
+import { INDICATORS_CALC_VERSION } from "../agent/levels.ts";
 import { tradeSessionVwapReport, vwapBandsOnBars, vwapOnBars } from "../chart-indicators.ts";
 import { computeIndicators, selectWarmup } from "../chart-svg/indicators.ts";
 import { equityIndexSessionBounds } from "../session.ts";
@@ -85,4 +87,64 @@ test("VWAP bands render exactly once, with or without the VWAP line", () => {
   const svgBands = renderChartSvg(bandsOnly.value, bars);
   assert.equal(svgBands.match(/class="vwap-band"/g)?.length, 4);
   assert.equal(svgBands.match(/class="vwap"/g)?.length ?? 0, 0);
+});
+
+// Chart-surfaces slice 2 (one computation layer): the interactive chart, the SVG easel and the agent
+// API must report one calc version and identical VWAP/band values bar for bar, not just at the last bar.
+test("one computation layer: every surface reports the same VWAP calc version", () => {
+  const candles = Array.from({ length: 5 }, (_, i) => bar(globex + i * m, 100 + i));
+  const engine = computeSessionIndicators(candles, { symbol: "MES", timeframe: "1m", asOf: globex + 5 * m, anchor: "globex" });
+  assert.equal(engine?.calcVersion, SESSION_INDICATORS_CALC_VERSION);
+  assert.equal(VWAP_CALC_VERSION, SESSION_INDICATORS_CALC_VERSION);
+  assert.equal(INDICATORS_CALC_VERSION, SESSION_INDICATORS_CALC_VERSION);
+});
+
+test("one computation layer: interactive and easel VWAP/bands agree on every bar of a session", () => {
+  // Varying price and volume, with zero-volume bars mixed in once the cumulative is running.
+  const candles = Array.from({ length: 180 }, (_, i) =>
+    bar(globex + i * m, 100 + Math.sin(i / 9) * 3 + i / 50, i > 0 && i % 17 === 0 ? 0 : 5 + (i * 7) % 23));
+  const trade = { symbol: "MES", entry_time: new Date(globex).toISOString() };
+  const chart = tradeSessionVwapReport(trade, candles, "1m", "globex");
+  assert.ok(chart);
+  const svg = computeIndicators([], candles, { vwap: true, vwap_bands: true }, true, "1m");
+  const chartVwap = vwapOnBars(chart.points, candles, "1m");
+  const chartBands = vwapBandsOnBars(chart.bands, candles, "1m");
+  assert.equal(chartVwap.length, candles.length);
+  candles.forEach((candle, i) => {
+    assert.equal(svg.vwap?.[i], chartVwap[i].value, `vwap bar ${i}`);
+    assert.deepEqual(svg.vwapBands?.[i],
+      { upper1: chartBands[i].upper1, lower1: chartBands[i].lower1, upper2: chartBands[i].upper2, lower2: chartBands[i].lower2 },
+      `bands bar ${i}`);
+    assert.equal(chartVwap[i].time, candle.time);
+  });
+});
+
+test("one computation layer: easel 1m-to-5m projection equals interactive 5m alignment on complete source", () => {
+  const candles = Array.from({ length: 120 }, (_, i) => bar(globex + i * m, 100 + Math.cos(i / 7) * 2, 4 + (i * 5) % 19));
+  const visible5m = Array.from({ length: 24 }, (_, i) => bar(globex + i * 5 * m, 100));
+  const trade = { symbol: "MES", entry_time: new Date(globex).toISOString() };
+  const chart = tradeSessionVwapReport(trade, candles, "1m", "globex");
+  assert.ok(chart);
+  const interactive = vwapBandsOnBars(chart.bands, visible5m, "5m");
+  const easel = computeIndicators([], visible5m, { vwap: true, vwap_bands: true }, true, "5m",
+    { source1m: candles, requireFullSessionVwap: true });
+  assert.equal(interactive.length, visible5m.length);
+  visible5m.forEach((_, i) => {
+    assert.equal(easel.vwap?.[i], interactive[i].value, `5m vwap bar ${i}`);
+    assert.deepEqual(easel.vwapBands?.[i],
+      { upper1: interactive[i].upper1, lower1: interactive[i].lower1, upper2: interactive[i].upper2, lower2: interactive[i].lower2 },
+      `5m bands bar ${i}`);
+  });
+});
+
+test("one computation layer: the inside-bar vs carry policy difference is explicit, not accidental", () => {
+  // One point known at globex+1m; the next displayed bar opens at globex+5m, after it.
+  const points = [{ time: globex + m, value: 100 }];
+  const bars = [{ time: globex }, { time: globex + 5 * m }];
+  // Easel (carry): the last known point is held across the later bar.
+  assert.deepEqual(alignPointsToBars(points, bars, m, true).map((p) => p?.value ?? null), [100, 100]);
+  // Interactive (inside-bar): a point that fell before the bar opened is not drawn on that bar.
+  assert.deepEqual(alignPointsToBars(points, bars, m, false).map((p) => p?.value ?? null), [100, null]);
+  // Neither policy ever looks ahead: a bar closing before the point is known gets null.
+  assert.deepEqual(alignPointsToBars(points, [{ time: globex - 5 * m }], 5 * m, true), [null]);
 });

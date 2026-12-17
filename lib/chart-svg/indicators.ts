@@ -4,11 +4,11 @@
 // the EMA is SMA-seeded with alpha 2/(period+1) (lib/ema.ts). Both are cross-checked against those modules in the tests.
 import { equityIndexSessionBounds, sessionDate, sessionWeekMonday } from "../session.ts";
 import type { Candle } from "../trades.ts";
-import { emaSeries, vwapBandsSeries } from "../session-indicators.ts";
+import { alignPointsToBars, emaSeries, SESSION_INDICATORS_CALC_VERSION, vwapBandsSeries } from "../session-indicators.ts";
 import type { VwapBandPoint } from "../session-indicators.ts";
 import { TIMEFRAME_MINUTES } from "../trades.ts";
 
-export const VWAP_CALC_VERSION = "session-indicators-v1";
+export const VWAP_CALC_VERSION = SESSION_INDICATORS_CALC_VERSION;
 export const EMA_SERIES_CALC_VERSION = "ema-sma-seed-v1";
 /** The EMA needs this many periods of history before a value is trusted (seed error decays as (1-alpha)^n). */
 export const EMA_WARMUP_PERIODS = 3;
@@ -89,12 +89,8 @@ function sessionBandSeries(all: readonly Candle[], barMs: number, requireFullSes
     const truncated = all[start].time > openMs;
     if (!(requireFullSession && truncated)) {
       const points = vwapBandsSeries(all.slice(start, i), barMs);
-      let p = 0;
-      let last: VwapBandPoint | null = null;
-      for (let j = start; j < i; j += 1) {
-        while (p < points.length && points[p].time <= all[j].time + barMs) { last = points[p]; p += 1; }
-        out[j] = last;
-      }
+      alignPointsToBars(points, all.slice(start, i), barMs, true)
+        .forEach((point, offset) => { out[start + offset] = point; });
     }
     start = i;
   }
@@ -116,17 +112,21 @@ function projectSource1mBands(
     list.push({ closeMs: sorted1m[i].time + 60_000, point: bands1m[i] });
     bySession.set(sess, list);
   }
-  return visible.map((bar) => {
-    const list = bySession.get(sessionDate(bar.time));
-    if (!list || list.length === 0) return null;
-    const targetClose = bar.time + barMs;
-    let best: VwapBandPoint | null = null;
-    for (const item of list) {
-      if (item.closeMs <= targetClose) best = item.point;
-      else break;
-    }
-    return best;
+  const out: Array<VwapBandPoint | null> = visible.map(() => null);
+  const indicesBySession = new Map<string, number[]>();
+  visible.forEach((bar, index) => {
+    const sess = sessionDate(bar.time);
+    const list = indicesBySession.get(sess) ?? [];
+    list.push(index);
+    indicesBySession.set(sess, list);
   });
+  for (const [sess, indices] of indicesBySession) {
+    const entries = (bySession.get(sess) ?? []).map((item) => ({ time: item.closeMs, point: item.point }));
+    if (!entries.length) continue;
+    alignPointsToBars(entries, indices.map((index) => visible[index]), barMs, true)
+      .forEach((entry, offset) => { out[indices[offset]] = entry?.point ?? null; });
+  }
+  return out;
 }
 
 function resolveVwapCoverage(
