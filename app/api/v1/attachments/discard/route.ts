@@ -19,8 +19,8 @@ export async function POST(request: Request) {
   const id = typeof body?.id === "string" ? body.id.trim() : "";
   const mimeType = typeof body?.mime_type === "string" ? body.mime_type.trim() : "";
   const kit = attachmentKit(deps, auth.ctx);
-  const result = await discardPendingUpload(kit.objects, { userId: auth.ctx.userId, id, mime_type: mimeType });
-  if (!result.ok) return failResponse(result.code === "invalid" ? 422 : 503, result.code === "invalid" ? "invalid" : "unavailable", result.message);
+  const result = await discardPendingUpload(kit.objects, { userId: auth.ctx.userId, id, mime_type: mimeType, db: kit.db });
+  if (!result.ok) return failResponse(result.code === "invalid" ? 422 : result.code === "conflict" ? 409 : 503, result.code === "invalid" ? "invalid" : result.code === "conflict" ? "conflict" : "unavailable", result.message);
   await recordAgentUse(deps, auth.ctx, { method: "POST", path: "/api/v1/attachments/discard", status: 200, outcome: "ok", recordType: "plan_attachment", recordId: id });
   return json(agentOk({ discarded: id }));
 }

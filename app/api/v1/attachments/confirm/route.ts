@@ -29,11 +29,11 @@ export async function POST(request: Request) {
   });
   if (!confirmed.ok) {
     return failResponse(
-      confirmed.code === "not_found" ? 404 : confirmed.code === "invalid" ? 422 : confirmed.code === "pending" ? 409 : 503,
-      confirmed.code === "not_found" ? "not_found" : confirmed.code === "invalid" ? "invalid" : confirmed.code === "pending" ? "conflict" : "unavailable",
+      confirmed.code === "not_found" ? 404 : confirmed.code === "invalid" ? 422 : confirmed.code === "pending" || confirmed.code === "conflict" ? 409 : 503,
+      confirmed.code === "not_found" ? "not_found" : confirmed.code === "invalid" ? "invalid" : confirmed.code === "pending" || confirmed.code === "conflict" ? "conflict" : "unavailable",
       confirmed.message,
     );
   }
   await recordAgentUse(deps, auth.ctx, { method: "POST", path: "/api/v1/attachments/confirm", status: 200, outcome: "ok", recordType: "plan_attachment", recordId: str("id") });
-  return json(agentOk({ attachment_id: confirmed.attachment_id, status: confirmed.status }));
+  return json(agentOk({ attachment_id: confirmed.attachment_id, status: confirmed.status, ...(confirmed.already_confirmed ? { already_confirmed: true } : {}) }));
 }

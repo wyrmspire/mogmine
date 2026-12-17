@@ -25,10 +25,13 @@ export async function POST(request: Request) {
   }
   const kit = attachmentKit(deps, auth.ctx);
   const begun = await beginAttachmentUpload({
-    ownerExists: kit.ownerExists, userId: auth.ctx.userId, owner_type: body.owner_type, owner_id: str("owner_id"),
+    ownerExists: kit.ownerExists, db: kit.db, userId: auth.ctx.userId, owner_type: body.owner_type, owner_id: str("owner_id"),
     id: str("id"), mime_type: str("mime_type"), byte_size: body.byte_size,
   });
-  if (!begun.ok) return failResponse(begun.code === "not_found" ? 404 : 422, begun.code === "not_found" ? "not_found" : "invalid", begun.message);
+  if (!begun.ok) return failResponse(begun.code === "not_found" ? 404 : begun.code === "conflict" ? 409 : begun.code === "database" ? 503 : 422,
+    begun.code === "not_found" ? "not_found" : begun.code === "conflict" ? "conflict" : begun.code === "database" ? "unavailable" : "invalid", begun.message);
+  // Retry of an already-confirmed capture: report the ready receipt, do not re-issue an upload token.
+  if (begun.status === "ready") return json(agentOk({ attachment_id: str("id"), status: "ready", already_confirmed: true }));
   const signed = await kit.bucket.createSignedUploadUrl(begun.storage_path);
   if (signed.error || !signed.data?.token) {
     return failResponse(503, "unavailable", signed.error?.message ?? "Could not authorize upload.");

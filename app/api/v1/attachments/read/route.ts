@@ -18,11 +18,19 @@ export async function GET(request: Request) {
   const ownerId = params.get("owner_id")?.trim() ?? "";
   if (!isOwnerType(ownerType) || !ownerId) return failResponse(422, "invalid", "owner_type and owner_id are required.");
   const kit = attachmentKit(deps, auth.ctx);
+  // Wrong/absent owner is a 404, never an empty list that looks like "no picture was captured".
+  if (!(await kit.ownerExists(ownerType, ownerId))) return failResponse(404, "not_found", `No ${ownerType} record with that owner_id.`);
   const listed = await listAttachments(kit.db, { owner_type: ownerType, owner_id: ownerId });
   if (!listed.ok) return failResponse(503, "unavailable", listed.message);
   const attachments = await Promise.all(listed.attachments.map(async (row) => {
-    const signed = await kit.bucket.createSignedUrl(row.storage_path, PLAN_ATTACHMENT_URL_TTL_SECONDS);
-    return { ...row, signed_url: signed.data?.signedUrl ?? null };
+    const [signed, present] = await Promise.all([
+      kit.bucket.createSignedUrl(row.storage_path, PLAN_ATTACHMENT_URL_TTL_SECONDS),
+      kit.objects.exists(row.storage_path),
+    ]);
+    const signedUrl = signed.data?.signedUrl ?? null;
+    // A row is `ready`, but only claim the image is readable when the object is present and a URL was signed.
+    const readable = present.exists && !present.error && signedUrl !== null;
+    return { ...row, signed_url: signedUrl, readable, object_present: present.error ? null : present.exists };
   }));
   await recordAgentUse(deps, auth.ctx, { method: "GET", path: "/api/v1/attachments/read", status: 200, outcome: "ok", recordType: "plan_attachment" });
   return json(agentOk({ attachments, expires_in: PLAN_ATTACHMENT_URL_TTL_SECONDS }));
