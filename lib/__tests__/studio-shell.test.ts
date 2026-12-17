@@ -8,6 +8,7 @@ import {
   inboxGroups,
   studioDestinationActive,
 } from "../studio-shell.ts";
+import { STUDIO_SPECIMEN_META, renderStudioSpecimenSvg } from "../studio-specimen.ts";
 import type { AttentionCounts } from "../attention-counts.ts";
 
 const counts = (over: Partial<AttentionCounts> = {}): AttentionCounts => ({
@@ -51,4 +52,16 @@ test("inbox groups by ask; unknown counts stay unknown, never zero", () => {
 
 test("home continue cap keeps home calm", () => {
   assert.equal(HOME_CONTINUE_CAP, 3);
+});
+
+test("studio specimen renders via lib/chart-svg without MFE/MAE", () => {
+  const svg = renderStudioSpecimenSvg(960, 420);
+  assert.ok(svg.startsWith("<svg "));
+  assert.ok(svg.includes('class="candles"'));
+  assert.ok(svg.includes('class="vwap"'));
+  assert.ok(svg.includes('class="vwap-band"'));
+  assert.ok(svg.includes('class="volume"'));
+  assert.ok(svg.includes(STUDIO_SPECIMEN_META.symbol));
+  assert.ok(svg.includes(STUDIO_SPECIMEN_META.timeframe));
+  assert.equal(/\b(MFE|MAE)\b/i.test(svg), false);
 });
