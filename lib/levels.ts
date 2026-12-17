@@ -304,17 +304,41 @@ export function extractSessionInputsFromCandles(options: {
   const on = overnight.coverage.complete ? extremes(overnight.bars, barMs) : undefined;
   // Last completed 1H / 4H bar on the 17:00 CT grid (buckets anchored at today's Globex open,
   // so 4H boundaries are 17/21/01/05/09/13 CT, matching Mech resample_4h_sun17 and the
-  // ZoneSupreme 4H constituents). Complete coverage only: a bucket spanning the 16:00-17:00 CT
-  // halt or any gap is withheld, never guessed. Known at the bucket's close, not the extreme bar's.
+  // ZoneSupreme 4H constituents). Complete coverage of the bucket's trading time only, never
+  // guessed: a bucket the 16:00-17:00 CT halt truncates (the 13:00 CT 4H bar, trading to the
+  // 16:00 close) is a completed bar, as Mech resamples it, known at that close; a grid bucket
+  // with no trading time at all (the halt hour, the weekend) is not a bar on any chart, so the
+  // last completed bar is the one before it. A trading bucket with gaps withholds by name;
+  // stepping back happens only over non-trading buckets, never over a gappy one.
   const completedBucket = (periodMs: number) => {
-    const end = today.open + Math.floor((asOf - today.open) / periodMs) * periodMs;
-    const win = read(end - periodMs, end);
-    const complete = win.coverage.complete && win.coverage.to === end && win.coverage.expectedBars > 0;
-    const found = complete ? extremes(win.bars) : undefined;
-    return {
-      coverage: { ...win.coverage, partial: !complete },
-      value: found && { high: found.high, high_at: found.high_at, low: found.low, low_at: found.low_at, known_at: iso(end) },
-    };
+    const gridEnd = today.open + Math.floor((asOf - today.open) / periodMs) * periodMs;
+    for (let step = 0; step < 64; step += 1) {
+      const end = gridEnd - step * periodMs;
+      const start = end - periodMs;
+      let trading: { from: number; to: number } | undefined;
+      for (let back = 0; back <= 7 && !trading; back += 1) {
+        const date = offsetSessionDate(sessionDate, -back);
+        // Session bounds exist for every calendar date; a weekend date is not a session.
+        const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+        if (weekday === 0 || weekday === 6) continue;
+        const bounds = equityIndexSessionBounds(date);
+        const from = Math.max(start, bounds.open);
+        const to = Math.min(end, bounds.close);
+        if (to > from) trading = { from, to };
+      }
+      if (!trading) continue;
+      const win = read(trading.from, trading.to);
+      const complete = win.coverage.complete && win.coverage.to === trading.to && win.coverage.expectedBars > 0;
+      const found = complete ? extremes(win.bars) : undefined;
+      return {
+        coverage: { ...win.coverage, partial: !complete },
+        value: found && { high: found.high, high_at: found.high_at, low: found.low, low_at: found.low_at, known_at: iso(trading.to) },
+      };
+    }
+    // Unreachable on the regular calendar (a trading bucket is at most a weekend back);
+    // withhold by name rather than guess.
+    const win = read(gridEnd - periodMs, gridEnd);
+    return { coverage: { ...win.coverage, partial: true }, value: undefined };
   };
   const h1Bucket = completedBucket(60 * 60_000);
   const h4Bucket = completedBucket(4 * 60 * 60_000);
