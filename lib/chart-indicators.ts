@@ -1,6 +1,6 @@
 // IND-1 (docs/24 §5): session VWAP on the trade chart, from `computeSessionIndicators`. Pure, no I/O.
 // The anchor stays the trader's choice: RTH versus Globex is open under OD-18 (docs/11 §4).
-import { computeSessionIndicators, type VwapBandPoint, type VwapPoint as SessionVwapPoint } from "./session-indicators.ts";
+import { alignPointsToBars, computeSessionIndicators, type VwapBandPoint, type VwapPoint as SessionVwapPoint } from "./session-indicators.ts";
 import { equityIndexSessionBounds, sessionDate } from "./session.ts";
 import { TIMEFRAME_MINUTES } from "./trades.ts";
 import type { Candle, Timeframe } from "./trades.ts";
@@ -86,20 +86,16 @@ export function joinSessionBars(
   return [...byTime.values()].sort((a, b) => a.time - b.time);
 }
 
-function alignPointsToBars<T extends { time: number }>(
+function lineOnBars<T extends { time: number }>(
   points: readonly T[],
   bars: readonly Pick<Candle, "time">[],
   timeframe: Timeframe,
 ): T[] {
   const barMs = TIMEFRAME_MINUTES[timeframe] * 60_000;
   const line: T[] = [];
-  let i = 0;
-  for (const bar of bars) {
-    const close = bar.time + barMs;
-    while (i < points.length && points[i].time <= close) i += 1;
-    const known = points[i - 1];
-    if (known && known.time > bar.time) line.push({ ...known, time: bar.time });
-  }
+  alignPointsToBars(points, bars, barMs, false).forEach((known, index) => {
+    if (known) line.push({ ...known, time: bars[index].time });
+  });
   return line;
 }
 
@@ -112,7 +108,7 @@ export function vwapOnBars(
   bars: readonly Pick<Candle, "time">[],
   timeframe: Timeframe,
 ): VwapPoint[] {
-  return alignPointsToBars(points, bars, timeframe);
+  return lineOnBars(points, bars, timeframe);
 }
 
 /** Place cumulative VWAP ±1σ / ±2σ band points onto displayed bars using the same non-lookahead bar alignment. */
@@ -121,5 +117,5 @@ export function vwapBandsOnBars(
   bars: readonly Pick<Candle, "time">[],
   timeframe: Timeframe,
 ): VwapBandPoint[] {
-  return alignPointsToBars(points, bars, timeframe);
+  return lineOnBars(points, bars, timeframe);
 }

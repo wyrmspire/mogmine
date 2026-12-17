@@ -13,7 +13,7 @@ import { defaultSettlementSource, settlementProvenance } from "./settlement.ts";
 import type { LevelsSettlementSource } from "./settlement.ts";
 export type { LevelsSettlementSource } from "./settlement.ts";
 import type { LevelCoverage, WithheldLevel } from "../level-withheld.ts";
-import { computeSessionIndicators } from "../session-indicators.ts";
+import { computeSessionIndicators, SESSION_INDICATORS_CALC_VERSION } from "../session-indicators.ts";
 import { EMA_CALC_VERSION, computeEma200 } from "../ema.ts";
 import type { GapPolicy } from "../session-indicators.ts";
 import { planStateAsOf } from "../plans.ts";
@@ -35,7 +35,7 @@ const MINUTE_MS = 60_000;
 /** LV-1 levels calculation version (docs/12 §3A), reported in provenance. */
 export const LEVELS_CALC_VERSION = "lv-1";
 /** Session VWAP calculation version (session-indicators.ts), reported in provenance. */
-export const INDICATORS_CALC_VERSION = "session-indicators-v1";
+export const INDICATORS_CALC_VERSION = SESSION_INDICATORS_CALC_VERSION;
 /** The instruments LV-1 computes levels for (Invariant 3: MES reads MES=F through the provider). */
 export const LEVEL_SYMBOLS = ["MES", "MNQ"] as const;
 export type LevelSymbol = (typeof LEVEL_SYMBOLS)[number];
