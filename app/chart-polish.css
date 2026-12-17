@@ -1,36 +1,127 @@
-/* Mogmine chart surface polish — issue #114.
-   Scoped to the trade-detail chart; no new trading functionality. */
+/* Mogmine chart surface polish — issue #114, chart-surfaces slice 1
+   (2026-12-16): trade-chart chrome in the MogCraft Studio family.
+   Scoped to the trade-detail chart toolbar + View menu; behaviour,
+   shortcuts and prefs unchanged. Studio tokens live in
+   studio-shell.css; hex fallbacks keep this file honest standalone.
+   This does not close the mobile-chart look debt: the chart itself
+   is still the desktop chart on a phone, only its chrome wraps
+   without horizontal scrolling now. */
 .chart-card {
-  border-color: color-mix(in srgb, var(--border-subtle) 72%, var(--gold-light) 28%);
+  border-color: var(--studio-hairline, #263141);
+  background: var(--studio-paper, #101622);
   box-shadow: 0 16px 48px rgba(0, 0, 0, .28);
 }
 .chart-toolbar {
-  background: color-mix(in srgb, var(--bg-surface) 92%, var(--bg-elevated));
+  background: var(--studio-header, #0d131e);
+  border-bottom: 1px solid var(--studio-hairline, #263141);
   gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
 }
+/* Timeframes: one segmented control, mono numerals, amber = chosen
+   (same chosen language as .studio-decisions). */
 .chart-toolbar .timeframes {
   min-width: 0;
   flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--studio-hairline, #263141);
+  border-radius: 10px;
+  background: var(--studio-panel, #151e2c);
 }
-.chart-toolbar .timeframes::-webkit-scrollbar { display: none; }
 .chart-toolbar .timeframes button {
   flex: 0 0 auto;
-  transition: background-color .16s ease, color .16s ease;
+  min-width: 44px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--studio-muted, #99a9bd);
+  font-variant-numeric: tabular-nums;
+  transition: background-color .16s ease, color .16s ease, border-color .16s ease;
+}
+.chart-toolbar .timeframes button:hover:not(:disabled) { color: #eef2f8; }
+.chart-toolbar .timeframes button[aria-pressed="true"] {
+  background: #2a251e;
+  border-color: #daab62;
+  color: var(--studio-amber, #ffcb72);
+}
+.chart-toolbar .timeframes button:disabled {
+  color: var(--studio-faint, #68768c);
+  opacity: .45;
+  cursor: not-allowed;
+}
+/* Extend + View: quiet Studio buttons, hairline, little text. */
+.chart-toolbar .tool-button {
+  border: 1px solid var(--studio-hairline, #263141);
+  border-radius: 10px;
+  background: var(--studio-panel, #151e2c);
+  color: var(--studio-muted, #99a9bd);
+}
+.chart-toolbar .tool-button:hover:not(:disabled) { color: #eef2f8; border-color: #303c4d; }
+.chart-toolbar .tool-button:disabled { opacity: .4; cursor: not-allowed; }
+.chart-toolbar .view-button[aria-expanded="true"] {
+  background: #2a251e;
+  border-color: #daab62;
+  color: var(--studio-amber, #ffcb72);
 }
 .chart-toolbar .timeframes button:focus-visible,
-.chart-toolbar .tool-button:focus-visible {
-  outline: 2px solid var(--gold-light);
+.chart-toolbar .tool-button:focus-visible,
+.view-menu button:focus-visible {
+  outline: 2px solid var(--studio-amber, #ffcb72);
   outline-offset: 2px;
 }
+/* View menu: Studio paper, hairline sections, amber chosen toggles. */
+.view-menu {
+  width: 280px;
+  max-width: calc(100vw - 24px);
+  max-height: min(720px, calc(100dvh - 180px));
+  overflow-y: auto;
+  background: var(--studio-paper, #101622);
+  border: 1px solid var(--studio-hairline, #263141);
+  border-radius: 13px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .5);
+  padding: 10px;
+}
+.view-menu-section + .view-menu-section {
+  padding-top: 8px;
+  border-top: 1px solid var(--studio-hairline, #263141);
+}
+.view-menu-label {
+  color: var(--studio-faint, #68768c);
+  letter-spacing: .14em;
+}
+.view-menu-item { color: #eef2f8; border-radius: 8px; }
+.view-menu-item:hover:not(:disabled) {
+  background: var(--studio-panel, #151e2c);
+  border-color: var(--studio-hairline, #263141);
+}
+.view-menu-item .shortcut { color: var(--studio-faint, #68768c); }
+.view-menu-toggle-group {
+  background: var(--studio-header, #0d131e);
+  border: 1px solid var(--studio-hairline, #263141);
+  border-radius: 10px;
+}
+.view-menu-toggle-group button { color: var(--studio-muted, #99a9bd); border-radius: 7px; }
+.view-menu-toggle-group button:hover:not(:disabled) { color: #eef2f8; }
+.view-menu-toggle-group button[aria-pressed="true"] {
+  background: #2a251e;
+  border-color: #daab62;
+  color: var(--studio-amber, #ffcb72);
+}
+.view-menu-toggle-group button small { color: var(--studio-faint, #68768c); }
+.view-menu-toggle-group button[aria-pressed="true"] small { color: var(--studio-amber, #ffcb72); }
+.view-menu-toggle-group button:disabled { opacity: .4; cursor: not-allowed; }
 .chart-frame { isolation: isolate; }
 @media (max-width: 600px) {
   .chart-card { margin-inline: 4px; border-radius: 15px; }
-  .chart-toolbar { padding-inline: 8px; }
-  .chart-toolbar .chart-tools { flex: 0 0 auto; }
+  /* One tight row at phone width; nothing scrolls sideways and the
+     View menu stays anchored to the right edge, on screen. */
+  .chart-toolbar { padding-inline: 6px; gap: 6px; flex-wrap: nowrap; }
+  .chart-toolbar .timeframes button { min-width: 40px; padding: 0 6px; }
+  .chart-toolbar .chart-extend .tool-button { min-width: 40px; padding: 0 4px; }
+  .chart-toolbar .view-button { padding: 0 8px; }
   .chart-frame { height: clamp(300px, 47svh, 420px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .chart-toolbar .timeframes button { transition: none; }
+  .view-menu { animation: none; }
 }
