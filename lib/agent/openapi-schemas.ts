@@ -436,7 +436,9 @@ const nullableCount = { type: ["integer", "null"], minimum: 0 };
 const archive = closed({ state: { enum: ["server_unconfigured", "query_failed", "empty_archive", "no_archive_job", "failed_job", "healthy", "attention"] },
   available: bool, symbol: { type: "string" }, newestBarIso: nullableId, coveredSessions: integer, missingRecentSessions: integer,
   missingRecentSessionsProvisional: bool, warning: nullableId, lastJob: { anyOf: [closed({ status: { type: "string" }, started_at: nullableId,
-    finished_at: nullableId, bars_upserted: integer }), { type: "null" }] } });
+    finished_at: nullableId, bars_upserted: integer,
+    errorKind: { type: ["string", "null"], enum: ["contract_switch_inside_session", "contract_mismatch", "databento_seam_offset",
+      "no_roll_on_record", "unrecognised_contract", "empty_archive", "yahoo_fetch_failed", "store_failed", "unknown", null] } }), { type: "null" }] } });
 const dataQuality = closed({ needs_attention: bool, unverified: bool, missing_archive_sessions: nullableCount,
   unresolved_fill_times: integer, unverified_fill_times: nullableCount, archive_status: { anyOf: [archive, { type: "null" }] },
   trades_missing_initial_stop: integer, unreviewed_trades: integer, excluded_sample_count: integer, excluded_replay_count: integer });

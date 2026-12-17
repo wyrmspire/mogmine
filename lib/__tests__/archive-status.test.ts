@@ -4,7 +4,7 @@
 // no live Supabase read happens here.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { readArchiveStatus } from "../market-data/archive.ts";
+import { classifyArchiveFailure, readArchiveStatus } from "../market-data/archive.ts";
 
 // Wed 2026-12-16 10:00 ET: session date 2026-12-16, so the five recent
 // regular sessions checked are 12-15, 12-14, 12-11, 12-10, 12-09.
@@ -173,4 +173,44 @@ test("non-complete coverage rows do not count as covered", async () => {
   assert.equal(status.state, "attention");
   assert.equal(status.missingRecentSessions, 2);
   assert.equal(status.coveredSessions, 3);
+});
+
+test("a failed job reports its failure kind, never the raw error text", async () => {
+  const failed = (last_error: string | null): TableResult => ({
+    data: [{ status: "failed", started_at: "2026-12-16T23:32:55.000Z", finished_at: "2026-12-16T23:32:58.000Z", bars_upserted: 0, last_error }],
+    error: null,
+  });
+  const cases: Array<[string, string]> = [
+    ["Yahoo continuous series appears to switch contract inside one session (41 minority bars)", "contract_switch_inside_session"],
+    ["Yahoo continuous series is more than one tick from both candidate contracts", "contract_mismatch"],
+    ["Databento/Yahoo seam offset 12.5 looks like a contract mismatch", "databento_seam_offset"],
+    ["No roll on record at or before 2026-12-15", "no_roll_on_record"],
+    ["Unrecognised contract MESX6", "unrecognised_contract"],
+    ["The archive is empty. Load it before topping it up.", "empty_archive"],
+    ["Yahoo Finance returned 429", "yahoo_fetch_failed"],
+    ["Archive candle upsert failed: duplicate key", "store_failed"],
+    ["something nobody has seen before", "unknown"],
+  ];
+  for (const [lastError, kind] of cases) {
+    const status = await readArchiveStatus("MES=F", NOW_MS, {
+      client: fakeClient({
+        mogmine_market_coverage: complete(RECENT),
+        mogmine_market_archive_jobs: failed(lastError),
+        mogmine_market_candles: newest,
+      }),
+    });
+    assert.equal(status.state, "failed_job", lastError);
+    assert.equal(status.lastJob?.errorKind, kind, lastError);
+    assert.ok(!JSON.stringify(status).includes(lastError), "raw error text stays in the job row");
+  }
+  const noError = await readArchiveStatus("MES=F", NOW_MS, {
+    client: fakeClient({
+      mogmine_market_coverage: complete(RECENT),
+      mogmine_market_archive_jobs: failed(null),
+      mogmine_market_candles: newest,
+    }),
+  });
+  assert.equal(noError.lastJob?.errorKind, null);
+  assert.equal(classifyArchiveFailure(undefined), null);
+  assert.equal(classifyArchiveFailure("   "), null);
 });

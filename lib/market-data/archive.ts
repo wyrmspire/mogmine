@@ -67,8 +67,38 @@ export interface ArchiveStatus {
   coveredSessions: number;
   missingRecentSessions: number;
   missingRecentSessionsProvisional: boolean;
-  lastJob: { status: string; started_at: string | null; finished_at: string | null; bars_upserted: number } | null;
+  lastJob: { status: string; started_at: string | null; finished_at: string | null; bars_upserted: number; errorKind: ArchiveFailureKind | null } | null;
   warning: string | null;
+}
+
+/**
+ * Why the latest archive job failed, classified from the job row's stored
+ * last_error. The receipt is public, so it carries the kind, never the raw
+ * error text; the row keeps the detail. "unknown" means a failure shape this
+ * list does not know yet, which is itself the signal to read the row.
+ */
+export type ArchiveFailureKind =
+  | "contract_switch_inside_session"
+  | "contract_mismatch"
+  | "databento_seam_offset"
+  | "no_roll_on_record"
+  | "unrecognised_contract"
+  | "empty_archive"
+  | "yahoo_fetch_failed"
+  | "store_failed"
+  | "unknown";
+
+export function classifyArchiveFailure(lastError: unknown): ArchiveFailureKind | null {
+  if (typeof lastError !== "string" || !lastError.trim()) return null;
+  if (lastError.includes("switch contract inside one session")) return "contract_switch_inside_session";
+  if (lastError.includes("more than one tick from both candidate contracts")) return "contract_mismatch";
+  if (lastError.includes("seam offset")) return "databento_seam_offset";
+  if (lastError.includes("No roll on record")) return "no_roll_on_record";
+  if (lastError.includes("Unrecognised contract")) return "unrecognised_contract";
+  if (lastError.includes("archive is empty")) return "empty_archive";
+  if (lastError.startsWith("Yahoo Finance")) return "yahoo_fetch_failed";
+  if (/^Archive .* failed:/.test(lastError)) return "store_failed";
+  return "unknown";
 }
 
 // Not ArchiveClientLike: the status read queries other tables, whose rows are not candle rows.
@@ -113,7 +143,7 @@ export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), op
     const client = options.client === undefined ? getArchiveClient() as unknown as ArchiveStatusClient | null : options.client;
     if (!client) return empty;
     const coverage = await client.from("mogmine_market_coverage").select("session_date,status").eq("symbol", symbol).eq("timeframe", "1m");
-    const jobs = await client.from("mogmine_market_archive_jobs").select("status,started_at,finished_at,bars_upserted").eq("symbol", symbol).order("started_at", { ascending: false }).range(0, 0);
+    const jobs = await client.from("mogmine_market_archive_jobs").select("status,started_at,finished_at,bars_upserted,last_error").eq("symbol", symbol).order("started_at", { ascending: false }).range(0, 0);
     const candles = await client.from("mogmine_market_candles").select("ts").eq("symbol", symbol).eq("timeframe", "1m").order("ts", { ascending: false }).range(0, 0);
     if (coverage.error || jobs.error || candles.error) return { ...empty, state: "query_failed", warning: "Archive status could not be read from the server." };
     const rows = Array.isArray(coverage.data) ? coverage.data : [];
@@ -121,7 +151,7 @@ export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), op
     const covered = new Set(rows.filter((row) => row.status === "complete").map((row) => String(row.session_date)));
     const missingRecentSessions = [...recent].filter((date) => !covered.has(date)).length;
     const job = Array.isArray(jobs.data) && jobs.data[0] ? jobs.data[0] : null;
-    const lastJob = job ? { status: String(job.status), started_at: typeof job.started_at === "string" ? job.started_at : null, finished_at: typeof job.finished_at === "string" ? job.finished_at : null, bars_upserted: Number(job.bars_upserted ?? 0) } : null;
+    const lastJob = job ? { status: String(job.status), started_at: typeof job.started_at === "string" ? job.started_at : null, finished_at: typeof job.finished_at === "string" ? job.finished_at : null, bars_upserted: Number(job.bars_upserted ?? 0), errorKind: classifyArchiveFailure(job.last_error) } : null;
     const newestBarIso = Array.isArray(candles.data) && candles.data[0]?.ts ? String(candles.data[0].ts) : null;
     const hasArchiveData = rows.length > 0 || newestBarIso !== null;
     const state = lastJob?.status === "failed" ? "failed_job" : !lastJob && hasArchiveData ? "no_archive_job" : !hasArchiveData ? "empty_archive" : missingRecentSessions > 1 ? "attention" : "healthy";
