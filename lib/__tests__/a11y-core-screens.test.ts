@@ -16,14 +16,18 @@ test("AppShell enforces semantic landmarks and accessible navigation (#19b)", ()
   // Semantic landmarks: main and nav with distinct aria-labels
   assert.ok(src.includes("<main id=\"main-content\""), "AppShell must contain main landmark with id");
   assert.ok(src.includes("role=\"main\""), "AppShell main should declare role=\"main\"");
-  assert.ok(src.includes("aria-label=\"Desktop navigation\""), "AppShell topnav must have an accessible label");
-  assert.ok(src.includes("aria-label=\"Bottom dock navigation\""), "AppShell dock must have an accessible label distinct from topnav");
+  // Studio shell (docs/45): sidebar rooms/library replaced the topnav.
+  assert.ok(src.includes("aria-label=\"Studio navigation\""), "AppShell sidebar must have an accessible label");
+  assert.ok(src.includes("aria-label=\"Rooms\""), "AppShell rooms nav must have an accessible label");
+  assert.ok(src.includes("aria-label=\"Library\""), "AppShell library nav must have an accessible label");
+  assert.ok(src.includes("aria-label=\"Bottom dock navigation\""), "AppShell dock must have an accessible label distinct from the sidebar");
 
   // Active page indicator on nav items
-  assert.ok(src.includes("aria-current={isActive(item.href) ? \"page\" : undefined}"), "Active bottom-dock and topnav links must set aria-current=\"page\"");
+  assert.ok(src.includes("aria-current={isActive(d) ? \"page\" : undefined}"), "Active sidebar links must set aria-current=\"page\"");
+  assert.ok(src.includes("aria-current={isActive(item) ? \"page\" : undefined}"), "Active bottom-dock links must set aria-current=\"page\"");
 
-  // Bottom dock tap targets >= 44x44px
-  assert.ok(src.includes("className=\"dock-add\""), "Dock must contain dock-add button");
+  // Bottom dock tap targets >= 44x44px; add-trade lives in the topbar now.
+  assert.ok(src.includes("aria-label=\"Add trade\""), "AppShell must keep an accessible add-trade button");
   assert.ok(src.includes("style={{ minHeight: 44, minWidth: 44 }}"), "Dock items must enforce >=44x44px tap target");
 });
 
