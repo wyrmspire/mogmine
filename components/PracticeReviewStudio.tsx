@@ -32,14 +32,14 @@ function SpecimenChart() {
       <rect x="40" y={y(6162)} width={W - 110} height={y(6152) - y(6162)} fill="rgba(217,108,100,0.34)" stroke="rgba(217,108,100,0.8)" strokeDasharray="4 3" />
       <rect x="40" y={y(6126)} width={W - 110} height={y(6116) - y(6126)} fill="rgba(95,162,113,0.34)" stroke="rgba(95,162,113,0.8)" strokeDasharray="4 3" />
       <text x="46" y={y(6162) + 12} className="studio-chart-label">resistance</text>
-      <text x="46" y={y(6126) + 12} className="studio-chart-label">support</text>
+      <text x="46" y={y(6126) - 5} className="studio-chart-label">support</text>
       {/* position box behind candles: entry 6140, stop 6125, target 6160 */}
       <rect x={46 + 7 * step} y={y(6160)} width={step * 4.4} height={y(6140) - y(6160)} fill="rgba(34,195,154,0.20)" />
       <rect x={46 + 7 * step} y={y(6140)} width={step * 4.4} height={y(6125) - y(6140)} fill="rgba(240,84,95,0.20)" />
       <line x1="40" x2={W - 70} y1={y(6140)} y2={y(6140)} stroke="var(--chart-entry-line)" strokeDasharray="5 4" strokeWidth="1" />
       <text x="46" y={y(6140) - 5} className="studio-chart-label">entry 6140.00</text>
       <polyline points={vwap} fill="none" stroke="#f5b544" strokeWidth="1.6" />
-      <text x={W - 150} y={y(6149) - 8} className="studio-chart-label">VWAP</text>
+      <text x={W - 210} y={y(6152) - 8} className="studio-chart-label">VWAP</text>
       {CANDLES.map(([o, h, l, c], i) => {
         const x = 46 + i * step + step / 2;
         const up = c >= o;
