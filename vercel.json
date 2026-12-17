@@ -1,4 +1,12 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/cron/archive-topup", "schedule": "0 23 * * *" }]
+  "crons": [{ "path": "/api/cron/archive-topup", "schedule": "0 23 * * *" }],
+  "schedules": [
+    {
+      "name": "archive-topup-daily",
+      "expression": "0 23 * * *",
+      "path": "/api/cron/archive-topup",
+      "requestMethod": "GET"
+    }
+  ]
 }
