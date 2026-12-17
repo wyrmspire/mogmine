@@ -131,7 +131,7 @@ const ANCHOR_ROWS = [
   { letter: "C", name: "Session extreme", detail: "6006.00 at 09:25 · known 09:30", stop: "Stop 6006.50 / Risk 7.50 pt", chosen: false },
 ];
 const PIPELINE = [
-  ["Find", "PDH 6000.00"], ["Measure", "1.50 pt"], ["Place", "A 6002.00"],
+  ["Find", "PDH 6000.00"], ["Measure", "sweep 1.50 pt"], ["Place", "A 6002.00"],
   ["Filter", "Pass"], ["Replay", "Hidden"], ["Explain", "Retained"],
 ] as const;
 
@@ -211,7 +211,7 @@ export function PracticeReviewStudio() {
               </div>
             ))}
           </section>
-          <p className="studio-dial">Reclaim 1.00 pt / Min 0.50 pt / Cap 2.00 pt / Buffer 2 ticks / PASS</p>
+          <p className="studio-dial">Reclaim below PDH 1.00 pt / Min 0.50 pt / Cap 2.00 pt / Buffer 2 ticks / PASS</p>
           <p className="studio-diff">vs. default A / Same decision · passes · same stop</p>
           <ol className="studio-pipeline" aria-label="Find, measure, place, filter, replay, explain">
             {PIPELINE.map(([name, value]) => (
