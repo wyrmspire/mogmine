@@ -1,4 +1,5 @@
-// Request extras that sit beside the chart document: a PNG preview request and an optional save target.
+// Request extras that sit beside the chart document: a PNG preview request, an optional save target,
+// and an optional previous drawing for the agent-redraw diff (chart-surfaces slice 3).
 import { isRecordId } from "../record-ref.ts";
 import { ATTACHMENT_OWNER_TYPES, type AttachmentOwnerType } from "../agent/attachment-storage.ts";
 
@@ -7,12 +8,13 @@ export const CHART_SAVE_OWNER_TYPES = ATTACHMENT_OWNER_TYPES;
 export type ChartSaveOwnerType = AttachmentOwnerType;
 export interface ChartSaveTarget { owner_type: ChartSaveOwnerType; owner_id: string }
 
-export type ChartExtras = { ok: true; document: Record<string, unknown>; preview: "png" | null; save: ChartSaveTarget | null } | { ok: false; error: string };
+export type ChartExtras = { ok: true; document: Record<string, unknown>; preview: "png" | null; save: ChartSaveTarget | null; previous: Record<string, unknown> | null } | { ok: false; error: string };
 
-/** Splits `preview` and `save` off the body. Everything else is the chart document and is validated there. */
+/** Splits `preview`, `save` and `previous` off the body. Everything else is the chart document and is validated there. */
 export function splitChartRequest(body: unknown): ChartExtras {
   if (typeof body !== "object" || body === null || Array.isArray(body)) return { ok: false, error: "The chart document must be a JSON object." };
-  const { preview, save, ...document } = body as Record<string, unknown>;
+  const { preview, save, previous, ...document } = body as Record<string, unknown>;
+  if (previous !== undefined && (typeof previous !== "object" || previous === null || Array.isArray(previous))) return { ok: false, error: "previous must be the previous chart document, as a JSON object." };
   if (preview !== undefined && preview !== "png") return { ok: false, error: 'preview must be "png".' };
   let target: ChartSaveTarget | null = null;
   if (save !== undefined) {
@@ -23,5 +25,5 @@ export function splitChartRequest(body: unknown): ChartExtras {
     if (!isRecordId(s.owner_id)) return { ok: false, error: "save.owner_id must be a record id." };
     target = { owner_type: s.owner_type as ChartSaveOwnerType, owner_id: s.owner_id };
   }
-  return { ok: true, document, preview: preview === "png" ? "png" : null, save: target };
+  return { ok: true, document, preview: preview === "png" ? "png" : null, save: target, previous: (previous as Record<string, unknown> | undefined) ?? null };
 }

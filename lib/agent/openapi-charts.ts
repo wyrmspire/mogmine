@@ -21,6 +21,7 @@ export const CHART_DOCUMENT_SCHEMA = {
     practice_session_id: { type: "string", description: "A Practice pass. The window ends at the pass's cursor; nothing after it reaches bars, scale, indicators, levels, marks or the manifest." },
     shield: { type: "boolean", description: "Removes dollars, size and quantity from every text in the SVG, manifest and telemetry." },
     preview: { type: "string", enum: ["png"], description: "With Accept: application/json, also return png_base64: the same chart rasterized at the SVG's own pixel size (bundled rasterizer), for visual self-inspection." },
+    previous: { type: "object", description: "Agent redraw: the previous chart document this drawing replaces. The response gains redraw {line, changes, same_decision, invalidation, known_from} - a one-line plain-words diff (for example 'Same decision: stop 5,989.00 -> 5,990.00 (+1.00)') - and the line becomes the chart title when none was set and it fits. A redraw states what changed; it never smuggles a new opinion in as a new chart." },
     save: { type: "object", additionalProperties: false, required: ["owner_type", "owner_id"], description: "Attach the rendered SVG and its manifest to a record. Needs write scope; answers 503 until saving is wired.",
       properties: { owner_type: { type: "string", enum: ["journal_entries", "plans", "playbooks", "daily_reviews", "memories"] }, owner_id: { type: "string" } } },
     symbol: { type: "string", example: "MES" }, timeframe: { type: "string", enum: ["1m", "5m", "15m"] },
@@ -101,7 +102,7 @@ export const CHARTS_OPENAPI_PATHS: Record<string, unknown> = {
       requestBody: { required: true, content: json(CHART_DOCUMENT_SCHEMA) },
       responses: {
         "200": {
-          description: "The chart. image/svg+xml by default; {ok, data:{svg, bars, telemetry, manifest, png_base64?, preview_unavailable?, attachment_id?}} with Accept: application/json.",
+          description: "The chart. image/svg+xml by default; {ok, data:{svg, bars, telemetry, manifest, png_base64?, preview_unavailable?, attachment_id?, redraw?}} with Accept: application/json.",
           content: { "image/svg+xml": { schema: { type: "string" } }, ...json(ref("Ok")) },
         },
         "401": err("Missing or invalid key."), "403": err("The key lacks read scope, or save was requested without write scope."),
