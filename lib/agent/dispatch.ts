@@ -263,16 +263,33 @@ export async function dispatchAgentRoute(
     case "list": {
       const { filters, includeDerived, filterError, ...query } = route.query;
       if (filterError) return invalidBody(route.type, undefined, filterError);
+      // One row past the page, so the answer can say whether more matching rows remain.
+      // `complete: false` with a `next_offset` is an incomplete read; an empty page with
+      // `complete: true` is a genuinely empty scope. The two must never look alike.
+      const limit = query.limit ?? 100;
+      const offset = Math.max(0, Math.floor(query.offset ?? 0));
+      const probe = { ...query, limit: limit + 1, offset };
       const listed = filters
-        ? await commands.listFiltered(route.type, query, filters)
-        : await commands.list(route.type, query);
-      if (!listed.ok || !includeDerived || !isDerivable(route.type)) {
-        return settle(listed, route.type, undefined, (records) => withUntrustedTextMeta(route.type, records));
-      }
+        ? await commands.listFiltered(route.type, probe, filters)
+        : await commands.list(route.type, probe);
+      if (!listed.ok) return failure(listed.error, route.type, undefined);
+      const hasMore = listed.value.length > limit;
+      const pageRows = hasMore ? listed.value.slice(0, limit) : listed.value;
+      const page = {
+        offset, limit, returned: pageRows.length,
+        has_more: hasMore, next_offset: hasMore ? offset + limit : null, complete: !hasMore,
+        order: "created_at,id",
+      };
+      const settlePage = (records: unknown) => ({
+        status: 200,
+        body: { ok: true, data: withUntrustedTextMeta(route.type, records), page },
+        recordType: route.type, recordId: undefined, outcome: "ok",
+      });
+      if (!includeDerived || !isDerivable(route.type)) return settlePage(pageRows);
       const context = await deriveContext(route.type, commands);
       if (!context.ok) return failure(context.error, route.type, undefined);
-      const rows = (listed.value as unknown[]).map((row) => ({ ...(row as object), derived: deriveOne(route.type as "trades" | "accounts", row, context.value) }));
-      return settle({ ok: true, value: rows }, route.type, undefined, (records) => withUntrustedTextMeta(route.type, records));
+      const rows = (pageRows as unknown[]).map((row) => ({ ...(row as object), derived: deriveOne(route.type as "trades" | "accounts", row, context.value) }));
+      return settlePage(rows);
     }
 
     case "tv_position_lifecycles": {

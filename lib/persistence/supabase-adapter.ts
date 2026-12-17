@@ -181,6 +181,13 @@ export function createSupabaseAdapter(options: SupabaseAdapterOptions): Persiste
         if (query.includeSamples === false && columns.sample) request = request.eq("is_sample", false);
         if (query.includeArchived === false && columns.archived) request = request.eq("archived", false);
         if (query.parentId !== undefined && columns.parent) request = request.eq(columns.parent, query.parentId);
+        // Exact record-field filters run server-side, before order/offset/limit, so a scoped lookup
+        // (workspace/account/practice pass) cannot lose an old row to an unfiltered page cap.
+        // Field names are internal constants; anything else is refused rather than interpolated.
+        for (const [field, value] of Object.entries(query.fieldEquals ?? {})) {
+          if (!/^[a-z][a-z0-9_]*$/.test(field)) return fail("invalid", "That list filter is not supported.", key);
+          request = request.eq(`record->>${field}`, value);
+        }
         request = request.order("created_at", { ascending: true }).order("id", { ascending: true });
         const offset = Math.max(0, Math.floor(query.offset ?? 0));
         let skip = 0;

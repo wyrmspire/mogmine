@@ -12,14 +12,14 @@ function respond(response: { status: number; body: unknown; headers?: Record<str
 
 const WORKSPACES = ["trading", "practice", "lab"];
 
-/** `workspace`, `account_id`, `playbook_id`; blank counts as absent. */
+/** `workspace`, `account_id`, `playbook_id`, `practice_session_id`; blank counts as absent. */
 export function parseBriefingFilters(params: URLSearchParams): { ok: true; value: BriefingFilters } | { ok: false; message: string } {
   const read = (name: string) => params.get(name)?.trim() || undefined;
   const workspace = read("workspace");
   if (workspace && !WORKSPACES.includes(workspace)) return { ok: false, message: `workspace must be one of ${WORKSPACES.join(", ")}.` };
   const value: BriefingFilters = {};
   if (workspace) value.workspace = workspace;
-  for (const name of ["account_id", "playbook_id"] as const) {
+  for (const name of ["account_id", "playbook_id", "practice_session_id"] as const) {
     const item = read(name);
     if (item) value[name] = item.slice(0, 200);
   }

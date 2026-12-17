@@ -28,6 +28,7 @@ export interface FakeSupabase extends SupabaseLike {
 function columnValue(row: Row, column: string): unknown {
   if (column in row) return (row as unknown as Record<string, unknown>)[column];
   const record = (row.record ?? {}) as Record<string, unknown>;
+  if (column.startsWith("record->>")) return record[column.slice("record->>".length)] ?? null;
   if (column === "is_sample" || column === "archived") return record[column] === true;
   return record[column] ?? null;
 }

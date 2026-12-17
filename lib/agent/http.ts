@@ -108,7 +108,8 @@ export function parseIncludeDerived(searchParams: URLSearchParams): boolean {
 }
 
 /**
- * The collection filters (`session_date`, `from`, `to`, `account_id`, `playbook_id`). A blank value counts as absent.
+ * The collection filters (`session_date`, `from`, `to`, `account_id`, `playbook_id`, `workspace`,
+ * `practice_session_id`). A blank value counts as absent.
  * A malformed date or time gives `error` (the route answers 422). Returns no `filters` when none is set.
  */
 export function parseAgentListFilters(searchParams: URLSearchParams): { filters?: AgentListFilters; error?: string } {
@@ -122,6 +123,8 @@ export function parseAgentListFilters(searchParams: URLSearchParams): { filters?
   const to = read("to");
   const accountId = read("account_id");
   const playbookId = read("playbook_id");
+  const workspace = read("workspace");
+  const practiceSessionId = read("practice_session_id");
   if (sessionDate !== undefined) {
     if (!isSessionDate(sessionDate)) return { error: "session_date must be a real date as YYYY-MM-DD, such as 2026-11-23." };
     filters.session_date = sessionDate;
@@ -137,6 +140,11 @@ export function parseAgentListFilters(searchParams: URLSearchParams): { filters?
   if (from !== undefined && to !== undefined && Date.parse(from) > Date.parse(to)) return { error: "from must not be after to." };
   if (accountId !== undefined) filters.account_id = accountId;
   if (playbookId !== undefined) filters.playbook_id = playbookId;
+  if (workspace !== undefined) {
+    if (!["trading", "practice", "lab"].includes(workspace)) return { error: "workspace must be one of trading, practice, lab." };
+    filters.workspace = workspace;
+  }
+  if (practiceSessionId !== undefined) filters.practice_session_id = practiceSessionId;
   return Object.keys(filters).length > 0 ? { filters } : {};
 }
 
@@ -158,6 +166,13 @@ export function parseListQuery(searchParams: URLSearchParams): AgentListQuery {
     parentId: parentId ? parentId : undefined,
     limit,
   };
+  // Continuation: `offset` pages the filtered rows in documented `created_at, id` order.
+  // Junk or negative counts as the first page; absent keeps the plain shape.
+  const rawOffset = searchParams.get("offset");
+  if (rawOffset !== null && rawOffset.trim() !== "") {
+    const parsedOffset = Number(rawOffset);
+    query.offset = Number.isFinite(parsedOffset) ? Math.max(0, Math.trunc(parsedOffset)) : 0;
+  }
   const { filters, error } = parseAgentListFilters(searchParams);
   if (filters) query.filters = filters;
   if (error) query.filterError = error;

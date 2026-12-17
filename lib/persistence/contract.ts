@@ -85,6 +85,12 @@ export interface ListQuery {
   limit?: number;
   /** 0-based row offset, applied before `limit`. Pages through a collection in `created_at, id` order. */
   offset?: number;
+  /**
+   * Exact string-field equality on fields inside the stored record (for example a journal entry's
+   * `practice_session_id`), applied before `offset`/`limit` in every adapter. This is what lets a
+   * pass-scoped lookup find an old entry without first reading a capped, unfiltered list.
+   */
+  fieldEquals?: Readonly<Record<string, string>>;
 }
 
 /** Many rows per owner, keyed by `id`. `put` is an upsert of the whole record (no partial patches at this layer). */

@@ -298,6 +298,9 @@ export function createLocalAdapter(options: LocalAdapterOptions): PersistenceAda
         if (query.includeSamples === false && slot.isSample?.(item)) return false;
         if (query.includeArchived === false && slot.isArchived?.(item)) return false;
         if (query.parentId !== undefined && slot.parentOf?.(item) !== query.parentId) return false;
+        for (const [field, value] of Object.entries(query.fieldEquals ?? {})) {
+          if ((item as unknown as Record<string, unknown>)[field] !== value) return false;
+        }
         return true;
       });
       const start = Math.max(0, Math.floor(query.offset ?? 0));

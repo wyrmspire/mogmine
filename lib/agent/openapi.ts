@@ -101,12 +101,15 @@ const listParams = [
   { name: "session_date", in: "query", required: false, schema: { type: "string", format: "date" }, description: "Trades: the trading day of the entry (18:00 ET rollover). Plans: the plan's session date. YYYY-MM-DD; malformed is 422." },
   { name: "from", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "Trades only: entry time at or after this instant. ISO-8601 with a zone (for example 2026-11-23T14:00:00Z); malformed is 422." },
   { name: "to", in: "query", required: false, schema: { type: "string", format: "date-time" }, description: "Trades only: entry time at or before this instant. ISO-8601 with a zone; malformed is 422." },
-  { name: "account_id", in: "query", required: false, schema: { type: "string" }, description: "Trades only: trades on this account." },
+  { name: "offset", in: "query", required: false, schema: { type: "integer", minimum: 0, default: 0 }, description: "Rows of the filtered list to skip, in created_at,id order. The response page block reports has_more, next_offset and complete; complete=false is an incomplete read, never an empty scope." },
+  { name: "account_id", in: "query", required: false, schema: { type: "string" }, description: "Trades and journal_entries: records on this account." },
+  { name: "workspace", in: "query", required: false, schema: { type: "string", enum: ["trading", "practice", "lab"] }, description: "Journal entries only: the workspace the entry was written in." },
+  { name: "practice_session_id", in: "query", required: false, schema: { type: "string" }, description: "Journal entries and trades: only records belonging to this practice pass. Applied before limit, so an old unfinished decision in a small pass is recoverable without its id." },
   { name: "playbook_id", in: "query", required: false, schema: { type: "string" }, description: "Trades only: trades filed under this playbook." },
 ];
 
 /** Filters are applied after the read, so `limit` counts matching rows. A filter a collection does not support is 422. */
-const FILTER_NOTE = " Filters: `session_date`, `from`, `to`, `account_id`, `playbook_id` (trades); `session_date` (plans).";
+const FILTER_NOTE = " Filters: `session_date`, `from`, `to`, `account_id`, `playbook_id`, `practice_session_id` (trades); `session_date` (plans); `workspace`, `account_id`, `practice_session_id` (journal_entries, applied before limit). List responses carry a page block (offset, limit, returned, has_more, next_offset, complete).";
 
 function errorResponses(statuses: number[], schemaRef = "#/components/schemas/Error"): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -227,7 +230,7 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
         parameters: [typeParam],
         get: operation({
           operationId: "listRecords", summary: "List records in a collection", scope: "read",
-          description: "Records, newest first. With `?include=derived` each row gains `derived`." + FILTER_NOTE,
+          description: "Records in created_at,id order (oldest first). With `?include=derived` each row gains `derived`." + FILTER_NOTE,
           success: { status: 200, description: "An array of records (each with `derived` when asked)." },
           errors: [...ERROR_STATUSES_READ, 404, 422],
           parameters: listParams,

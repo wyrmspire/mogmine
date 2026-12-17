@@ -107,22 +107,33 @@ export interface AgentListFilters {
   to?: string;
   account_id?: string;
   playbook_id?: string;
+  /** Journal entries only: trading / practice / lab. */
+  workspace?: string;
+  /** Journal entries and trades: the one practice pass (practice_sessions id) the record belongs to. */
+  practice_session_id?: string;
 }
 
 /** The filters each collection supports. Any other filter on a collection is refused, never silently ignored. */
 const FILTERS_BY_COLLECTION: Partial<Record<CollectionKey, ReadonlyArray<keyof AgentListFilters>>> = {
-  trades: ["session_date", "from", "to", "account_id", "playbook_id"],
+  trades: ["session_date", "from", "to", "account_id", "playbook_id", "practice_session_id"],
   plans: ["session_date"],
   daily_reviews: ["session_date"],
+  // Pass recovery: a fresh reviewer starting from the pass must reach an old unfinished decision
+  // without its id, so workspace/account/pass narrow the read itself, before any limit.
+  journal_entries: ["workspace", "account_id", "practice_session_id"],
 };
+
+/** Filters that are exact record fields: pushed into the repository read, before offset/limit. */
+const FIELD_FILTERS: ReadonlyArray<keyof AgentListFilters> = ["workspace", "account_id", "practice_session_id"];
 
 export interface JournalCommands {
   create<K extends CollectionKey>(key: K, raw: unknown): Promise<PersistResult<Stored<CollectionRecordTypes[K]>>>;
   read<K extends CollectionKey>(key: K, id: RecordId): Promise<PersistResult<Stored<CollectionRecordTypes[K]>>>;
   list<K extends CollectionKey>(key: K, query?: ListQuery): Promise<PersistResult<CollectionRecordTypes[K][]>>;
   /**
-   * Read-only: `list` narrowed by the agent filters. Filters apply after the repository read, so `limit` applies to the
-   * filtered rows. With no filter set this is `list`.
+   * Read-only: `list` narrowed by the agent filters. Exact-field filters (workspace, account, practice pass)
+   * narrow the repository read itself, before offset/limit; the rest apply to the rows read. Either way
+   * `limit` counts matching rows only. With no filter set this is `list`.
    */
   listFiltered<K extends CollectionKey>(key: K, query?: ListQuery, filters?: AgentListFilters): Promise<PersistResult<CollectionRecordTypes[K][]>>;
   /** Shallow patch over the stored record, re-validated as a whole. Fails with `conflict` if the row changed since it was read. */
@@ -222,8 +233,20 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
       const supported: ReadonlyArray<keyof AgentListFilters> = FILTERS_BY_COLLECTION[key] ?? [];
       const refused = active.find((name) => !supported.includes(name));
       if (refused) return fail("invalid", `${refused} is not a filter on ${key}.`, key);
-      // Filter first, then limit: the limit counts rows that match.
-      const rows = await repoFor(key).list(owner, { ...query, limit: undefined });
+      const fieldEquals: Record<string, string> = {};
+      for (const name of FIELD_FILTERS) {
+        const value = filters?.[name];
+        if (value !== undefined) fieldEquals[name] = value;
+      }
+      const rest = active.filter((name) => !FIELD_FILTERS.includes(name));
+      if (rest.length === 0) {
+        // Bounded scoped read: the repository filters by workspace/account/pass before offset/limit,
+        // so an old entry in a small pass survives however large the rest of the journal grows.
+        return repoFor(key).list(owner, { ...query, fieldEquals });
+      }
+      // Remaining filters are computed (session date, entry-time window, playbook): read the
+      // field-narrowed rows, apply them, then offset/limit counts rows that match.
+      const rows = await repoFor(key).list(owner, { ...query, limit: undefined, offset: undefined, fieldEquals });
       if (!rows.ok) return rows;
       const from = filters?.from === undefined ? undefined : Date.parse(filters.from);
       const to = filters?.to === undefined ? undefined : Date.parse(filters.to);
@@ -237,10 +260,13 @@ export function createJournalCommands(repos: JournalRepositories, owner: UserId 
         }
         if (filters?.account_id !== undefined && row.account_id !== filters.account_id) return false;
         if (filters?.playbook_id !== undefined && row.playbook_id !== filters.playbook_id) return false;
+        if (filters?.workspace !== undefined && row.workspace !== filters.workspace) return false;
+        if (filters?.practice_session_id !== undefined && row.practice_session_id !== filters.practice_session_id) return false;
         return true;
       };
       const matched = (rows.value as unknown[]).filter(matches);
-      const limited = query?.limit === undefined ? matched : matched.slice(0, Math.max(0, query.limit));
+      const start = Math.max(0, Math.floor(query?.offset ?? 0));
+      const limited = matched.slice(start, query?.limit === undefined ? undefined : start + Math.max(0, query.limit));
       return { ok: true, value: limited as CollectionRecordTypes[typeof key][] };
     },
 

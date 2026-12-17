@@ -94,7 +94,10 @@ test("list accounts with a default query omits archived accounts and sample rows
   const result = await dispatchAgentRoute(route, commands, who);
   assert.equal(seen?.includeArchived, false);
   assert.equal(seen?.includeSamples, false);
-  assert.deepEqual(result.body, { ok: true, data: [{ id: "a1", archived: false, sample: false }] });
+  assert.deepEqual(result.body, {
+    ok: true, data: [{ id: "a1", archived: false, sample: false }],
+    page: { offset: 0, limit: 100, returned: 1, has_more: false, next_offset: null, complete: true, order: "created_at,id" },
+  });
 });
 
 test("route keys: collections come from the v1 registry; candles and prompt_library are not exposed", () => {

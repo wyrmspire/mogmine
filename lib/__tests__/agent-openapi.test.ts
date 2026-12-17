@@ -100,7 +100,8 @@ test("spec: list query parameters and limit bounds", () => {
   const list = spec.paths["/records/{type}"].get as Op;
   const names = (list.parameters ?? []).map((p) => p.name).sort();
   assert.deepEqual(names, [
-    "account_id", "from", "include", "includeArchived", "includeSamples", "limit", "parentId", "playbook_id", "session_date", "to",
+    "account_id", "from", "include", "includeArchived", "includeSamples", "limit", "offset", "parentId", "playbook_id",
+    "practice_session_id", "session_date", "to", "workspace",
   ]);
   const limit = (list.parameters ?? []).find((p) => p.name === "limit");
   assert.deepEqual(limit?.schema && { minimum: limit.schema.minimum, maximum: limit.schema.maximum }, { minimum: 1, maximum: 500 });
