@@ -70,7 +70,7 @@ export interface AttachmentObjects {
   exists(path: string): PromiseLike<{ exists: boolean; error: { message: string } | null }>;
 }
 
-type Failure = { ok: false; code: "invalid" | "not_found" | "pending" | "storage" | "database"; message: string };
+type Failure = { ok: false; code: "invalid" | "not_found" | "pending" | "conflict" | "storage" | "database"; message: string };
 
 /** Wraps a Supabase-style client (user session or service) as the small table interface above. */
 export function attachmentDbFrom(client: { from(table: string): unknown }): AttachmentDb {
@@ -153,7 +153,23 @@ export async function deleteAttachment(db: AttachmentDb, objects: AttachmentObje
 export interface BeginAttachmentInput {
   ownerExists: OwnerExists; userId: string; owner_type: AttachmentOwnerType; owner_id: string;
   id: string; mime_type: string; byte_size: number;
+  /** When supplied, a retry of an already-confirmed capture reports `ready` instead of re-issuing `pending`. */
+  db?: AttachmentDb;
 }
+
+/** The row for this id, classified against the capture being retried: same capture, a different one, or none. */
+async function existingCapture(db: AttachmentDb, input: BeginAttachmentInput, path: string):
+  Promise<{ kind: "same" } | { kind: "different" } | { kind: "none" } | Failure> {
+  const found = await db.getById(input.id);
+  if (found.error) return { ok: false, code: "database", message: found.error.message };
+  if (!found.data) return { kind: "none" };
+  const row = found.data;
+  const same = row.user_id === input.userId && row.owner_type === input.owner_type
+    && row.plan_id === input.owner_id && row.storage_path === path;
+  return same ? { kind: "same" } : { kind: "different" };
+}
+
+const idTaken: Failure = { ok: false, code: "conflict", message: "That attachment id already belongs to a different capture; reconcile by id before retrying." };
 
 type ScreenshotExt = "png" | "jpg" | "webp";
 
@@ -174,10 +190,18 @@ async function checkScreenshot(input: BeginAttachmentInput): Promise<{ ok: true;
  * Phase 1 — `pending`. Validates the screenshot and names its storage path. Writes NO row: until the caller
  * uploads the object and confirms, the attachment is invisible to every reader.
  */
-export async function beginAttachmentUpload(input: BeginAttachmentInput): Promise<{ ok: true; storage_path: string; status: "pending" } | Failure> {
+export async function beginAttachmentUpload(input: BeginAttachmentInput):
+  Promise<{ ok: true; storage_path: string; status: "pending" | "ready"; already_confirmed?: true } | Failure> {
   const check = await checkScreenshot(input);
   if (!check.ok) return check;
-  return { ok: true, storage_path: ownerAttachmentPath(input.userId, input.id, check.ext), status: "pending" };
+  const storage_path = ownerAttachmentPath(input.userId, input.id, check.ext);
+  if (input.db) {
+    const existing = await existingCapture(input.db, input, storage_path);
+    if ("ok" in existing) return existing;
+    if (existing.kind === "different") return idTaken;
+    if (existing.kind === "same") return { ok: true, storage_path, status: "ready", already_confirmed: true };
+  }
+  return { ok: true, storage_path, status: "pending" };
 }
 
 export interface ConfirmAttachmentInput extends BeginAttachmentInput {
@@ -188,10 +212,16 @@ export interface ConfirmAttachmentInput extends BeginAttachmentInput {
  * Phase 2 — `ready`. Inserts the metadata row, but only once the object is confirmed present in storage.
  * If the object is not there yet the attachment stays `pending` (code "pending") and no row is written.
  */
-export async function confirmAttachmentUpload(input: ConfirmAttachmentInput): Promise<{ ok: true; attachment_id: string; status: "ready" } | Failure> {
+export async function confirmAttachmentUpload(input: ConfirmAttachmentInput):
+  Promise<{ ok: true; attachment_id: string; status: "ready"; already_confirmed?: true } | Failure> {
   const check = await checkScreenshot(input);
   if (!check.ok) return check;
   const path = ownerAttachmentPath(input.userId, input.id, check.ext);
+  // Idempotent confirm: a lost confirm response retries to the same ready receipt, never a duplicate or an error.
+  const existing = await existingCapture(input.db, input, path);
+  if ("ok" in existing) return existing;
+  if (existing.kind === "different") return idTaken;
+  if (existing.kind === "same") return { ok: true, attachment_id: input.id, status: "ready", already_confirmed: true };
   const found = await input.objects.exists(path);
   if (found.error) return { ok: false, code: "storage", message: found.error.message };
   if (!found.exists) return { ok: false, code: "pending", message: "The uploaded file is not in storage yet; the attachment stays pending." };
@@ -200,16 +230,27 @@ export async function confirmAttachmentUpload(input: ConfirmAttachmentInput): Pr
     storage_path: path, mime_type: input.mime_type, byte_size: input.byte_size, label: (input.label ?? "Chart Screenshot").slice(0, 80),
     timeframe: input.timeframe?.slice(0, 20) ?? null, captured_at: input.captured_at,
   });
-  return inserted.error ? { ok: false, code: "database", message: inserted.error.message } : { ok: true, attachment_id: input.id, status: "ready" };
+  if (!inserted.error) return { ok: true, attachment_id: input.id, status: "ready" };
+  // A concurrent confirm may have won the insert; reconcile by id before reporting failure.
+  const raced = await existingCapture(input.db, input, path);
+  if (!("ok" in raced) && raced.kind === "same") return { ok: true, attachment_id: input.id, status: "ready", already_confirmed: true };
+  if (!("ok" in raced) && raced.kind === "different") return idTaken;
+  return { ok: false, code: "database", message: inserted.error.message };
 }
 
 /**
  * Cleans up a `pending` upload that failed or was abandoned: removes the object at its path if one was
  * uploaded. No row exists yet, so ready attachments are never touched.
  */
-export async function discardPendingUpload(objects: AttachmentObjects, input: { userId: string; id: string; mime_type: string }): Promise<{ ok: true } | Failure> {
+export async function discardPendingUpload(objects: AttachmentObjects, input: { userId: string; id: string; mime_type: string; db?: AttachmentDb }): Promise<{ ok: true } | Failure> {
   const ext = screenshotExt(input.mime_type);
   if (!ext || !isSafeAttachmentId(input.id)) return { ok: false, code: "invalid", message: "Invalid attachment." };
+  // A confirmed (ready) attachment is never discardable: after an uncertain confirm, reconcile by id first.
+  if (input.db) {
+    const found = await input.db.getById(input.id);
+    if (found.error) return { ok: false, code: "database", message: found.error.message };
+    if (found.data) return { ok: false, code: "conflict", message: "That attachment is already confirmed (ready); discard only abandons pending uploads. Use delete to remove it." };
+  }
   const removed = await objects.remove(ownerAttachmentPath(input.userId, input.id, ext));
   return removed.error ? { ok: false, code: "storage", message: removed.error.message } : { ok: true };
 }

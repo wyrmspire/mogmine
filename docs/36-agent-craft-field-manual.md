@@ -81,3 +81,26 @@ These are narrow craft lessons from the four W16 experiments, not owner-confirme
 Change note: v1.1 preserves v1's judgment layers, evidence ladder, and compact loop, adding only these bounded W16 lessons about candle limits, omission, decision alignment, teaching ties, and resumable evidence retrieval.
 
 This v1.1 is itself experimental guidance. The owner may revise it as real Proton journal experiments reveal which habits improve decisions without adding noise.
+
+## 9. Capture receipt protocol (note, picture, action — separately)
+
+A capture is three receipts, never one blended "saved": the **note** (observation id,
+created with a stable `Idempotency-Key` so a retry replays the same record), the
+**picture** (attachment id, `pending` until bytes are in storage and confirm returns
+`ready`), and the **action** (a trade only when Chris actually took one; a wait or pass
+needs no trade and none is invented to complete the set).
+
+- Interrupt before byte transfer: the picture is `pending` and invisible; retry the
+  same attachment id on the same note. Confirm before the object lands returns 409
+  pending and writes nothing.
+- Lost confirm response: retry confirm, or begin again — both return
+  `status: "ready"` with `already_confirmed: true`. Never mint a new id to "fix" an
+  uncertain confirm, and never discard after one: discard refuses a ready attachment
+  (409). Reconcile by the exact attachment id with its owner first.
+- Read back before claiming recovery: `GET /attachments/read` 404s for a wrong or
+  absent owner (never an empty list), and each attachment carries `readable` plus
+  `object_present`. A `ready` row with `readable: false` is not a recovered image.
+- Storage unavailable is unknown, not empty and not pending: say "I couldn't establish
+  whether this was logged" rather than duplicating the capture.
+- Report exactly what persisted, per receipt: "Note saved. Picture still pending.
+  No trade recorded — did you take this or pass?"

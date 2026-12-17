@@ -11,12 +11,12 @@ import { deleteStoredAttachment } from "../plan-attachments-client.ts";
 const ID = "0b9c1a52-3f1e-4c3a-9d2e-1f2a3b4c5d6e";
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
 
-function fakes(opts: { rowError?: boolean; removeError?: boolean; objectExists?: boolean } = {}) {
+function fakes(opts: { rowError?: boolean; removeError?: boolean; objectExists?: boolean; existing?: boolean } = {}) {
   const calls: string[] = [];
   const db: AttachmentDb = {
     insert: async (row) => { calls.push(`insert:${row.kind}:${row.owner_type}`); return { error: opts.rowError ? { message: "x" } : null }; },
     listByOwner: async () => ({ data: [], error: null }),
-    getById: async (id) => ({ data: { id, storage_path: `u/${id}.svg` } as never, error: null }),
+    getById: async (id) => ({ data: opts.existing === false ? null : { id, storage_path: `u/${id}.svg` } as never, error: null }),
     deleteById: async () => { calls.push("delete-row"); return { error: null }; },
   };
   const objects: AttachmentObjects = {
@@ -78,12 +78,12 @@ test("beginAttachmentUpload verifies the owner, refuses svg, and writes NO row (
 
 test("confirmAttachmentUpload writes the row only once the object is confirmed in storage", async () => {
   const base = { ownerExists: async () => true, userId: "u", owner_type: "goals" as const, owner_id: "g1", id: ID, mime_type: "image/png", byte_size: 10, captured_at: "2026-12-01T00:00:00Z" };
-  const missing = fakes({ objectExists: false });
+  const missing = fakes({ objectExists: false, existing: false });
   const pending = await confirmAttachmentUpload({ ...base, db: missing.db, objects: missing.objects });
   assert.equal(pending.ok, false);
   assert.equal(!pending.ok && pending.code, "pending");
   assert.deepEqual(missing.calls, ["exists"]); // no row written while the object is unconfirmed
-  const present = fakes();
+  const present = fakes({ existing: false });
   assert.deepEqual(await confirmAttachmentUpload({ ...base, db: present.db, objects: present.objects }), { ok: true, attachment_id: ID, status: "ready" });
   assert.deepEqual(present.calls, ["exists", "insert:chart_screenshot:goals"]);
 });
