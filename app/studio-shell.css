@@ -107,3 +107,4 @@ body{background:var(--studio-canvas)}
 @media(min-width:1100px){.studio-review-grid2{grid-template-columns:minmax(0,1fr) clamp(340px,27.4vw,404px)}}
 
 @media(max-width:759px){.studio-masthead-meta{text-align:left}.studio-article{padding:14px 14px}}
+@media(max-width:759px){.studio-canvas{overflow-x:auto}.studio-chart{min-width:720px}}
