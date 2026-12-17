@@ -1,0 +1,21 @@
+/* Teaching route v1 (chart-surfaces slice 4): controls + skill chain
+   in the Studio family. Chart geometry is designed at phone width in
+   TeachingLesson; nothing here scrolls sideways. */
+.teach-controls{display:grid;gap:14px}
+.teach-controls label{display:grid;gap:6px;font-size:13px;font-weight:700;color:var(--studio-muted)}
+.teach-controls select{min-height:48px;border:1px solid #303c4d;border-radius:8px;background:var(--studio-panel);color:#eef2f8;font:inherit;font-weight:700;padding:10px 12px;width:100%}
+.teach-dial{grid-template-columns:1fr auto;align-items:center}
+.teach-dial span{grid-column:1/-1}
+.teach-dial input{width:100%;min-height:44px;accent-color:var(--studio-amber)}
+.teach-dial output{font-family:Consolas,ui-monospace,monospace;font-size:14px;color:#eef2f8;min-width:76px;text-align:right}
+.teach-chain li{padding:0}
+.teach-chain button{display:grid;gap:3px;justify-items:center;text-align:center;width:100%;min-height:56px;padding:12px 6px;background:transparent;border:0;color:inherit;font:inherit;cursor:pointer}
+.teach-chain button span{color:var(--studio-muted);font-size:12px;font-family:Consolas,ui-monospace,monospace}
+.teach-chain li.chosen button span{color:var(--studio-amber)}
+.teach-sheet{margin:14px 0 0;padding-top:14px;border-top:1px solid var(--studio-hairline);color:var(--studio-muted);line-height:1.55;max-width:72ch}
+.teach-outcome{margin:0;color:var(--studio-muted);line-height:1.55}
+.teach-export{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.teach-page .studio-review-grid2>*{min-width:0}
+.teach-page .studio-article{min-width:0}
+.teach-page .studio-dial{overflow-wrap:anywhere}
+.teach-page .studio-chart{max-width:100%}
