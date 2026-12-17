@@ -202,15 +202,58 @@ test("records a roll when the continuous series moves to the next contract", asy
   assert.equal(rolls[0].spread, 60);
 });
 
-test("refuses a switch inside one session and marks the job failed", async () => {
-  const next = DEC1.map((b) => ({ ...b, close: 7060 }));
+test("a clean switch inside one session writes the bars as printed and records the roll that session", async () => {
+  const next = bars("2026-12-01T15:00:00Z", 60, 7060);
   const mixed = [...DEC1.slice(0, 30), ...next.slice(30)];
-  const { store, rows, jobs } = fakeStore();
-  await assert.rejects(runArchiveTopUp(store, feed({ "MES=F": mixed, "MESZ26.CME": DEC1, "MESH27.CME": next }), NOW),
-    /switch contract/);
-  assert.equal(rows.size, 0);
-  assert.equal(jobs[0].status, "failed");
+  const match = matchContract(mixed, DEC1, next);
+  assert.equal(match?.selected, "following");
+  assert.equal(match?.switch?.at, "2026-12-01T15:30:00.000Z");
+  assert.equal(match?.switch?.current_bars, 30);
+  assert.equal(match?.switch?.following_bars, 30);
+  assert.equal(match?.spread, 60);
+  const { store, rows, rolls } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
+  const summary = await runArchiveTopUp(store, feed({ "MES=F": mixed, "MESZ26.CME": DEC1, "MESH27.CME": next }), NOW);
+  assert.equal(rows.size, 60);
+  assert.equal(summary.sessions[0].contract, "MESH7");
+  assert.equal(rolls.length, 1);
+  assert.equal(rolls[0].session_date, "2026-12-01");
+  assert.equal(rolls[0].from_contract, "MESZ6");
+  assert.equal(rolls[0].to_contract, "MESH7");
+  assert.equal(rolls[0].spread, 60);
+  assert.equal((rolls[0].evidence.switch as { at: string }).at, "2026-12-01T15:30:00.000Z");
   assert.equal(matchContract(DEC1.slice(0, 5), DEC1, next), null);
+});
+
+test("a messy interleaved switch skips that session by name and later sessions still land", async () => {
+  const next = bars("2026-12-01T15:00:00Z", 60, 7060);
+  const messy = DEC1.map((b, i) => (i % 2 ? next[i] : b));
+  const dec2 = bars("2026-12-02T15:00:00Z", 60, 7060);
+  const dec2Current = bars("2026-12-02T15:00:00Z", 60, 7000);
+  const { store, rows, jobs, rolls } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
+  const summary = await runArchiveTopUp(store, feed({
+    "MES=F": [...messy, ...dec2],
+    "MESZ26.CME": [...DEC1, ...dec2Current],
+    "MESH27.CME": [...next, ...dec2],
+  }), new Date("2026-12-02T23:00:00Z"));
+  assert.equal(summary.status, "partial");
+  assert.equal(jobs[0].status, "partial");
+  assert.equal(summary.skipped.length, 1);
+  assert.equal(summary.skipped[0].session_date, "2026-12-01");
+  assert.match(summary.skipped[0].reason, /switch contract inside one session/);
+  assert.equal(rows.size, 60);
+  assert.equal(rolls.length, 1);
+  assert.equal(rolls[0].session_date, "2026-12-02");
+});
+
+test("a reverse switch inside one session is skipped, not written as a roll", async () => {
+  const next = bars("2026-12-01T15:00:00Z", 60, 7060);
+  const reversed = [...next.slice(0, 30), ...DEC1.slice(30)];
+  const { store, rows, rolls } = fakeStore({ databento: ["2026-11-27", "2026-11-30"] });
+  const summary = await runArchiveTopUp(store, feed({ "MES=F": reversed, "MESZ26.CME": DEC1, "MESH27.CME": next }), NOW);
+  assert.equal(rows.size, 0);
+  assert.equal(rolls.length, 0);
+  assert.equal(summary.skipped.length, 1);
+  assert.match(summary.skipped[0].reason, /switch contract inside one session/);
 });
 
 test("a Yahoo failure writes nothing and fails the job", async () => {

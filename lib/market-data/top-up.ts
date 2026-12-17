@@ -139,11 +139,17 @@ function median(values: number[]): number {
 
 export interface ContractMatch {
   selected: "current" | "following"; common_bars: number; median_abs_error: number; spread: number | null;
+  /** Set when the continuous series switched current -> following inside this session. */
+  switch?: { at: string; current_bars: number; following_bars: number; minority_bars: number };
 }
 
 /**
  * Which contract the continuous series printed in one session. `null` means too few shared bars to tell.
- * Throws when the series switches contract inside the session or matches neither contract.
+ * A clean single current -> following switch inside the session is a roll that happens mid-session
+ * (Yahoo flips the continuous series when it flips, not at the session boundary): it returns
+ * selected "following" with the switch named, and the caller writes the bars as printed and records
+ * the roll that session. Throws when the switch is messy/interleaved, runs in reverse, or the series
+ * matches neither contract; the caller skips that one session rather than failing the whole job.
  */
 export function matchContract(continuous: Candle[], current: Candle[], following: Candle[]): ContractMatch | null {
   const now = new Map(current.map((bar) => [bar.time, bar.close]));
@@ -151,14 +157,39 @@ export function matchContract(continuous: Candle[], current: Candle[], following
   const all = continuous.flatMap((bar) => {
     const a = now.get(bar.time);
     const b = next.get(bar.time);
-    return a == null || b == null ? [] : [{ close: bar.close, a, b }];
+    return a == null || b == null ? [] : [{ time: bar.time, close: bar.close, a, b }];
   });
   if (all.length < MIN_COMMON_BARS) return null;
-  const votes = all.filter((row) => Math.abs(row.close - row.b) < Math.abs(row.close - row.a)).length;
+  const votesFollowing = all.map((row) => Math.abs(row.close - row.b) < Math.abs(row.close - row.a));
+  const votes = votesFollowing.filter(Boolean).length;
   const selected = votes / all.length > 0.5 ? "following" : "current";
   const minority = Math.min(votes, all.length - votes);
-  if (minority > Math.max(5, Math.floor(all.length / 50))) {
-    throw new Error(`Yahoo continuous series appears to switch contract inside one session (${minority} minority bars)`);
+  const tolerance = Math.max(5, Math.floor(all.length / 50));
+  if (minority > tolerance) {
+    // Best single current -> following split: fewest bars voting against their segment.
+    let bestSplit = -1;
+    let bestErrors = Infinity;
+    let followingBefore = 0;
+    for (let k = 1; k < all.length; k += 1) {
+      if (votesFollowing[k - 1]) followingBefore += 1;
+      const errors = followingBefore + (all.length - k - (votes - followingBefore));
+      if (errors < bestErrors) { bestErrors = errors; bestSplit = k; }
+    }
+    if (bestErrors > tolerance) {
+      throw new Error(`Yahoo continuous series appears to switch contract inside one session (${minority} minority bars)`);
+    }
+    const segmentErrors = all.map((row, i) => Math.abs(row.close - (i < bestSplit ? row.a : row.b)));
+    const error = median(segmentErrors);
+    if (error > TICK) throw new Error("Yahoo continuous series is more than one tick from both candidate contracts");
+    const aroundSwitch = all.slice(Math.max(0, bestSplit - 30), bestSplit + 30);
+    return {
+      selected: "following", common_bars: all.length, median_abs_error: error,
+      spread: median(aroundSwitch.map((row) => row.b - row.a)),
+      switch: {
+        at: new Date(all[bestSplit].time).toISOString(),
+        current_bars: bestSplit, following_bars: all.length - bestSplit, minority_bars: bestErrors,
+      },
+    };
   }
   const error = median(all.map((row) => Math.abs(row.close - (selected === "following" ? row.b : row.a))));
   if (error > TICK) throw new Error("Yahoo continuous series is more than one tick from both candidate contracts");
@@ -318,7 +349,16 @@ export async function runArchiveTopUp(
       let sessionContract = active;
 
       if (bars.length > 0) {
-        const match = matchContract(bars, currentSessions.get(date) ?? [], followingSessions.get(date) ?? []);
+        let match: ContractMatch | null;
+        try {
+          match = matchContract(bars, currentSessions.get(date) ?? [], followingSessions.get(date) ?? []);
+        } catch (error) {
+          // One unidentifiable session must not stall every later session: the window
+          // re-reads from the last archived session, so a job-level throw here repeats
+          // forever. Skip it by name; the job lands partial and the receipt says why.
+          summary.skipped.push({ session_date: date, reason: error instanceof Error ? error.message : String(error) });
+          continue;
+        }
         // Sparse windows can write the minutes independently corroborated by the active outright.
         const knownContract = match ? active : ((await store.contractAsOf(date)) ?? active);
         sessionContract = knownContract;
