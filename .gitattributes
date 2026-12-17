@@ -1,0 +1,28 @@
+# One line-ending rule for every checkout, so the test gate means the
+# same thing on Windows (core.autocrlf) and Linux. Without this, a
+# CRLF checkout failed 21 tests that pass on LF: sha-pinned Bridge
+# artifacts, chart-svg goldens, and source-regex audits.
+* text=auto eol=lf
+
+# Byte-exact artifacts: loaders verify sha256 over the raw file bytes
+# against lib/bridge-artifacts/manifest.json. The levelset canonical
+# bytes are LF and the findings canonical bytes are CRLF, so no
+# blanket normalization is safe either way. -text means git never
+# converts these in any direction; the manifest hash stays the truth.
+lib/bridge-artifacts/levelsets/** -text
+lib/bridge-artifacts/findings/** -text
+lib/bridge-artifacts/manifest.json -text
+
+# Windows batch files keep CRLF in the working tree.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.ttf binary
+*.woff binary
+*.woff2 binary
