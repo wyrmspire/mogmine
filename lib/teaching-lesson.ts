@@ -119,12 +119,18 @@ export function evaluateLesson(
   const risk = Math.abs(stop - ref);
   const target = ref + dir * TARGET_POINTS;
   const obstacleR = Math.abs(obstacle - ref) / risk;
-  const sweep = Math.abs(anchorPrice - LEVEL);
+  // Sweep is a specimen fact (the wick, anchor A), not a function of
+  // which stop anchor is chosen: B/C are earlier highs, not the sweep.
+  const sweep = Math.abs(ANCHORS[0].price - LEVEL);
   const reclaim = Math.abs(ref - LEVEL);
 
   const reasons: string[] = [];
-  if (reclaim < dials.reclaimMin) reasons.push(`reclaim ${fmt(reclaim)} under min ${fmt(dials.reclaimMin)}`);
-  if (reclaim > dials.distanceCap) reasons.push(`reclaim ${fmt(reclaim)} past cap ${fmt(dials.distanceCap)} — chasing`);
+  if (dials.reclaimMin > dials.distanceCap) {
+    reasons.push(`min ${fmt(dials.reclaimMin)} above cap ${fmt(dials.distanceCap)} — no reclaim can pass`);
+  } else {
+    if (reclaim < dials.reclaimMin) reasons.push(`reclaim ${fmt(reclaim)} under min ${fmt(dials.reclaimMin)}`);
+    if (reclaim > dials.distanceCap) reasons.push(`reclaim ${fmt(reclaim)} past cap ${fmt(dials.distanceCap)} — chasing`);
+  }
   const pass = reasons.length === 0;
 
   const base = evaluateBase(side);
@@ -140,7 +146,7 @@ export function evaluateLesson(
 
   const chain: LessonRead["chain"] = [
     { step: "Find", value: `${levelLabel} ${fmt(LEVEL)}`, sheet: `Find the prior level first. ${levelLabel} ${fmt(LEVEL)} is the line the sweep has to prove itself against — nothing else on the picture matters until this is named.` },
-    { step: "Measure", value: `sweep ${fmt(sweep)} pt`, sheet: `Measure, don't eyeball. The ${anchor.name.toLowerCase()} reached ${fmt(sweep)} pt past ${levelLabel}; price has reclaimed ${fmt(reclaim)} pt back through it at the decision.` },
+    { step: "Measure", value: `sweep ${fmt(sweep)} pt`, sheet: `Measure, don't eyeball. The sweep wick reached ${fmt(sweep)} pt past ${levelLabel}; price has reclaimed ${fmt(reclaim)} pt back through it at the decision.` },
     { step: "Place", value: `${anchor.letter} ${fmt(stop)}`, sheet: `Place the stop where the premise dies: anchor ${anchor.letter} (${fmt(anchorPrice)}, known ${anchor.knownAt}) plus ${dials.bufferTicks} ticks buffer = ${fmt(stop)}. Risk ${fmt(risk)} pt from ref ${fmt(ref)}.` },
     { step: "Filter", value: pass ? "Pass" : "Filter", sheet: pass ? `Filter passes: reclaim ${fmt(reclaim)} pt sits between min ${fmt(dials.reclaimMin)} and cap ${fmt(dials.distanceCap)}. First obstacle ${fmt(obstacle)} is ${obstacleR.toFixed(2)}R away — that is the R actually available first, not the ${fmt(TARGET_POINTS)} pt destination.` : `Filter stops this one: ${reasons.join("; ")}. Waiting is a first-class answer.` },
     { step: "Replay", value: revealed ? "Revealed" : "Hidden", sheet: revealed ? "Replay is open: the synthetic future reached the first obstacle, bounced, then travelled to target. Judge the decision you wrote before reveal, not the outcome." : "Replay stays hidden until your answer is written. The future side of the decision line is blank on purpose." },

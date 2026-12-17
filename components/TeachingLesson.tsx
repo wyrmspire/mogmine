@@ -129,10 +129,10 @@ function LessonChart({ mobile, side, anchorLetter, dials, revealed, svgRef }: {
         const chosen = a.letter === anchorLetter;
         const above = side === "short";
         const stem = above ? -1 : 1;
-        const cy = y(price) + stem * (mobile ? 43 : 52);
+        const cy = Math.min(y(price) + stem * (mobile ? 43 : 52), chartB - (mobile ? 16 : 19));
         return (
           <g key={a.letter}>
-            <line x1={cx(a.barIndex)} x2={cx(a.barIndex)} y1={y(price) + stem * (mobile ? 28 : 34)} y2={y(price) + stem * 5} stroke={chosen ? "#ffcb72" : "#8b96a9"} strokeWidth="1.2" />
+            <line x1={cx(a.barIndex)} x2={cx(a.barIndex)} y1={cy - stem * (mobile ? 16 : 19)} y2={y(price) + stem * 5} stroke={chosen ? "#ffcb72" : "#8b96a9"} strokeWidth="1.2" />
             <circle cx={cx(a.barIndex)} cy={y(price) + stem * 3} r="3" fill="#e8ecf3" />
             <circle cx={cx(a.barIndex)} cy={cy} r={mobile ? 14 : 17} fill={chosen ? "#ffcb72" : "#232e42"} stroke={chosen ? "#ffcb72" : "#5b6a82"} strokeWidth="1.4" />
             <text x={cx(a.barIndex)} y={cy + (mobile ? 5 : 6)} textAnchor="middle" fontSize={mobile ? 14 : 16} fontWeight={800} fill={chosen ? "#101622" : "#e8ecf3"}>{a.letter}</text>
@@ -195,7 +195,13 @@ export function TeachingLesson() {
   };
   const exportSvg = () => {
     if (!svgRef.current) return;
-    const text = new XMLSerializer().serializeToString(svgRef.current);
+    const clone = svgRef.current.cloneNode(true) as SVGSVGElement;
+    const style = document.createElementNS("http://www.w3.org/2000/svg", "style");
+    style.textContent =
+      ".studio-chart-axis{fill:#99a9bd;font-size:14px;font-family:Consolas,ui-monospace,monospace}" +
+      ".studio-chart-label{fill:#68768c;font-size:13px;font-weight:700}";
+    clone.insertBefore(style, clone.firstChild);
+    const text = new XMLSerializer().serializeToString(clone);
     download(`sweep-reclaim-${side}-lesson.svg`, new Blob([text], { type: "image/svg+xml" }));
   };
   const exportJson = () => {
@@ -209,7 +215,7 @@ export function TeachingLesson() {
   const dial = (label: string, key: keyof LessonDials, min: number, max: number, stepSize: number, unit: string) => (
     <label className="teach-dial" key={key}>
       <span>{label}</span>
-      <input type="range" min={min} max={max} step={stepSize} value={dials[key]}
+      <input type="range" min={min} max={max} step={stepSize} value={dials[key]} disabled={revealed}
         aria-label={label}
         onChange={(e) => setDials({ ...dials, [key]: Number(e.target.value) })} />
       <output>{key === "bufferTicks" ? dials[key] : dials[key].toFixed(2)} {unit}</output>
@@ -272,7 +278,7 @@ export function TeachingLesson() {
             </label>
             <label>
               <span>Stop anchor</span>
-              <select value={anchorLetter} onChange={(e) => setAnchorLetter(e.target.value as AnchorLetter)} aria-label="Stop anchor">
+              <select value={anchorLetter} disabled={revealed} onChange={(e) => setAnchorLetter(e.target.value as AnchorLetter)} aria-label="Stop anchor">
                 {ANCHORS.map((a) => <option key={a.letter} value={a.letter}>{a.letter} — {a.name}</option>)}
               </select>
             </label>
@@ -283,12 +289,12 @@ export function TeachingLesson() {
 
           <section className="studio-read" aria-label="Your answer">
             <label htmlFor="teach-words">Your answer first</label>
-            <textarea id="teach-words" value={words} rows={3}
+            <textarea id="teach-words" value={words} rows={3} disabled={revealed}
               onChange={(e) => setWords(e.target.value)}
               placeholder="Which anchor invalidates your premise…" />
             <div className="studio-decisions" role="group" aria-label="Answer">
               {(["wait", "long", "short", "pass"] as Answer[]).map((a) => (
-                <button key={a} type="button" aria-pressed={answer === a} onClick={() => setAnswer(a)}>{a}</button>
+                <button key={a} type="button" aria-pressed={answer === a} disabled={revealed} onClick={() => setAnswer(a)}>{a}</button>
               ))}
             </div>
             <button type="button" className="studio-save-btn" disabled={!answer || revealed}
@@ -298,7 +304,7 @@ export function TeachingLesson() {
             {revealed && (
               <p className="teach-outcome">
                 Synthetic future: first obstacle {read.obstacle.toFixed(2)} ({read.obstacleR.toFixed(2)}R) reached first,
-                a bounce, then target {read.target.toFixed(2)}. Your answer was “{answer}” — judge that, not the outcome.
+                a bounce, then target {read.target.toFixed(2)}. Your answer was “{answer}” — locked as written at reveal — judge that, not the outcome. Switch side to run the mirror.
               </p>
             )}
           </section>

@@ -59,3 +59,20 @@ test("skill chain is the six steps, replay honest about hidden vs revealed", () 
   const shown = evaluateLesson("short", "A", DEFAULT_DIALS, true);
   assert.equal(shown.chain[4].value, "Revealed");
 });
+
+test("sweep is a specimen fact: choosing anchor B or C does not move it", () => {
+  for (const side of ["short", "long"] as const) {
+    for (const a of ["A", "B", "C"] as const) {
+      const r = evaluateLesson(side, a, DEFAULT_DIALS, false);
+      assert.equal(r.sweep, 9.5);
+      assert.equal(r.chain[1].value, "sweep 9.50 pt");
+      assert.match(r.chain[1].sheet, /sweep wick reached 9.50 pt/);
+    }
+  }
+});
+
+test("inverted filter band says no reclaim can pass, not two contradictions", () => {
+  const r = evaluateLesson("short", "A", { reclaimMin: 8, distanceCap: 1, bufferTicks: 4 }, false);
+  assert.equal(r.pass, false);
+  assert.deepEqual(r.reasons, ["min 8.00 above cap 1.00 \u2014 no reclaim can pass"]);
+});
