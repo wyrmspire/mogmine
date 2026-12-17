@@ -21,7 +21,7 @@ import { UNTRUSTED_TEXT_RULE } from "./untrusted-text.ts";
 
 export const BRIEFING_CAPS = { confirmed: 30, candidates: 5, openWork: 10, journal: 5, stale: 10, body: 500, title: 160, evidence: 5, bytes: 20_000 } as const;
 
-export interface BriefingFilters { workspace?: string; account_id?: string; playbook_id?: string }
+export interface BriefingFilters { workspace?: string; account_id?: string; playbook_id?: string; practice_session_id?: string }
 export type SectionStatus = "ok" | "empty" | "unavailable";
 export const BRIEFING_SOURCES = ["memories", "goals", "journal_entries", "trades", "accounts", "daily_reviews", "drills", "practice_sessions"] as const;
 export type BriefingSource = (typeof BRIEFING_SOURCES)[number];
@@ -140,8 +140,13 @@ export function buildBriefing(input: BriefingInput) {
       && (!filters.playbook_id || trade.playbook_id === filters.playbook_id)
       && (!filters.workspace || workspaceOfAccount(trade.account_id ? accountById.get(trade.account_id) : undefined) === filters.workspace));
   const journal = input.journal.filter((entry) => !entry.archived
-    && (!filters.workspace || entry.workspace === filters.workspace) && (!filters.account_id || !entry.account_id || entry.account_id === filters.account_id))
-    .sort((a, b) => (a.recorded_at < b.recorded_at ? 1 : -1)).slice(0, BRIEFING_CAPS.journal);
+    && (!filters.workspace || entry.workspace === filters.workspace)
+    && (!filters.practice_session_id || entry.practice_session_id === filters.practice_session_id)
+    && (filters.practice_session_id
+      ? (!filters.account_id || entry.account_id === filters.account_id)
+      : (!filters.account_id || !entry.account_id || entry.account_id === filters.account_id)))
+    .sort((a, b) => (a.recorded_at < b.recorded_at ? 1 : a.recorded_at > b.recorded_at ? -1 : a.id < b.id ? -1 : 1))
+    .slice(0, filters.practice_session_id ? BRIEFING_CAPS.openWork : BRIEFING_CAPS.journal);
   const stale = scored.map((item) => item.entry).filter((entry) => entry.status === "confirmed" && (isStale(entry, nowMs) || isStaleProcedure(entry))).slice(0, BRIEFING_CAPS.stale);
   const memoriesDown = down.has("memories");
   const queueDown = down.has("trades") || down.has("accounts");
@@ -168,7 +173,16 @@ export function buildBriefing(input: BriefingInput) {
     },
     recent_journal: {
       status: status(down.has("journal_entries"), journal.length),
-      items: journal.map((entry) => ({ id: entry.id, kind: entry.kind, title: clip(entry.title ?? "", BRIEFING_CAPS.title), recorded_at: entry.recorded_at })),
+      // Pass-scoped: carry the words, picture status and links, so a fresh reviewer can recover an
+      // unfinished decision (including a deliberate wait) from the pass alone, without its id.
+      items: journal.map((entry) => filters.practice_session_id
+        ? {
+          id: entry.id, kind: entry.kind, title: clip(entry.title ?? "", BRIEFING_CAPS.title), recorded_at: entry.recorded_at,
+          body: clip(entry.body, BRIEFING_CAPS.body), body_truncated: entry.body.length > BRIEFING_CAPS.body || undefined,
+          workspace: entry.workspace, account_id: entry.account_id ?? null, practice_session_id: entry.practice_session_id ?? null,
+          attachment_ids: entry.attachment_ids, refs: entry.refs,
+        }
+        : { id: entry.id, kind: entry.kind, title: clip(entry.title ?? "", BRIEFING_CAPS.title), recorded_at: entry.recorded_at }),
     },
     stale_memories: {
       status: status(memoriesDown, stale.length),
@@ -185,7 +199,13 @@ export type Briefing = ReturnType<typeof buildBriefing>;
 /** Reads one owner's records through the bound commands and builds the briefing. A failed read marks its sections unavailable. */
 export async function readBriefing(commands: JournalCommands, nowMs: number, filters: BriefingFilters = {}): Promise<Briefing> {
   const query = { includeArchived: false, includeSamples: false } as const;
-  const sources = await Promise.all(BRIEFING_SOURCES.map(async (key) => [key, await commands.list(key, key === "accounts" ? { includeArchived: true, includeSamples: false } : query)] as const));
+  const sources = await Promise.all(BRIEFING_SOURCES.map(async (key) => [key, key === "journal_entries" && filters.practice_session_id
+    ? await commands.listFiltered(key, { ...query, limit: 500 }, {
+      practice_session_id: filters.practice_session_id,
+      ...(filters.workspace ? { workspace: filters.workspace } : {}),
+      ...(filters.account_id ? { account_id: filters.account_id } : {}),
+    })
+    : await commands.list(key, key === "accounts" ? { includeArchived: true, includeSamples: false } : query)] as const));
   const prefs = await commands.readSingleton("prefs");
   const unavailable = sources.filter(([, result]) => !result.ok).map(([key]) => key);
   const rows = <K extends BriefingSource>(key: K) => {

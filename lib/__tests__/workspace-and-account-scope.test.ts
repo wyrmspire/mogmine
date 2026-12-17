@@ -206,7 +206,10 @@ test("OpenAPI limits named scope parameters and typed envelopes to their read op
     assert.equal(components.schemas[schema].additionalProperties, false);
     assert.ok(get.responses["400"]);
   }
-  assert.ok(!paths["/records/{type}"].get.parameters.some(({ name }) => name === "workspace"));
+  // Records list: `workspace` is a journal_entries field filter (422 on other types), not a
+  // generic scope parameter; pass recovery also needs `practice_session_id` and `offset` here.
+  const recordParams = paths["/records/{type}"].get.parameters.map(({ name }) => name);
+  assert.ok(recordParams.includes("workspace") && recordParams.includes("practice_session_id") && recordParams.includes("offset"));
 });
 
 test("new ad hoc account-classification filters fail the source guard", () => {
