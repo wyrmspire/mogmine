@@ -97,8 +97,9 @@ test("trade levels read prior-session and overnight bars as of entry, never afte
   // No settlement source: PDC and pivots are withheld, never guessed.
   assert.equal(price.pdc, undefined);
   assert.equal(price.pp, undefined);
-  // The Monday-to-entry week windows were not loaded, so the week levels are reported missing.
-  assert.deepEqual(missingCandleLevels(levels), ["week_high", "week_low"]);
+  // The Monday-to-entry week windows were not loaded, so the week levels are reported missing;
+  // the last completed 1H/4H buckets are likewise not in this fixture's bars.
+  assert.deepEqual(missingCandleLevels(levels), ["week_high", "week_low", "h1_high", "h1_low", "h4_high", "h4_low"]);
 });
 
 test("mixed timeframes, unsupported symbols and empty windows draw nothing", () => {
@@ -391,4 +392,16 @@ test("client settlement parity: a gappy prior window still gives PDC but withhol
   assert.deepEqual(pivots.map((item) => [item.key, item.reason]), [
     ["pp", "gaps"], ["r1", "gaps"], ["s1", "gaps"], ["r2", "gaps"], ["s2", "gaps"],
   ]);
+});
+
+test("1H/4H levels paint by side of price and start at the bar that formed them", () => {
+  const lines = levelLines([
+    { key: "h4_high", type: "h4_high", label: "4H high", price: 6010, price_ticks: 24040, formed_at: "2026-11-12T12:10:00.000Z" },
+    { key: "h1_low", type: "h1_low", label: "1H low", price: 5990, price_ticks: 23960, formed_at: "2026-11-12T14:20:00.000Z" },
+  ], 6000, "MES");
+  assert.equal(lines[0].role, "resistance");
+  assert.equal(lines[0].label, "6010.00 4H high");
+  assert.equal(lines[0].startAt, Date.parse("2026-11-12T12:10:00.000Z"));
+  assert.equal(lines[1].role, "support");
+  assert.equal(lines[1].startAt, Date.parse("2026-11-12T14:20:00.000Z"));
 });

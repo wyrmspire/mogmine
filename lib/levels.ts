@@ -14,6 +14,7 @@ const LABELS = {
   pdc: "PDC", rth_open: "RTH open", rth_close: "3 PM close", globex_open: "Globex open", onh: "ONH", onl: "ONL",
   pp: "PP", r1: "R1", s1: "S1", r2: "R2", s2: "S2", adr_high: "ADR High", adr_low: "ADR Low",
   adr_inner_high: "ADR inner high", adr_inner_low: "ADR inner low", week_high: "Wk high", week_low: "Wk low",
+  h1_high: "1H high", h1_low: "1H low", h4_high: "4H high", h4_low: "4H low",
 } as const;
 
 export type ComputedLevelType = keyof typeof LABELS;
@@ -113,6 +114,11 @@ interface LevelSetInputs {
   };
   adr?: { value?: number; history?: readonly DailyRange[]; length?: number; inner_multiplier?: number };
   week?: { week_high: number; week_high_at: string; week_high_known_at?: string; week_low: number; week_low_at: string; week_low_known_at?: string };
+  /** Last completed 1H / 4H bar extremes on the 17:00 CT grid (Chris 2026-12-16: levels beside zones). */
+  timeframe_bars?: {
+    h1?: { high: number; high_at: string; low: number; low_at: string; known_at: string };
+    h4?: { high: number; high_at: string; low: number; low_at: string; known_at: string };
+  };
 }
 
 interface ComputeLevelsOptions {
@@ -192,7 +198,7 @@ export function adrHistoryDates(sessionDate: string, length = ADR_HISTORY_LENGTH
 
 /** Turn session inputs into displayable levels. Missing inputs leave the corresponding levels absent. */
 export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: ComputeLevelsOptions): ComputedLevel[] {
-  const { prior_session: prior, prior_rth: rth, overnight: on, adr, week } = inputs;
+  const { prior_session: prior, prior_rth: rth, overnight: on, adr, week, timeframe_bars: tf } = inputs;
   const { high, low } = prior;
   const settle = prior.settle_provenance?.source.trim() ? prior.settle : undefined;
   const isSettlementProxy = prior.settle_provenance?.isProxy;
@@ -225,6 +231,10 @@ export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: Compute
     ...bands,
     ...level(symbol, "week_high", week?.week_high, "High of current Globex week as of cutoff", week?.week_high_at, LABELS.week_high, week?.week_high_known_at),
     ...level(symbol, "week_low", week?.week_low, "Low of current Globex week as of cutoff", week?.week_low_at, LABELS.week_low, week?.week_low_known_at),
+    ...level(symbol, "h1_high", tf?.h1?.high, "High of last completed 1H bar (17:00 CT grid)", tf?.h1?.high_at, LABELS.h1_high, tf?.h1?.known_at),
+    ...level(symbol, "h1_low", tf?.h1?.low, "Low of last completed 1H bar (17:00 CT grid)", tf?.h1?.low_at, LABELS.h1_low, tf?.h1?.known_at),
+    ...level(symbol, "h4_high", tf?.h4?.high, "High of last completed 4H bar (17:00 CT grid)", tf?.h4?.high_at, LABELS.h4_high, tf?.h4?.known_at),
+    ...level(symbol, "h4_low", tf?.h4?.low, "Low of last completed 4H bar (17:00 CT grid)", tf?.h4?.low_at, LABELS.h4_low, tf?.h4?.known_at),
   ];
 }
 
@@ -292,6 +302,22 @@ export function extractSessionInputsFromCandles(options: {
   const globexOpen = read(today.open, today.open + barMs).bars[0];
   const rthClose = timeframe === "1m" ? read(prior.rthClose - barMs, prior.rthClose).bars[0] : undefined;
   const on = overnight.coverage.complete ? extremes(overnight.bars, barMs) : undefined;
+  // Last completed 1H / 4H bar on the 17:00 CT grid (buckets anchored at today's Globex open,
+  // so 4H boundaries are 17/21/01/05/09/13 CT, matching Mech resample_4h_sun17 and the
+  // ZoneSupreme 4H constituents). Complete coverage only: a bucket spanning the 16:00-17:00 CT
+  // halt or any gap is withheld, never guessed. Known at the bucket's close, not the extreme bar's.
+  const completedBucket = (periodMs: number) => {
+    const end = today.open + Math.floor((asOf - today.open) / periodMs) * periodMs;
+    const win = read(end - periodMs, end);
+    const complete = win.coverage.complete && win.coverage.to === end && win.coverage.expectedBars > 0;
+    const found = complete ? extremes(win.bars) : undefined;
+    return {
+      coverage: { ...win.coverage, partial: !complete },
+      value: found && { high: found.high, high_at: found.high_at, low: found.low, low_at: found.low_at, known_at: iso(end) },
+    };
+  };
+  const h1Bucket = completedBucket(60 * 60_000);
+  const h4Bucket = completedBucket(4 * 60 * 60_000);
   const weekWindows = [];
   for (let day = sessionWeekMonday(sessionDate); day <= sessionDate; day = offsetSessionDate(day, 1)) {
     const bounds = equityIndexSessionBounds(day);
@@ -352,6 +378,7 @@ export function extractSessionInputsFromCandles(options: {
       week_high: week.high, week_high_at: week.high_at, week_high_known_at: week.high_known_at,
       week_low: week.low, week_low_at: week.low_at, week_low_known_at: week.low_known_at,
     },
+    timeframe_bars: { h1: h1Bucket.value, h4: h4Bucket.value },
   };
   return {
     symbol, provider, providerSymbol, calcVersion: "levels-v1", sessionDate, timeframe, asOf, inputs,
@@ -360,6 +387,8 @@ export function extractSessionInputsFromCandles(options: {
       rth: { ...rth.coverage, partial: !rth.coverage.complete },
       overnight: { ...overnight.coverage, partial: !overnight.coverage.complete },
       week: weekWindows.map(({ coverage }) => ({ ...coverage, partial: !coverage.complete })),
+      h1: h1Bucket.coverage,
+      h4: h4Bucket.coverage,
       adr: adrCoverage,
     },
   };

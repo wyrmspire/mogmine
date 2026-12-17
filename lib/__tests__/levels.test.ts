@@ -291,3 +291,41 @@ test("legacy level keys resolve to the scope they always meant, and only at inpu
   assert.equal(canonicalLevelKey("pdh_rth"), "pdh_rth");
   assert.equal(canonicalLevelKey("nope"), null);
 });
+
+test("Last completed 1H and 4H bars on the 17:00 CT grid supply levels, gaps withhold them", () => {
+  // Session 2026-11-12 opens 2026-11-11T23:00Z (17:00 CT). At 15:30Z (09:30 CT) the last
+  // completed 1H bucket is 14:00-15:00Z and the last completed 4H bucket is 11:00-15:00Z
+  // (05:00-09:00 CT), both known at 15:00Z.
+  const candles = bars("2026-11-12T11:00Z", "2026-11-12T15:30Z");
+  const spike = candles.findIndex(({ time }) => time === Date.parse("2026-11-12T12:10Z"));
+  candles[spike] = bar(candles[spike].time, 6100);
+  const dip = candles.findIndex(({ time }) => time === Date.parse("2026-11-12T14:20Z"));
+  candles[dip] = bar(candles[dip].time, 5900);
+  const options = {
+    ...mesSource, symbol: "MES", timeframe: "1m", sessionDate: "2026-11-12",
+    asOf: Date.parse("2026-11-12T15:30Z"),
+  } as const;
+  const snapshot = extractSessionInputsFromCandles({ ...options, candles });
+  const levels = byKey(computeLevelsFromInputs(snapshot));
+  assert.equal(levels.h1_high.price, 6000, "1H high reads only the 14:00-15:00Z bucket");
+  assert.equal(levels.h1_low.price, 5900);
+  assert.equal(levels.h1_low.formed_at, "2026-11-12T14:20:00.000Z");
+  assert.equal(levels.h1_low.known_at, "2026-11-12T15:00:00.000Z", "known at bucket close");
+  assert.equal(levels.h4_high.price, 6100, "4H high includes the 12:10Z spike");
+  assert.equal(levels.h4_low.price, 5900);
+  assert.equal(levels.h4_high.known_at, "2026-11-12T15:00:00.000Z");
+  assert.equal(snapshot.coverage.h1.complete, true);
+  assert.equal(snapshot.coverage.h4.complete, true);
+
+  const gapIn4hOnly = byKey(computeLevelsFromInputs(extractSessionInputsFromCandles({
+    ...options, candles: candles.filter(({ time }) => time !== Date.parse("2026-11-12T12:30Z")),
+  })));
+  assert.equal(gapIn4hOnly.h1_low.price, 5900, "1H bucket still complete");
+  assert.equal(gapIn4hOnly.h4_high, undefined, "4H bucket with a gap is withheld, never guessed");
+
+  const gapIn1h = byKey(computeLevelsFromInputs(extractSessionInputsFromCandles({
+    ...options, candles: candles.filter(({ time }) => time !== Date.parse("2026-11-12T14:30Z")),
+  })));
+  assert.equal(gapIn1h.h1_high, undefined);
+  assert.equal(gapIn1h.h4_high, undefined);
+});

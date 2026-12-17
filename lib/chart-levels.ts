@@ -42,7 +42,7 @@ const isSettlement = (level: LineSource) => level.type === "pdc" || level.type =
 // Opens, the pivot and settlement are neutral (docs/12 §5). ADR bands are yellow.
 const NEUTRAL = new Set<ComputedLevelType>(["pdc", "pp", "rth_open", "rth_close", "globex_open"]);
 // Levels formed in the trade's own session start at the bar that formed them.
-const SAME_SESSION = new Set<ComputedLevelType>(["globex_open", "onh", "onl", "adr_high", "adr_low", "adr_inner_high", "adr_inner_low"]);
+const SAME_SESSION = new Set<ComputedLevelType>(["globex_open", "onh", "onl", "adr_high", "adr_low", "adr_inner_high", "adr_inner_low", "h1_high", "h1_low", "h4_high", "h4_low"]);
 /** One drawable level: computed by LV-1, or authored in a planning session (`planned`, PS-3). */
 export type LineSource = Pick<ComputedLevel, "price" | "price_ticks" | "formed_at"> & {
   key: string;
@@ -114,6 +114,7 @@ export function levelLines(levels: readonly LineSource[], referencePrice: number
 // Levels the trade's own candles can supply. Settlement, pivots and ADR need other inputs (docs/12 §3A).
 const CANDLE_LEVELS: readonly ComputedLevelType[] = [
   "pdh_globex", "pdl_globex", "pdh_rth", "pdl_rth", "rth_open", "rth_close", "globex_open", "onh", "onl", "week_high", "week_low",
+  "h1_high", "h1_low", "h4_high", "h4_low",
 ];
 
 /** Candle levels withheld for missing bars. Docs/12 §5: missing-level warnings show at every preset. */
