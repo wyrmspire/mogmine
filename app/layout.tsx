@@ -8,6 +8,7 @@ import "./lab.css";
 import "./review-day.css";
 import "./levels.css";
 import "./guides.css";
+import "./studio-shell.css";
 
 // Loaded by next/font (self-hosted at build time, no runtime request to Google).
 // globals.css builds --font-sans / --font-mono on top of these variables.
