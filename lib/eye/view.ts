@@ -47,6 +47,11 @@ export interface EyeItemView {
   /** The latest answer revision, or null while awaiting. */
   answer: EyeAnswerView | null;
   answerCount: number;
+  /** True when the stored history is longer than the fetched window: the
+   *  latest answer/revision is always in the window, but answerCount is
+   *  then a lower bound. Surfaced, never silent. */
+  answersTruncated: boolean;
+  revisionsTruncated: boolean;
   revisions: EyeRevisionView[];
 }
 
@@ -100,7 +105,7 @@ export function rowToEyeItem(row: unknown): EyeItemView | null {
     priority: row.priority as EyePriority, question: row.question, detail: row.detail,
     options, artifact, status: row.status,
     seenAt: row.seen_at, answeredAt: row.answered_at, createdAt: row.created_at,
-    answer: null, answerCount: 0, revisions: [],
+    answer: null, answerCount: 0, answersTruncated: false, revisionsTruncated: false, revisions: [],
   };
 }
 
@@ -138,7 +143,15 @@ function rowToRevision(row: unknown): EyeRevisionView | null {
  * any row is malformed: the surface hides rather than guesses (the same
  * rule the scenario inbox follows).
  */
-export function foldEyeItems(itemRows: unknown, answerRows: unknown, revisionRows: unknown): EyeItemView[] | null {
+export interface EyeCoverage {
+  answersTruncated?: boolean;
+  revisionsTruncated?: boolean;
+}
+
+export function foldEyeItems(
+  itemRows: unknown, answerRows: unknown, revisionRows: unknown,
+  coverage?: ReadonlyMap<string, EyeCoverage>,
+): EyeItemView[] | null {
   if (!Array.isArray(itemRows) || !Array.isArray(answerRows) || !Array.isArray(revisionRows)) return null;
   const byId = new Map<string, EyeItemView>();
   for (const row of itemRows) {
@@ -170,6 +183,9 @@ export function foldEyeItems(itemRows: unknown, answerRows: unknown, revisionRow
     item.answerCount = answers.length;
     item.answer = answers.length ? answers[answers.length - 1] : null;
     item.revisions.sort((a, b) => a.revision - b.revision);
+    const cov = coverage?.get(item.id);
+    if (cov?.answersTruncated) item.answersTruncated = true;
+    if (cov?.revisionsTruncated) item.revisionsTruncated = true;
   }
   return [...byId.values()];
 }

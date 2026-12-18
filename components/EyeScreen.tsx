@@ -28,13 +28,15 @@ interface Draft {
   choice: string | null;
   freeText: string;
   explanation: string;
-  assistance: EyeAssistance;
+  /** Null until Chris taps a control: no silent "independent" default.
+   *  Untouched at submit time stores "unknown", never "independent". */
+  assistance: EyeAssistance | null;
   saving: boolean;
   error: string | null;
 }
 
 const emptyDraft = (): Draft => ({
-  choice: null, freeText: "", explanation: "", assistance: "independent", saving: false, error: null,
+  choice: null, freeText: "", explanation: "", assistance: null, saving: false, error: null,
 });
 
 const clock = (iso: string) => new Date(iso).toLocaleString("en-US", {
@@ -61,21 +63,50 @@ export function EyeScreen() {
         setState({ kind: "unavailable", message: "Eye needs your signed-in session — sign in and the queue loads under your own access." });
         return;
       }
-      const [items, answers, revisions, changes] = await Promise.all([
+      const [items, changes] = await Promise.all([
         db.from("mogmine_eye_items").select(ITEM_COLUMNS).order("created_at", { ascending: false }).limit(100),
-        db.from("mogmine_eye_answers").select("item_id,revision,choice,free_text,explanation,assistance,created_at")
-          .order("created_at", { ascending: true }).limit(1000),
-        db.from("mogmine_eye_revisions").select("item_id,revision,agent,body,ref,created_at")
-          .order("created_at", { ascending: true }).limit(1000),
         db.from("mogmine_eye_changes").select("id,agent,title,body,ref_kind,ref,eye_item_id,created_at")
           .order("created_at", { ascending: false }).limit(100),
       ]);
-      const failed = items.error ?? answers.error ?? revisions.error ?? changes.error;
-      if (failed) {
+      if (items.error ?? changes.error) {
         setState({ kind: "unavailable", message: "Eye storage isn't live yet — the prepared migration (docs/47) hasn't been applied, so the queue can't be listed here." });
         return;
       }
-      const foldedItems = foldEyeItems(items.data, answers.data, revisions.data);
+      // History is fetched per item, latest revision first, one row past
+      // the cap: the genuinely latest answer is always in the window, and
+      // anything beyond it is flagged on the item instead of dropped
+      // silently (a global oldest-first window could hide a correction).
+      const itemRows = Array.isArray(items.data) ? items.data : [];
+      const answers: unknown[] = [];
+      const revisions: unknown[] = [];
+      const coverage = new Map<string, { answersTruncated: boolean; revisionsTruncated: boolean }>();
+      const histories = await Promise.all(itemRows.map(async (row) => {
+        const itemId = (row as { id?: unknown }).id;
+        if (typeof itemId !== "string") return null;
+        const [a, r] = await Promise.all([
+          db.from("mogmine_eye_answers").select("item_id,revision,choice,free_text,explanation,assistance,created_at")
+            .eq("item_id", itemId).order("revision", { ascending: false }).limit(201),
+          db.from("mogmine_eye_revisions").select("item_id,revision,agent,body,ref,created_at")
+            .eq("item_id", itemId).order("revision", { ascending: false }).limit(201),
+        ]);
+        return { itemId, a, r };
+      }));
+      for (const history of histories) {
+        if (!history) continue;
+        if (history.a.error ?? history.r.error) {
+          setState({ kind: "unavailable", message: "Eye storage isn't live yet — the prepared migration (docs/47) hasn't been applied, so the queue can't be listed here." });
+          return;
+        }
+        const aRows = Array.isArray(history.a.data) ? history.a.data : [];
+        const rRows = Array.isArray(history.r.data) ? history.r.data : [];
+        answers.push(...aRows.slice(0, 200));
+        revisions.push(...rRows.slice(0, 200));
+        coverage.set(history.itemId, {
+          answersTruncated: aRows.length > 200,
+          revisionsTruncated: rRows.length > 200,
+        });
+      }
+      const foldedItems = foldEyeItems(items.data, answers, revisions, coverage);
       const foldedChanges = foldEyeChanges(changes.data);
       if (!foldedItems || !foldedChanges) {
         setState({ kind: "unavailable", message: "A stored eye row is malformed, so the queue is hidden rather than guessed at." });
@@ -125,7 +156,7 @@ export function EyeScreen() {
       choice: draft.choice,
       freeText: draft.freeText.trim() ? draft.freeText : null,
       explanation: draft.explanation.trim() ? draft.explanation : null,
-      assistance: draft.assistance,
+      assistance: draft.assistance ?? "unknown",
     });
     if (!parsed.ok) {
       setDraft(item.id, { error: parsed.errors.join("; ") });
@@ -135,9 +166,34 @@ export function EyeScreen() {
     try {
       const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
       const db = getBrowserSupabaseClient();
-      const inserted = await db.from("mogmine_eye_answers")
-        .insert(eyeAnswerRow(state.userId, item.id, item.answerCount + 1, parsed.value));
-      if (inserted.error) throw new Error(inserted.error.message);
+      // The store allocates the revision number: read the item's true
+      // latest revision and insert latest+1, retrying on a primary-key
+      // collision — never a number computed from a possibly truncated
+      // visible count, which could refuse the correction itself.
+      let saved = false;
+      for (let attempt = 0; attempt < 5 && !saved; attempt += 1) {
+        const latest = await db.from("mogmine_eye_answers").select("revision")
+          .eq("item_id", item.id).order("revision", { ascending: false }).limit(1);
+        if (latest.error) throw new Error(latest.error.message);
+        const rows = Array.isArray(latest.data) ? latest.data : [];
+        const first = rows[0] as { revision?: unknown } | undefined;
+        const next = (typeof first?.revision === "number" ? first.revision : 0) + 1;
+        const inserted = await db.from("mogmine_eye_answers")
+          .insert(eyeAnswerRow(state.userId, item.id, next, parsed.value));
+        if (!inserted.error) {
+          saved = true;
+        } else if ((inserted.error as { code?: string }).code !== "23505") {
+          throw new Error(inserted.error.message);
+        }
+      }
+      if (!saved) {
+        setDraft(item.id, {
+          saving: false,
+          error: "A newer answer landed first, so this one didn't save. The queue is reloading — check the latest answer before recording yours. Your draft text is still here.",
+        });
+        await load();
+        return;
+      }
       const at = new Date().toISOString();
       const updated = await db.from("mogmine_eye_items")
         .update({ status: "answered", answered_at: at, seen_at: item.seenAt ?? at }).eq("id", item.id);
@@ -276,6 +332,8 @@ export function EyeScreen() {
                 onClick={() => setDraft(item.id, { assistance: "independent" })}>On my own</button>
               <button type="button" aria-pressed={draft.assistance === "assisted"}
                 onClick={() => setDraft(item.id, { assistance: "assisted" })}>With help</button>
+              <button type="button" aria-pressed={draft.assistance === "unknown"}
+                onClick={() => setDraft(item.id, { assistance: "unknown" })}>Didn’t track it</button>
             </div>
             {draft.error && <p className="eye-error">{draft.error}</p>}
             <button type="button" className="eye-submit" disabled={draft.saving} onClick={() => void answer(item)}>

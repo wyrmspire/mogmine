@@ -74,15 +74,41 @@ test("options need unique slug ids and labels; artifacts need a real reference",
   assert.equal(badImage.ok, false);
 });
 
-test("an answer needs a choice or a suggestion; assistance defaults to independent", () => {
+test("an answer needs a choice or a suggestion; absent assistance is unknown, never independent", () => {
   assert.equal(parseEyeAnswerInput({}).ok, false);
   assert.equal(parseEyeAnswerInput({ explanation: "only a why" }).ok, false);
   const picked = parseEyeAnswerInput({ choice: "b", explanation: "because" });
   assert.equal(picked.ok, true);
-  if (picked.ok) assert.equal(picked.value.assistance, "independent");
+  if (picked.ok) assert.equal(picked.value.assistance, "unknown");
+  const own = parseEyeAnswerInput({ choice: "b", assistance: "independent" });
+  assert.equal(own.ok, true);
+  if (own.ok) assert.equal(own.value.assistance, "independent");
   const helped = parseEyeAnswerInput({ freeText: "my own words", assistance: "assisted" });
   assert.equal(helped.ok, true);
+  const untracked = parseEyeAnswerInput({ freeText: "my own words", assistance: "unknown" });
+  assert.equal(untracked.ok, true);
   assert.equal(parseEyeAnswerInput({ freeText: "x", assistance: "ghosted" }).ok, false);
+});
+
+test("fold: a correction at revision 1001 is the current answer, and truncation is flagged", () => {
+  // Astra's static case 1 at the fold: the correction sits past any
+  // global oldest-first window; folded from a per-item latest-first
+  // fetch it must still govern.
+  const many = Array.from({ length: 1001 }, (_, i) =>
+    answerRow({ revision: i + 1, choice: i === 1000 ? "wrong" : "looks_right", created_at: T(11) }));
+  const items = foldEyeItems([itemRow({ status: "answered", answered_at: T(13) })], many, []);
+  assert.ok(items);
+  assert.equal(items[0].answer?.revision, 1001);
+  assert.equal(items[0].answer?.choice, "wrong");
+  assert.equal(items[0].answerCount, 1001);
+  assert.equal(items[0].answersTruncated, false);
+  const flagged = foldEyeItems(
+    [itemRow()], [answerRow()], [],
+    new Map([["item-1", { answersTruncated: true, revisionsTruncated: true }]]),
+  );
+  assert.ok(flagged);
+  assert.equal(flagged[0].answersTruncated, true);
+  assert.equal(flagged[0].revisionsTruncated, true);
 });
 
 test("revision and change inputs validate their shapes", () => {

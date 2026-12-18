@@ -238,6 +238,54 @@ test("change notices post to the board and must link to a real item", async () =
   assert.equal(changes[0].eyeItemId, "w4-pick");
 });
 
+test("read-back: a correction past the old global 1000-row window still governs (Astra case 1)", async () => {
+  const { deps, token } = await makeDeps();
+  await call(deps, token, "POST", "submit", null, { ...SUBMIT, id: "busy" });
+  await call(deps, token, "POST", "submit", null, SUBMIT);
+  // 1001 answers on the busy item fill the old global oldest-first
+  // window; his correction on w4-pick is stored after all of them.
+  for (let revision = 1; revision <= 1001; revision += 1) {
+    store.mogmine_eye_answers.push({
+      user_id: OWNER, item_id: "busy", revision, choice: "a", free_text: null,
+      explanation: null, assistance: "unknown",
+      created_at: new Date(Date.UTC(2026, 11, 18, 0, 0, revision)).toISOString(),
+    });
+  }
+  store.mogmine_eye_answers.push({
+    user_id: OWNER, item_id: "w4-pick", revision: 1, choice: "b", free_text: null,
+    explanation: "The correction.", assistance: "independent",
+    created_at: "2026-12-18T23:59:00.000Z",
+  });
+  const listed = await call(deps, token, "GET", "list", null);
+  assert.equal(listed.status, 200);
+  const items = listed.json.data?.items as {
+    id: string; answer: { revision: number; choice: string } | null; answerCount: number; answersTruncated: boolean;
+  }[];
+  const pick = items.find((i) => i.id === "w4-pick");
+  assert.equal(pick?.answer?.choice, "b");
+  const busy = items.find((i) => i.id === "busy");
+  assert.equal(busy?.answer?.revision, 1001);
+  assert.equal(busy?.answersTruncated, true);
+});
+
+test("read-back: an item with 201 answers shows revision 201 in detail (Astra case 2)", async () => {
+  const { deps, token } = await makeDeps();
+  await call(deps, token, "POST", "submit", null, SUBMIT);
+  for (let revision = 1; revision <= 201; revision += 1) {
+    store.mogmine_eye_answers.push({
+      user_id: OWNER, item_id: "w4-pick", revision, choice: revision === 201 ? "b" : "a",
+      free_text: null, explanation: null, assistance: "unknown",
+      created_at: new Date(Date.UTC(2026, 11, 18, 0, 0, revision)).toISOString(),
+    });
+  }
+  const shown = await call(deps, token, "GET", "show", "w4-pick");
+  assert.equal(shown.status, 200);
+  const item = shown.json.data?.item as { answer: { revision: number; choice: string }; answersTruncated: boolean };
+  assert.equal(item.answer.revision, 201);
+  assert.equal(item.answer.choice, "b");
+  assert.equal(item.answersTruncated, true);
+});
+
 test("a read-only key cannot submit, and a missing table fails closed as unavailable", async () => {
   const readOnly = await makeDeps(["read"]);
   const refused = await call(readOnly.deps, readOnly.token, "POST", "submit", null, SUBMIT);
