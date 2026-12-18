@@ -11,6 +11,9 @@ import { hasScope } from "../agent/tokens.ts";
 import { buildChart } from "./pipeline.ts";
 import type { ChartRenderManifest } from "./manifest.ts";
 import { splitChartRequest } from "./request.ts";
+import { parseChartDocument } from "./document.ts";
+import { diffChartDocuments } from "./redraw.ts";
+import type { RedrawDiff } from "./redraw.ts";
 import type { ChartSaveTarget } from "./request.ts";
 import type { ChartLookups } from "./resolve.ts";
 
@@ -64,8 +67,23 @@ export async function handleChartRenderRequest(req: Request, options: ChartRende
       if (!options.saveChart) return refuse("unavailable", "Saving charts is not available on this deployment yet. Render without save.");
     }
 
+    // Agent redraw v1: with a previous drawing, the picture travels with its one-line diff.
+    // The diff becomes the title when the caller set none and it fits, so the line is on the
+    // picture itself; the full diff rides in the JSON response either way.
+    let redraw: RedrawDiff | null = null;
+    let rawDocument = request.document;
+    if (request.previous) {
+      const before = parseChartDocument(request.previous);
+      if (!before.ok) return refuse("invalid", `previous: ${before.error}`);
+      const now = parseChartDocument(request.document);
+      if (now.ok) {
+        redraw = diffChartDocuments(before.value, now.value);
+        if (!now.value.title && redraw.line.length <= 120) rawDocument = { ...request.document, title: redraw.line };
+      }
+    }
+
     const built = await buildChart({
-      raw: request.document,
+      raw: rawDocument,
       who: { userId: auth.ctx.userId, tokenId: auth.ctx.tokenId, db: auth.ctx.db },
       loader: options.loader ?? defaultCandleLoader(),
       lookups: options,
@@ -87,6 +105,7 @@ export async function handleChartRenderRequest(req: Request, options: ChartRende
     }
     const data: Record<string, unknown> = { svg: built.svg, bars: built.telemetry.bars, telemetry: built.telemetry, manifest: built.manifest };
     if (attachmentId) data.attachment_id = attachmentId;
+    if (redraw) data.redraw = redraw;
     if (request.preview === "png") {
       if (options.rasterize) {
         try { data.png_base64 = Buffer.from(await options.rasterize(built.svg)).toString("base64"); } catch { data.preview_unavailable = "The rasterizer failed; use the SVG and telemetry."; }

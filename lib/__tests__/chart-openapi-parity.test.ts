@@ -15,8 +15,8 @@ const schema = CHART_DOCUMENT_SCHEMA as unknown as Schema;
 const props = schema.properties ?? {};
 const sorted = (xs: Iterable<string>) => [...xs].sort();
 
-test("OpenAPI top-level keys = validator keys + request extras preview/save", () => {
-  assert.deepEqual(sorted(Object.keys(props)), sorted([...CHART_DOCUMENT_KEYS, "preview", "save"]));
+test("OpenAPI top-level keys = validator keys + request extras preview/save/previous", () => {
+  assert.deepEqual(sorted(Object.keys(props)), sorted([...CHART_DOCUMENT_KEYS, "preview", "save", "previous"]));
 });
 
 test("OpenAPI layer keys = validator layer keys", () => {
