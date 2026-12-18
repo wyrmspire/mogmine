@@ -21,6 +21,7 @@ import { useLabPersistence } from "@/lib/strategy-lab/use-lab-persistence";
 import { loadRecipeStore } from "@/lib/strategy-lab/recipes-store";
 import { useResearchProjects } from "@/lib/strategy-lab/projects-store";
 import { DEFAULT_OWNER_USER_ID } from "@/lib/trades";
+import { NO_SETUP_ID } from "@/lib/playbooks";
 
 function openEvidenceVersion(playbook: { version_history?: readonly { version: number }[] } | undefined): number | undefined {
   return playbook?.version_history?.length ? playbook.version_history[playbook.version_history.length - 1].version : undefined;
@@ -107,6 +108,13 @@ export function PlaybookBinder() {
           <div><span className="eyebrow">Binder</span><h1>{open.name}</h1></div>
           <button type="button" className="btn-secondary" onClick={() => setOpenId(null)} aria-label="Back to all playbooks in binder" style={{ minHeight: 44 }}>All playbooks</button>
         </div>
+        {openPlaybook && !openPlaybook.archived && open.playbook_id !== NO_SETUP_ID && <Link
+          className="btn-primary"
+          href={`/practice?setup=${encodeURIComponent(open.playbook_id)}`}
+          style={{ minHeight: 44, display: "inline-flex", alignItems: "center" }}
+        >
+          Practice this setup
+        </Link>}
         {openEvidence && <PlaybookEvidenceStrip evidence={openEvidence} />}
         <PlaybookCard data={open} example={open.example ? byId.get(open.example.trade_id) : undefined} shield={prefs.shield} zone={prefs.timeZone} />
       </div>
