@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { ONE_TAP_MOOD_SCORE, dominantSpoke, spokeChipLabel } from "@/lib/mood";
 import type { MoodVector } from "@/lib/mood";
 import { recordUserMood, setSpokeScore, undoMoodRecord, useMood } from "@/lib/mood-store";
-import { EXECUTION_TAGS, SETUP_TAGS, checklistFor, playbookName } from "@/lib/playbooks";
+import { EXECUTION_TAGS, NO_SETUP_ID, SETUP_TAGS, checklistFor, playbookName } from "@/lib/playbooks";
 import { activePlaybooks, currentPlaybookVersion, usePlaybooks } from "@/lib/playbooks-store";
 import { getTrade, updateTrade, useJournal } from "@/lib/store";
 import { showToast } from "@/lib/toast";
@@ -134,6 +135,9 @@ export function TradeNotesPanel({ trade, open = false, shield = false, noteInput
   const activeStage = JOURNAL_STAGES.find((stage) => stage.id === stageId) ?? JOURNAL_STAGES[0];
   const filledStages = JOURNAL_STAGES.filter((stage) => trade[stage.field].trim().length > 0).length;
   const statusLabel = trade.review_status === "reviewed" ? "Reviewed ✓" : trade.review_status === "tagged" ? "Tagged" : "Needs tags";
+  const assignedPlaybook = trade.status === "closed" && trade.playbook_id && trade.playbook_id !== NO_SETUP_ID
+    ? allPlaybooks.find((playbook) => playbook.id === trade.playbook_id && !playbook.archived)
+    : undefined;
   const attributedTrade = trade as TradeRecord & AgentProvenancedRecord;
   const provenance = isAgentWriteProvenance(attributedTrade.agent_provenance) && agentAuthoredNoteFields(attributedTrade).some((field) => trade[field].trim().length > 0)
     ? attributedTrade.agent_provenance
@@ -229,6 +233,13 @@ export function TradeNotesPanel({ trade, open = false, shield = false, noteInput
               {untouched && last && <button type="button" className="chip outlined" onClick={sameAsLast}><span aria-hidden="true">↺ </span>Same as last trade</button>}
               {playbooks.map((playbook) => <button key={playbook.id} type="button" className="chip" aria-pressed={trade.playbook_id === playbook.id} onClick={() => setPlaybook(playbook.id)}>{playbook.name}</button>)}
             </div>
+            {assignedPlaybook && <Link
+              className="btn-secondary"
+              href={`/playbooks?setup=${encodeURIComponent(assignedPlaybook.id)}`}
+              style={{ minHeight: 44, display: "inline-flex", alignItems: "center", marginTop: 8, maxWidth: "100%", overflowWrap: "anywhere" }}
+            >
+              Open {assignedPlaybook.name} in Binder
+            </Link>}
           </div>
           <div className="chip-group" role="group" aria-label="Setup drivers">
             <h4>Setup</h4>
