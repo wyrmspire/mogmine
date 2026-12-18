@@ -92,8 +92,10 @@ GitHub webhook scraper**.
 judgment on 2026-12-18 (W54 floored stop pictures, the corrected
 W53/W55 route picture, the W4 8 p.m. definition pick, S-003
 straddle-vs-split), run by hand after the migration is applied;
-idempotent; refuses to guess the owner unless exactly one
-`mogmine_allowed_users` row exists. No change notices are seeded — the
+idempotent; the owner is pinned to Chris's Proton login (his 2026-12-18
+decision — `mogmine_allowed_users` legitimately holds his Gmail dev
+login too, so the owner is never selected by counting rows), and the
+script refuses to run when that owner is not an allowed user. No change notices are seeded — the
 board starts empty and fills as agents post.
 
 ## Images (v1.1)
@@ -115,14 +117,22 @@ pipeline instead of building a second one:
   the specimen PNG through the signed-upload flow
   (`POST /api/v1/attachments/upload` → upload → `confirm`), and the
   owner-exists check reads `mogmine_eye_items` for the token's user.
+  The database side is migration
+  `20261218134500_mogmine_eye_items_attachments.sql`, which widens the
+  `mogmine_plan_attachments` owner_type check constraint to include
+  `eye_items` — applied targeted-only after this ships, like the EYE
+  migration itself.
 - Every `picture_verdict` item carries two built-in answer paths —
   "Can't tell from this picture" and "Picture unavailable" — separate
   from the item's own verdict options (an unavailable picture, an
   unreadable picture and a bad picture are three different results).
-  Until an item's picture resolves, the card says it isn't viewable yet
-  and the item's verdict options are withheld — only the built-in
-  picture answer paths remain (the corrected EYE picture rule, MogSort
-  ux/2026-12-18-eye-picture-regression.md rule 3).
+  Until an item's picture is actually viewable, the card says it isn't
+  viewable yet and the item's verdict options are withheld — only the
+  built-in picture answer paths remain (the corrected EYE picture rule,
+  MogSort ux/2026-12-18-eye-picture-regression.md rule 3). Attached is
+  not viewable: a stored picture that fails to resolve or load, or is
+  still loading, withholds the verdicts exactly like a missing one, and
+  a multi-image item is judgeable only when every picture is viewable.
 - The seed update in `supabase/seeds/eye-seed.sql` points the W54/W55
   picture items at the four seed PNGs under fixed attachment ids;
   `scripts/eye-seed-images.mjs` performs the uploads once this is

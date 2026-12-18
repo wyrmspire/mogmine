@@ -2,9 +2,12 @@
 -- 2026-12-18, filed by the lanes that produced them. Run AFTER the EYE
 -- migration (20261218070000_mogmine_eye.sql) is applied, in the SQL editor
 -- or with the service role — never as part of the migration itself.
--- Idempotent: re-running inserts nothing twice. The owner is resolved as
--- the single row of mogmine_allowed_users; the script refuses to guess
--- when there isn't exactly one.
+-- Idempotent: re-running inserts nothing twice. The owner is PINNED to
+-- Chris's Proton login (7900dd36-3527-4405-b92e-a52ab103b950): Chris
+-- decided 2026-12-18 that his Proton login owns his EYE items, and
+-- mogmine_allowed_users legitimately holds two rows (the Gmail dev login
+-- plus Proton), so counting rows can never select the owner. The script
+-- refuses to run when the pinned owner is not an allowed user.
 --
 -- All four artifacts start as REFERENCES (repo + commit + what the picture
 -- is). The v1.1 block at the bottom points the two picture_verdict items at
@@ -13,14 +16,11 @@
 
 do $$
 declare
-  v_owner uuid;
-  v_count integer;
+  v_owner uuid := '7900dd36-3527-4405-b92e-a52ab103b950';
 begin
-  select count(*) into v_count from public.mogmine_allowed_users;
-  if v_count <> 1 then
-    raise exception 'eye seed needs exactly one mogmine_allowed_users row, found %', v_count;
+  if not exists (select 1 from public.mogmine_allowed_users where user_id = v_owner) then
+    raise exception 'eye seed owner % is not a mogmine_allowed_users row', v_owner;
   end if;
-  select user_id into v_owner from public.mogmine_allowed_users limit 1;
 
   insert into public.mogmine_eye_items
     (user_id, id, agent, category, priority, question, detail, options, artifact)
@@ -81,14 +81,11 @@ $$;
 -- its path, the card honestly says the picture isn't viewable yet.
 do $$
 declare
-  v_owner uuid;
-  v_count integer;
+  v_owner uuid := '7900dd36-3527-4405-b92e-a52ab103b950';
 begin
-  select count(*) into v_count from public.mogmine_allowed_users;
-  if v_count <> 1 then
-    raise exception 'eye seed images need exactly one mogmine_allowed_users row, found %', v_count;
+  if not exists (select 1 from public.mogmine_allowed_users where user_id = v_owner) then
+    raise exception 'eye seed images owner % is not a mogmine_allowed_users row', v_owner;
   end if;
-  select user_id into v_owner from public.mogmine_allowed_users limit 1;
 
   update public.mogmine_eye_items
   set artifact = artifact || jsonb_build_object('images', jsonb_build_array(

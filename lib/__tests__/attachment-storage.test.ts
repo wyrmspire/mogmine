@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  beginAttachmentUpload, commandsOwnerExists, confirmAttachmentUpload, deleteAttachment, discardPendingUpload,
-  isOwnerType, listAttachments, saveChartAttachment, sanitizeSvg,
+  ATTACHMENT_OWNER_TYPES, beginAttachmentUpload, commandsOwnerExists, confirmAttachmentUpload,
+  deleteAttachment, discardPendingUpload, isOwnerType, listAttachments, saveChartAttachment, sanitizeSvg,
   type AttachmentDb, type AttachmentObjects,
 } from "../agent/attachment-storage.ts";
 import { deleteStoredAttachment } from "../plan-attachments-client.ts";
@@ -127,6 +127,16 @@ test("migration text: owner types, svg-only-for-render, manifest cap, delete pol
   const sql = readFileSync(new URL("../../supabase/migrations/20261201210358_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
   for (const needle of ["owner_type text not null default 'plans'", "'chart_render'", "pg_column_size(manifest) <= 32768", "image/svg+xml",
     "mogmine_plan_attachments_owner_delete", "mogmine_plan_attachment_objects_owner_delete", "for delete"]) assert.ok(sql.includes(needle), needle);
+});
+
+test("migration text: the eye_items migration widens the owner_type constraint to the code list", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/20261218134500_mogmine_eye_items_attachments.sql", import.meta.url), "utf8");
+  const match = sql.match(/check \(owner_type in \(([^)]*)\)\)/);
+  assert.ok(match, "the migration restates the owner_type check constraint");
+  const listed = [...match[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  // The database list and the code list must agree exactly, or an upload the
+  // code accepts is rejected at insert (eye_items was, before this migration).
+  assert.deepEqual(listed, [...ATTACHMENT_OWNER_TYPES].sort());
 });
 
 test("eye_items is an owner type whose uploads still require an existing owner", async () => {
