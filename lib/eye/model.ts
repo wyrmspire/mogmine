@@ -35,7 +35,7 @@ export const EYE_PRIORITY_LABELS: Record<EyePriority, string> = {
   whenever: "Whenever",
 };
 
-export const EYE_ASSISTANCE = ["independent", "assisted"] as const;
+export const EYE_ASSISTANCE = ["independent", "assisted", "unknown"] as const;
 export type EyeAssistance = (typeof EYE_ASSISTANCE)[number];
 
 export const EYE_REF_KINDS = ["pr", "commit", "version", "release", "other"] as const;
@@ -233,7 +233,9 @@ export function parseEyeAnswerInput(body: unknown): ParseResult<EyeAnswerInput> 
   const choice = optText(body, "choice", 200, errors);
   const freeText = optText(body, "freeText", 8000, errors);
   const explanation = optText(body, "explanation", 8000, errors);
-  let assistance: EyeAssistance = "independent";
+  // Absent assistance is "unknown", never "independent": a stored
+  // "independent" must mean he explicitly said he answered on his own.
+  let assistance: EyeAssistance = "unknown";
   if (body.assistance !== undefined) {
     if (typeof body.assistance === "string" && (EYE_ASSISTANCE as readonly string[]).includes(body.assistance)) {
       assistance = body.assistance as EyeAssistance;

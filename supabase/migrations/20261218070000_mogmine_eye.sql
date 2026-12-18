@@ -50,7 +50,7 @@ create table public.mogmine_eye_answers (
   choice text check (choice is null or length(choice) between 1 and 200),
   free_text text check (free_text is null or length(free_text) <= 8000),
   explanation text check (explanation is null or length(explanation) <= 8000),
-  assistance text not null check (assistance in ('independent', 'assisted')),
+  assistance text not null check (assistance in ('independent', 'assisted', 'unknown')),
   created_at timestamptz not null default now(),
   primary key (user_id, item_id, revision),
   foreign key (user_id, item_id)
