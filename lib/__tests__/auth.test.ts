@@ -212,7 +212,9 @@ test("guard: the service-role key never appears in client code", () => {
 test("guard (#185a): the service-role key is read only by server-only auth and market-archive modules", () => {
   const readers = PRODUCTION.filter((file) => read(file).includes("SUPABASE_SERVICE_ROLE_KEY")).sort();
   assert.deepEqual(readers,
-    ["lib/agent/server-auth.ts", "lib/market-data/archive.ts", "lib/market-data/settlement-store.ts", "lib/market-data/top-up-store.ts", "lib/tv-positions/store.ts"]);
+    ["lib/agent/server-auth.ts", "lib/auth/dev-login.ts", "lib/market-data/archive.ts", "lib/market-data/settlement-store.ts", "lib/market-data/top-up-store.ts", "lib/tv-positions/store.ts"]);
+  // dev-login: the dev-mode sign-in override mints the configured owner's session only; it reads no journal table.
+  assert.match(read("lib/auth/dev-login.ts").split("\n")[0], /^\/\/ Server only\./);
   assert.match(read("lib/market-data/settlement-store.ts").split("\n")[0], /^\/\/ Server only\./);
   assert.match(read("lib/market-data/archive.ts").split("\n")[0], /^\/\/ Server only\./);
   assert.equal(read("lib/market-data/archive.ts").includes("mogmine_trades"), false);
@@ -226,7 +228,7 @@ test("guard (#185a): no 'use client' file imports server-only auth or archive mo
   for (const file of PRODUCTION) {
     const source = read(file);
     if (!isClientModule(source)) continue;
-    assert.doesNotMatch(source, /(?:^|[/"'])agent\/(server-auth|handle|market-topup)|market-data\/(archive|settlement-store|top-up-store|tradingview)/m, file);
+    assert.doesNotMatch(source, /(?:^|[/"'])agent\/(server-auth|handle|market-topup)|market-data\/(archive|settlement-store|top-up-store|tradingview)|auth\/dev-login/m, file);
   }
   assert.match(read("lib/agent/server-auth.ts").split("\n")[0], /^\/\/ Server only\./);
 });
@@ -236,6 +238,7 @@ test("guard: exactly one createClient( call in browser code; every other one is 
     (file) => /\bcreateClient\(/.test(read(file)) && !file.startsWith("lib/agent/")
       && file !== "lib/market-data/archive.ts" && file !== "lib/market-data/settlement-store.ts" && file !== "lib/market-data/top-up-store.ts"
       && file !== "lib/tv-positions/store.ts" // the position-alert inbox writer: staged events only, never journal trades
+      && file !== "lib/auth/dev-login.ts" // the dev-mode sign-in override: session minting only, env-gated, never journal data
       && !file.startsWith("app/api/v1/plan-attachments/"), // service-role Storage signing, owner-prefixed paths only
   );
   assert.deepEqual(browser, ["lib/persistence/supabase-client.ts"]);
