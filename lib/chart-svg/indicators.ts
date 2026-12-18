@@ -7,15 +7,25 @@ import type { Candle } from "../trades.ts";
 import { alignPointsToBars, emaSeries, SESSION_INDICATORS_CALC_VERSION, vwapBandsSeries } from "../session-indicators.ts";
 import type { VwapBandPoint } from "../session-indicators.ts";
 import { TIMEFRAME_MINUTES } from "../trades.ts";
+import { computeQqeMomo, QQE_MOMO_DEFAULT_SETTINGS, type QqeMomoPoint, type QqeMomoSettings } from "../qqe-momo.ts";
 
 export const VWAP_CALC_VERSION = SESSION_INDICATORS_CALC_VERSION;
 export const EMA_SERIES_CALC_VERSION = "ema-sma-seed-v1";
 /** The EMA needs this many periods of history before a value is trusted (seed error decays as (1-alpha)^n). */
 export const EMA_WARMUP_PERIODS = 3;
+/** Bars the default QQE/MomoTV chain needs before its first point: rsiPeriod + slowFactor + 2*wilderPeriod - 1, wilderPeriod = 2*rsiPeriod - 1 (102 at defaults). */
+export function qqeWarmupBars(settings: QqeMomoSettings = QQE_MOMO_DEFAULT_SETTINGS): number {
+  const wilderPeriod = settings.rsiPeriod * 2 - 1;
+  return settings.rsiPeriod + settings.slowFactor + 2 * wilderPeriod - 1;
+}
+export type { QqeMomoPoint, QqeMomoSettings };
+export { QQE_MOMO_DEFAULT_SETTINGS };
 
 export interface WarmupNeed {
   /** Bars wanted before the first visible bar for the EMA. 0 when no EMA is drawn. */
   emaBars: number;
+  /** Bars wanted before the first visible bar for QQE/MomoTV. 0 when QQE is not requested. */
+  qqeBars?: number;
   vwap: boolean;
   weeklyVwap?: boolean;
   overnightVwap?: boolean;
@@ -23,9 +33,10 @@ export interface WarmupNeed {
   openingRange?: boolean;
 }
 
-export function warmupNeed(layers: { vwap?: boolean; vwap_bands?: boolean; weekly_vwap?: boolean; overnight_vwap?: boolean; value_area?: boolean; opening_range?: number | boolean; ema?: number[] }): WarmupNeed {
+export function warmupNeed(layers: { vwap?: boolean; vwap_bands?: boolean; weekly_vwap?: boolean; overnight_vwap?: boolean; value_area?: boolean; opening_range?: number | boolean; ema?: number[]; qqe?: boolean | QqeMomoSettings }): WarmupNeed {
   const longest = Math.max(0, ...(layers.ema ?? []));
-  return { emaBars: longest * EMA_WARMUP_PERIODS, vwap: layers.vwap === true || layers.vwap_bands === true, weeklyVwap: layers.weekly_vwap === true,
+  const qqeBars = layers.qqe ? qqeWarmupBars(typeof layers.qqe === "object" ? layers.qqe : undefined) : 0;
+  return { emaBars: longest * EMA_WARMUP_PERIODS, qqeBars, vwap: layers.vwap === true || layers.vwap_bands === true, weeklyVwap: layers.weekly_vwap === true,
     overnightVwap: layers.overnight_vwap === true, valueArea: layers.value_area === true, openingRange: layers.opening_range !== undefined && layers.opening_range !== false };
 }
 
@@ -40,19 +51,21 @@ export function sessionOpenOf(ms: number): number {
  * need was met.
  */
 export function selectWarmup(prior: readonly Candle[], firstVisible: number, need: WarmupNeed, anchor?: number): { bars: Candle[]; complete: boolean } {
-  if (!need.vwap && !need.weeklyVwap && !need.overnightVwap && !need.valueArea && !need.openingRange && need.emaBars === 0) return { bars: [], complete: true };
+  if (!need.vwap && !need.weeklyVwap && !need.overnightVwap && !need.valueArea && !need.openingRange && need.emaBars === 0 && (need.qqeBars ?? 0) === 0) return { bars: [], complete: true };
   const sorted = [...prior].filter((b) => b.time < firstVisible).sort((a, b) => a.time - b.time);
   const starts: number[] = [];
   if (need.vwap) starts.push(sessionOpenOf(firstVisible));
   const weekOpen = need.weeklyVwap ? equityIndexSessionBounds(sessionWeekMonday(sessionDate(firstVisible))).open : undefined;
   if (weekOpen !== undefined) starts.push(weekOpen);
   if (need.emaBars > 0 && sorted.length > 0) starts.push(sessionOpenOf(sorted[Math.max(0, sorted.length - need.emaBars)].time));
+  if ((need.qqeBars ?? 0) > 0 && sorted.length > 0) starts.push(sessionOpenOf(sorted[Math.max(0, sorted.length - (need.qqeBars ?? 0))].time));
   if (need.emaBars > 0 && anchor !== undefined) starts.push(anchor);
   const from = anchor !== undefined && need.emaBars > 0 ? Math.min(anchor, ...(need.vwap ? [sessionOpenOf(firstVisible)] : [])) : Math.min(...starts);
   const emaMet = need.emaBars === 0 || sorted.length >= need.emaBars;
+  const qqeMet = (need.qqeBars ?? 0) === 0 || sorted.length >= (need.qqeBars ?? 0);
   const weekMet = weekOpen === undefined || (sorted.length > 0 && sorted[0].time <= weekOpen);
   const vwapMet = !need.vwap || firstVisible <= sessionOpenOf(firstVisible) || (sorted.length > 0 && sorted[0].time <= sessionOpenOf(firstVisible));
-  return { bars: sorted.filter((b) => b.time >= from), complete: emaMet && weekMet && vwapMet };
+  return { bars: sorted.filter((b) => b.time >= from), complete: emaMet && qqeMet && weekMet && vwapMet };
 }
 
 export interface IndicatorCoverage {
@@ -75,6 +88,9 @@ export interface IndicatorSeries {
   vwapCoverage: IndicatorCoverage | null;
   ema: Array<{ period: number; values: Array<number | null> }>;
   emaCoverage: Array<{ period: number } & IndicatorCoverage>;
+  /** QQE/MomoTV points for the visible bars (null while warming up), or null when not requested. No surface renders this yet. */
+  qqe: Array<QqeMomoPoint | null> | null;
+  qqeCoverage: IndicatorCoverage | null;
 }
 
 /** Engine VWAP band point known at each bar of the stream: one cumulative pass per session date
@@ -151,7 +167,7 @@ function resolveVwapCoverage(
 export function computeIndicators(
   warmup: readonly Candle[],
   visible: readonly Candle[],
-  layers: { vwap?: boolean; vwap_bands?: boolean; ema?: number[] },
+  layers: { vwap?: boolean; vwap_bands?: boolean; ema?: number[]; qqe?: boolean | QqeMomoSettings },
   vwapUsable: boolean,
   timeframe: keyof typeof TIMEFRAME_MINUTES = "1m",
   options: ComputeIndicatorOptions = {},
@@ -169,6 +185,8 @@ export function computeIndicators(
       : sessionBandSeries(all, barMs, requireFull).slice(cut))
     : null;
   const emaPeriods = layers.ema ?? [];
+  const qqeSettings = typeof layers.qqe === "object" ? layers.qqe : QQE_MOMO_DEFAULT_SETTINGS;
+  const qqeResult = layers.qqe ? computeQqeMomo(all, qqeSettings) : null;
   return {
     vwap: layers.vwap ? (bands?.map((point) => point?.value ?? null) ?? null) : null,
     vwapBands: bands?.map((point) => point ? { upper1: point.upper1, lower1: point.lower1, upper2: point.upper2, lower2: point.lower2 } : null) ?? null,
@@ -177,6 +195,12 @@ export function computeIndicators(
     emaCoverage: emaPeriods.map((period) => (all.length >= period
       ? { period, status: "complete" as const, barsAvailable: all.length, barsRequired: period }
       : { period, status: "cant-tell" as const, reason: "short-history" as const, barsAvailable: all.length, barsRequired: period })),
+    qqe: qqeResult ? qqeResult.points.slice(cut) : null,
+    qqeCoverage: qqeResult
+      ? (qqeResult.firstPointIndex !== null
+        ? { status: "complete" as const, barsAvailable: all.length, barsRequired: qqeWarmupBars(qqeSettings) }
+        : { status: "cant-tell" as const, reason: "short-history" as const, barsAvailable: all.length, barsRequired: qqeWarmupBars(qqeSettings) })
+      : null,
   };
 }
 
