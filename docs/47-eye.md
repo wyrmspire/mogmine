@@ -27,7 +27,7 @@ Each card shows the question, the submitting agent, the kind and
 priority, the detail, and the artifact (chart / specimen / experiment /
 feature version reference). Answering offers the item's options plus a
 free-text suggestion and a "why" explanation, and asks whether he
-answered on his own or with help. An answer is appended; a re-answer is
+answered on his own or with help (unrecorded reads as `unknown`). An answer is appended; a re-answer is
 a new revision beside the old one, never an edit.
 
 ## Kinds and priorities (fixed vocabularies)
@@ -53,8 +53,10 @@ only.
   (awaiting/answered), seen_at, answered_at, created_at, updated_at.
   The only mutable table: his page moves status/seen/answered.
 - `mogmine_eye_answers` — append-only; (item_id, revision), choice,
-  free_text, explanation, assistance (independent/assisted). The latest
-  revision is the current answer.
+  free_text, explanation, assistance (independent / assisted / unknown). The latest
+  revision is the current answer. Absent assistance is stored as
+  `unknown`, never defaulted to `independent`: a stored `independent`
+  means he explicitly said he answered on his own.
 - `mogmine_eye_revisions` — append-only agent follow-ups on an item:
   (item_id, revision), agent, body, ref (PR/commit). These surface on
   the item and in the What-changed feed.
