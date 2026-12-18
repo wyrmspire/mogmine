@@ -7,6 +7,8 @@ import {
   type AttachmentDb, type AttachmentObjects,
 } from "../agent/attachment-storage.ts";
 import { deleteStoredAttachment } from "../plan-attachments-client.ts";
+import { failResponse, json } from "../agent/attachment-route-kit.ts";
+import { agentOk } from "../agent/http.ts";
 
 const ID = "0b9c1a52-3f1e-4c3a-9d2e-1f2a3b4c5d6e";
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>';
@@ -137,6 +139,20 @@ test("migration text: the eye_items migration widens the owner_type constraint t
   // The database list and the code list must agree exactly, or an upload the
   // code accepts is rejected at insert (eye_items was, before this migration).
   assert.deepEqual(listed, [...ATTACHMENT_OWNER_TYPES].sort());
+});
+
+test("route kit unwraps AgentResponse envelopes instead of serializing them", async () => {
+  // Regression: the attachment routes handed agentOk/agentFail envelopes to a
+  // serializer that shipped {status, body, headers} as the JSON body with
+  // HTTP 200, so no client could read a success. The kit must respond the
+  // way lib/agent/handle.ts does - envelope body on top, envelope status as
+  // the HTTP status.
+  const ok = json(agentOk({ attachment_id: ID, status: "pending" }));
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { ok: true, data: { attachment_id: ID, status: "pending" } });
+  const fail = failResponse(503, "unavailable", "Attachments are not configured.");
+  assert.equal(fail.status, 503);
+  assert.deepEqual(await fail.json(), { ok: false, error: { code: "unavailable", message: "Attachments are not configured." } });
 });
 
 test("migration text: the grants migration grants exactly the privileges the policies govern", () => {

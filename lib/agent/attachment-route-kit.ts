@@ -1,6 +1,6 @@
 // Shared wiring for the owner-typed attachment routes (server only).
 import { createClient } from "@supabase/supabase-js";
-import { agentFail } from "./http.ts";
+import { agentFail, type AgentResponse } from "./http.ts";
 import { attachmentDbFrom, commandsOwnerExists, type AttachmentObjects, type OwnerExists } from "./attachment-storage.ts";
 import { PLAN_ATTACHMENT_BUCKET } from "./plan-attachment-storage.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
@@ -11,8 +11,17 @@ import type { AgentAuth, AgentServerDeps } from "./server-auth.ts";
 
 type AgentContext = Extract<AgentAuth, { ok: true }>["ctx"];
 
-export const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
-export const failResponse = (status: number, code: Parameters<typeof agentFail>[1], message: string) => json(agentFail(status, code, message), status);
+// The attachment routes build AgentResponse envelopes (agentOk / agentFail),
+// like every other agent handler. They must be unwrapped the way
+// lib/agent/handle.ts responds - body at the top level, envelope status as
+// the HTTP status. Serializing the envelope itself (the old behaviour) made
+// every success arrive as HTTP 200 with {status, body, headers} as the JSON
+// body, which no client written against the documented {ok, data} shape
+// could read - one of the two reasons the docs/35 pipeline never completed
+// an upload in production (the other was the missing table grant,
+// 20261218140351).
+export const json = (response: AgentResponse) => new Response(JSON.stringify(response.body), { status: response.status, headers: { "content-type": "application/json", ...response.headers } });
+export const failResponse = (status: number, code: Parameters<typeof agentFail>[1], message: string) => json(agentFail(status, code, message));
 
 export function attachmentKit(deps: AgentServerDeps, ctx: AgentContext) {
   const commands = createJournalCommands(createSupabaseAdapter({ client: ctx.db, candles: createMemoryCandleStore() }).repositories, ctx.userId);
