@@ -1,0 +1,93 @@
+/* EYE (docs/47): judgment queue + What-changed board. Studio tokens,
+   mobile-first single column, nothing wider than the phone. */
+.eye-page { max-width: 860px; }
+.eye-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+.eye-tab {
+  min-height: 44px; padding: 0 18px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--studio-hairline); background: transparent;
+  color: var(--studio-muted); font-weight: 700; font-size: 13px;
+}
+.eye-tab[aria-selected="true"] { color: #eef2f8; border-color: var(--studio-amber); }
+.eye-tab .eye-tab-count { color: var(--studio-coral); font-family: Consolas, ui-monospace, monospace; }
+.eye-chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.eye-chip {
+  min-height: 36px; padding: 0 12px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--studio-hairline); background: transparent;
+  color: var(--studio-muted); font-size: 12px; font-weight: 700;
+}
+.eye-chip[aria-pressed="true"] { color: #eef2f8; border-color: var(--studio-amber); }
+.eye-card {
+  border: 1px solid var(--studio-hairline); border-radius: 13px;
+  background: var(--studio-paper); padding: 14px 16px; display: grid; gap: 10px;
+  min-width: 0;
+}
+.eye-card-head {
+  display: grid; gap: 6px; text-align: left; background: none; border: 0;
+  padding: 0; cursor: pointer; color: inherit; min-height: 44px;
+}
+.eye-question { font-size: 15px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.eye-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; color: var(--studio-muted); font-size: 12px; }
+.eye-new {
+  color: var(--studio-coral); font-weight: 800; letter-spacing: .06em;
+  text-transform: uppercase; font-size: 11px;
+}
+.eye-priority { font-weight: 700; }
+.eye-priority-blocking {
+  color: var(--studio-amber); border: 1px solid var(--studio-amber);
+  border-radius: 999px; padding: 1px 8px;
+}
+.eye-detail { color: var(--studio-muted); line-height: 1.55; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eye-artifact {
+  display: grid; gap: 3px; border-top: 1px solid var(--studio-hairline);
+  padding-top: 10px; font-size: 12px; min-width: 0;
+}
+.eye-artifact img { max-width: 100%; height: auto; border-radius: 8px; }
+.eye-artifact-kind { color: var(--studio-amber); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
+.eye-artifact-label { color: #eef2f8; font-weight: 600; }
+.eye-artifact-ref { color: var(--studio-faint); font-family: Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }
+.eye-options { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; min-width: 0; }
+.eye-option {
+  display: flex; gap: 10px; align-items: flex-start; min-height: 44px;
+  border: 1px solid var(--studio-hairline); border-radius: 10px;
+  padding: 10px 12px; cursor: pointer; font-size: 13px;
+}
+.eye-option input { margin-top: 2px; accent-color: var(--studio-amber); }
+.eye-option small { display: block; color: var(--studio-muted); margin-top: 2px; line-height: 1.45; }
+.eye-field { display: grid; gap: 5px; font-size: 12px; font-weight: 700; color: var(--studio-muted); }
+.eye-field textarea {
+  width: 100%; box-sizing: border-box; min-height: 64px; resize: vertical;
+  border-radius: 10px; border: 1px solid var(--studio-hairline);
+  background: transparent; color: #eef2f8; padding: 10px 12px;
+  font: inherit; font-weight: 400;
+}
+.eye-assist { display: flex; gap: 8px; }
+.eye-assist button {
+  flex: 1; min-height: 44px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--studio-hairline); background: transparent;
+  color: var(--studio-muted); font-weight: 700; font-size: 13px;
+}
+.eye-assist button[aria-pressed="true"] { color: #eef2f8; border-color: var(--studio-amber); }
+.eye-submit {
+  min-height: 48px; border-radius: 10px; border: 0; cursor: pointer;
+  background: var(--studio-amber); color: #14100a; font-weight: 800; font-size: 14px;
+}
+.eye-submit:disabled { opacity: .55; cursor: default; }
+.eye-error { color: var(--studio-coral); font-size: 13px; }
+.eye-answer { border-top: 1px solid var(--studio-hairline); padding-top: 10px; display: grid; gap: 5px; font-size: 13px; }
+.eye-answer strong { font-size: 14px; }
+.eye-answer p { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eye-answer .eye-answer-meta { color: var(--studio-muted); font-size: 12px; }
+.eye-revisions { display: grid; gap: 8px; border-top: 1px solid var(--studio-hairline); padding-top: 10px; }
+.eye-revision { font-size: 13px; display: grid; gap: 3px; }
+.eye-revision p { margin: 0; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eye-revision .eye-meta { font-size: 12px; }
+.eye-feed { display: grid; gap: 0; }
+.eye-feed-entry { padding: 14px 2px; border-top: 1px solid var(--studio-hairline); display: grid; gap: 5px; min-width: 0; }
+.eye-feed-entry strong { font-size: 14px; overflow-wrap: anywhere; }
+.eye-feed-entry p { margin: 0; color: var(--studio-muted); line-height: 1.55; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.eye-feed-link {
+  justify-self: start; background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--studio-amber); font-size: 12px; font-weight: 700; text-align: left;
+  min-height: 32px;
+}
+.eye-ref { font-family: Consolas, ui-monospace, monospace; font-size: 11px; color: var(--studio-faint); overflow-wrap: anywhere; }

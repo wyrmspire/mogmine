@@ -1,0 +1,439 @@
+"use client";
+// EYE (docs/47): the judgment journal. The queue holds questions agents
+// submitted through /api/v1/eye; Chris answers here (choice and/or
+// suggestion, his explanation, and whether he answered on his own or with
+// help), and the answer is appended — a re-answer is a new revision,
+// never an edit. The What-changed board merges the change notices agents
+// post with the revisions they record against items, so what he said and
+// what the software did about it live in one place.
+// Storage is the prepared docs/47 migration under the signed-in owner's
+// RLS. Until it is applied the tables do not exist and this says so
+// plainly (honest badge, fail closed) instead of an empty queue.
+import { useCallback, useEffect, useState } from "react";
+import {
+  EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
+} from "@/lib/eye/model";
+import type { EyeAssistance, EyeCategory } from "@/lib/eye/model";
+import {
+  eyeFeedEntries, foldEyeChanges, foldEyeItems, sortEyeQueue, unseenCount,
+} from "@/lib/eye/view";
+import type { EyeChangeView, EyeItemView } from "@/lib/eye/view";
+
+type State =
+  | { kind: "loading" }
+  | { kind: "unavailable"; message: string }
+  | { kind: "ready"; items: EyeItemView[]; changes: EyeChangeView[]; userId: string };
+
+interface Draft {
+  choice: string | null;
+  freeText: string;
+  explanation: string;
+  /** Null until Chris taps a control: no silent "independent" default.
+   *  Untouched at submit time stores "unknown", never "independent". */
+  assistance: EyeAssistance | null;
+  saving: boolean;
+  error: string | null;
+}
+
+const emptyDraft = (): Draft => ({
+  choice: null, freeText: "", explanation: "", assistance: null, saving: false, error: null,
+});
+
+const clock = (iso: string) => new Date(iso).toLocaleString("en-US", {
+  timeZone: "America/Chicago", weekday: "short", month: "short", day: "numeric",
+  hour: "numeric", minute: "2-digit",
+});
+
+const ITEM_COLUMNS = "id,agent,category,priority,question,detail,options,artifact,status,seen_at,answered_at,created_at";
+
+export function EyeScreen() {
+  const [state, setState] = useState<State>({ kind: "loading" });
+  const [tab, setTab] = useState<"queue" | "changes">("queue");
+  const [category, setCategory] = useState<EyeCategory | "all">("all");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+
+  const load = useCallback(async () => {
+    try {
+      const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
+      const db = getBrowserSupabaseClient();
+      const session = await db.auth.getSession();
+      const userId = session.data.session?.user.id;
+      if (!userId) {
+        setState({ kind: "unavailable", message: "Eye needs your signed-in session — sign in and the queue loads under your own access." });
+        return;
+      }
+      const [items, changes] = await Promise.all([
+        db.from("mogmine_eye_items").select(ITEM_COLUMNS).order("created_at", { ascending: false }).limit(100),
+        db.from("mogmine_eye_changes").select("id,agent,title,body,ref_kind,ref,eye_item_id,created_at")
+          .order("created_at", { ascending: false }).limit(100),
+      ]);
+      if (items.error ?? changes.error) {
+        setState({ kind: "unavailable", message: "Eye storage isn't live yet — the prepared migration (docs/47) hasn't been applied, so the queue can't be listed here." });
+        return;
+      }
+      // History is fetched per item, latest revision first, one row past
+      // the cap: the genuinely latest answer is always in the window, and
+      // anything beyond it is flagged on the item instead of dropped
+      // silently (a global oldest-first window could hide a correction).
+      const itemRows = Array.isArray(items.data) ? items.data : [];
+      const answers: unknown[] = [];
+      const revisions: unknown[] = [];
+      const coverage = new Map<string, { answersTruncated: boolean; revisionsTruncated: boolean }>();
+      const histories = await Promise.all(itemRows.map(async (row) => {
+        const itemId = (row as { id?: unknown }).id;
+        if (typeof itemId !== "string") return null;
+        const [a, r] = await Promise.all([
+          db.from("mogmine_eye_answers").select("item_id,revision,choice,free_text,explanation,assistance,created_at")
+            .eq("item_id", itemId).order("revision", { ascending: false }).limit(201),
+          db.from("mogmine_eye_revisions").select("item_id,revision,agent,body,ref,created_at")
+            .eq("item_id", itemId).order("revision", { ascending: false }).limit(201),
+        ]);
+        return { itemId, a, r };
+      }));
+      for (const history of histories) {
+        if (!history) continue;
+        if (history.a.error ?? history.r.error) {
+          setState({ kind: "unavailable", message: "Eye storage isn't live yet — the prepared migration (docs/47) hasn't been applied, so the queue can't be listed here." });
+          return;
+        }
+        const aRows = Array.isArray(history.a.data) ? history.a.data : [];
+        const rRows = Array.isArray(history.r.data) ? history.r.data : [];
+        answers.push(...aRows.slice(0, 200));
+        revisions.push(...rRows.slice(0, 200));
+        coverage.set(history.itemId, {
+          answersTruncated: aRows.length > 200,
+          revisionsTruncated: rRows.length > 200,
+        });
+      }
+      const foldedItems = foldEyeItems(items.data, answers, revisions, coverage);
+      const foldedChanges = foldEyeChanges(changes.data);
+      if (!foldedItems || !foldedChanges) {
+        setState({ kind: "unavailable", message: "A stored eye row is malformed, so the queue is hidden rather than guessed at." });
+        return;
+      }
+      setState({ kind: "ready", items: foldedItems, changes: foldedChanges, userId });
+    } catch {
+      setState({ kind: "unavailable", message: "Eye storage isn't reachable from this session." });
+    }
+  }, []);
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- the queue loads once after mount from his session.
+  useEffect(() => { void load(); }, [load]);
+
+  const markSeen = useCallback(async (item: EyeItemView) => {
+    if (item.seenAt !== null || state.kind !== "ready") return;
+    const at = new Date().toISOString();
+    try {
+      const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
+      const db = getBrowserSupabaseClient();
+      const { error } = await db.from("mogmine_eye_items").update({ seen_at: at }).eq("id", item.id);
+      if (!error) {
+        setState((s) => (s.kind === "ready"
+          ? { ...s, items: s.items.map((i) => (i.id === item.id ? { ...i, seenAt: at } : i)) }
+          : s));
+      }
+    } catch { /* the marker stays on; nothing is hidden by a failed write */ }
+  }, [state.kind]);
+
+  const toggle = (item: EyeItemView) => {
+    if (openId === item.id) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(item.id);
+    void markSeen(item);
+  };
+
+  const draftFor = (item: EyeItemView): Draft => drafts[item.id] ?? emptyDraft();
+  const setDraft = (id: string, patch: Partial<Draft>) =>
+    setDrafts((d) => ({ ...d, [id]: { ...(d[id] ?? emptyDraft()), ...patch } }));
+
+  const answer = async (item: EyeItemView) => {
+    if (state.kind !== "ready") return;
+    const draft = draftFor(item);
+    const parsed = parseEyeAnswerInput({
+      choice: draft.choice,
+      freeText: draft.freeText.trim() ? draft.freeText : null,
+      explanation: draft.explanation.trim() ? draft.explanation : null,
+      assistance: draft.assistance ?? "unknown",
+    });
+    if (!parsed.ok) {
+      setDraft(item.id, { error: parsed.errors.join("; ") });
+      return;
+    }
+    setDraft(item.id, { saving: true, error: null });
+    try {
+      const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
+      const db = getBrowserSupabaseClient();
+      // The store allocates the revision number: read the item's true
+      // latest revision and insert latest+1, retrying on a primary-key
+      // collision — never a number computed from a possibly truncated
+      // visible count, which could refuse the correction itself.
+      let saved = false;
+      for (let attempt = 0; attempt < 5 && !saved; attempt += 1) {
+        const latest = await db.from("mogmine_eye_answers").select("revision")
+          .eq("item_id", item.id).order("revision", { ascending: false }).limit(1);
+        if (latest.error) throw new Error(latest.error.message);
+        const rows = Array.isArray(latest.data) ? latest.data : [];
+        const first = rows[0] as { revision?: unknown } | undefined;
+        const next = (typeof first?.revision === "number" ? first.revision : 0) + 1;
+        const inserted = await db.from("mogmine_eye_answers")
+          .insert(eyeAnswerRow(state.userId, item.id, next, parsed.value));
+        if (!inserted.error) {
+          saved = true;
+        } else if ((inserted.error as { code?: string }).code !== "23505") {
+          throw new Error(inserted.error.message);
+        }
+      }
+      if (!saved) {
+        setDraft(item.id, {
+          saving: false,
+          error: "A newer answer landed first, so this one didn't save. The queue is reloading — check the latest answer before recording yours. Your draft text is still here.",
+        });
+        await load();
+        return;
+      }
+      const at = new Date().toISOString();
+      const updated = await db.from("mogmine_eye_items")
+        .update({ status: "answered", answered_at: at, seen_at: item.seenAt ?? at }).eq("id", item.id);
+      if (updated.error) throw new Error(updated.error.message);
+      setDrafts((d) => { const next = { ...d }; delete next[item.id]; return next; });
+      await load();
+    } catch {
+      setDraft(item.id, { saving: false, error: "That answer didn't save. Check the connection and try again — nothing was recorded." });
+    }
+  };
+
+  if (state.kind === "loading") {
+    return (
+      <div className="studio-page eye-page">
+        <header className="studio-hero">
+          <p className="studio-eyebrow">Eye · judgment journal</p>
+          <h1>Eye</h1>
+          <p className="muted">Loading the queue…</p>
+        </header>
+      </div>
+    );
+  }
+  if (state.kind === "unavailable") {
+    return (
+      <div className="studio-page eye-page">
+        <header className="studio-hero">
+          <p className="studio-eyebrow">Eye · judgment journal</p>
+          <h1>Eye</h1>
+          <p className="muted">
+            Agents submit questions here, you answer, and they read your answers back.
+            MogMine journals your trades; Eye journals your judgment.
+          </p>
+        </header>
+        <p className="muted studio-note">{state.message}</p>
+      </div>
+    );
+  }
+
+  const unseen = unseenCount(state.items);
+  const awaiting = sortEyeQueue(state.items).filter((i) => i.status === "awaiting");
+  const answered = sortEyeQueue(state.items).filter((i) => i.status === "answered");
+  const feed = eyeFeedEntries(state.items, state.changes);
+  const visibleAwaiting = category === "all" ? awaiting : awaiting.filter((i) => i.category === category);
+
+  const openItem = (id: string) => {
+    const item = state.items.find((i) => i.id === id);
+    setTab("queue");
+    setCategory("all");
+    setOpenId(id);
+    if (item) void markSeen(item);
+  };
+
+  const card = (item: EyeItemView) => {
+    const open = openId === item.id;
+    const draft = draftFor(item);
+    return (
+      <section key={item.id} className="eye-card">
+        <button type="button" className="eye-card-head" onClick={() => toggle(item)} aria-expanded={open}>
+          <span className="eye-question">{item.question}</span>
+          <span className="eye-meta">
+            <span>{item.agent}</span>
+            <span>{item.categoryLabel}</span>
+            <span className={item.priority === "blocking" ? "eye-priority eye-priority-blocking" : "eye-priority"}>
+              {item.priority === "blocking" ? "Blocking" : item.priority === "whenever" ? "Whenever" : "Normal"}
+            </span>
+            {item.seenAt === null && <span className="eye-new">New</span>}
+            <span>{item.status === "awaiting" ? `Waiting · ${clock(item.createdAt)}` : `Answered · ${item.answeredAt ? clock(item.answeredAt) : ""}`}</span>
+          </span>
+        </button>
+        {open && (
+          <>
+            {item.detail && <p className="eye-detail">{item.detail}</p>}
+            {item.artifact && (
+              <div className="eye-artifact">
+                {item.artifact.imageUrl
+                  ? <>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- artifact URLs are arbitrary agent-supplied references; next/image needs per-host config. */}
+                      <img src={item.artifact.imageUrl} alt={item.artifact.label ?? item.artifact.kind} />
+                    </>
+                  : <>
+                    <span className="eye-artifact-kind">{item.artifact.kind}</span>
+                    <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
+                    {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
+                  </>}
+              </div>
+            )}
+            {item.answer && (
+              <div className="eye-answer">
+                <strong>{item.answer.choiceLabel ?? "Your suggestion"}</strong>
+                {item.answer.freeText && <p>{item.answer.freeText}</p>}
+                {item.answer.explanation && <p>{item.answer.explanation}</p>}
+                <span className="eye-answer-meta">
+                  {item.answer.assistance === "assisted" ? "Answered with help" : "Answered on your own"}
+                  {" · "}{clock(item.answer.createdAt)}
+                  {item.answerCount > 1 ? ` · answer ${item.answer.revision} of ${item.answerCount}` : ""}
+                </span>
+              </div>
+            )}
+            {item.answer && (
+              <p className="muted studio-note">
+                To change your call, answer again — the new answer is recorded beside the old one, never over it.
+              </p>
+            )}
+            {item.options.length > 0 && (
+              <fieldset className="eye-options">
+                {item.options.map((option) => (
+                  <label key={option.id} className="eye-option">
+                    <input
+                      type="radio" name={`eye-${item.id}`} value={option.id}
+                      checked={draft.choice === option.id}
+                      onChange={() => setDraft(item.id, { choice: option.id })}
+                    />
+                    <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <label className="eye-field">
+              {item.answer ? "New suggestion" : "Your suggestion"}
+              <textarea
+                value={draft.freeText}
+                onChange={(e) => setDraft(item.id, { freeText: e.target.value })}
+                placeholder="In your own words — this is the part agents learn from"
+              />
+            </label>
+            <label className="eye-field">
+              {item.answer ? "Why the change" : "Why — your thinking"}
+              <textarea
+                value={draft.explanation}
+                onChange={(e) => setDraft(item.id, { explanation: e.target.value })}
+                placeholder="What you see that the options don't say"
+              />
+            </label>
+            <div className="eye-assist" role="group" aria-label="Did you answer on your own or with help?">
+              <button type="button" aria-pressed={draft.assistance === "independent"}
+                onClick={() => setDraft(item.id, { assistance: "independent" })}>On my own</button>
+              <button type="button" aria-pressed={draft.assistance === "assisted"}
+                onClick={() => setDraft(item.id, { assistance: "assisted" })}>With help</button>
+              <button type="button" aria-pressed={draft.assistance === "unknown"}
+                onClick={() => setDraft(item.id, { assistance: "unknown" })}>Didn’t track it</button>
+            </div>
+            {draft.error && <p className="eye-error">{draft.error}</p>}
+            <button type="button" className="eye-submit" disabled={draft.saving} onClick={() => void answer(item)}>
+              {draft.saving ? "Saving…" : item.answer ? "Record a new answer" : "Answer"}
+            </button>
+            {item.revisions.length > 0 && (
+              <div className="eye-revisions">
+                <h2 className="studio-h2">What the agent did about it</h2>
+                {item.revisions.map((revision) => (
+                  <div key={revision.revision} className="eye-revision">
+                    <span className="eye-meta">
+                      <span>{revision.agent}</span><span>{clock(revision.createdAt)}</span>
+                      {revision.ref && <span className="eye-ref">{revision.ref}</span>}
+                    </span>
+                    <p>{revision.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+    );
+  };
+
+  return (
+    <div className="studio-page eye-page">
+      <header className="studio-hero">
+        <p className="studio-eyebrow">Eye · judgment journal</p>
+        <h1>Eye</h1>
+        <p className="muted">
+          Agents ask, you answer, they build from your answers — and post back what changed.
+          MogMine journals your trades; Eye journals your judgment.
+        </p>
+        <p className="studio-count" aria-live="polite">
+          {unseen > 0 ? `${unseen} new · ${awaiting.length} awaiting judgment` : `${awaiting.length} awaiting judgment`}
+        </p>
+      </header>
+      <div className="eye-tabs" role="tablist" aria-label="Eye sections">
+        <button type="button" role="tab" className="eye-tab" aria-selected={tab === "queue"} onClick={() => setTab("queue")}>
+          Awaiting judgment{unseen > 0 && <span className="eye-tab-count">{` · ${unseen} new`}</span>}
+        </button>
+        <button type="button" role="tab" className="eye-tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
+          What changed
+        </button>
+      </div>
+      {tab === "queue" ? (
+        <>
+          <div className="eye-chips" role="group" aria-label="Filter by kind">
+            <button type="button" className="eye-chip" aria-pressed={category === "all"} onClick={() => setCategory("all")}>
+              All kinds
+            </button>
+            {EYE_CATEGORIES.filter((c) => state.items.some((i) => i.category === c)).map((c) => (
+              <button key={c} type="button" className="eye-chip" aria-pressed={category === c} onClick={() => setCategory(c)}>
+                {EYE_CATEGORY_LABELS[c]}
+              </button>
+            ))}
+          </div>
+          {visibleAwaiting.length === 0 && answered.length === 0 && (
+            <p className="muted studio-note">Nothing is waiting on you. When an agent needs your call, it lands here.</p>
+          )}
+          {visibleAwaiting.map(card)}
+          {answered.length > 0 && (
+            <>
+              <h2 className="studio-h2">Answered</h2>
+              {answered.map(card)}
+            </>
+          )}
+        </>
+      ) : (
+        <div className="eye-feed">
+          {feed.length === 0 && (
+            <p className="muted studio-note">
+              Nothing posted yet. When the software changes, the agent who changed it posts a notice here —
+              and when a change came from one of your answers, it links back to that answer.
+            </p>
+          )}
+          {feed.map((entry) => (
+            <article key={entry.key} className="eye-feed-entry">
+              <strong>{entry.title}</strong>
+              <span className="eye-meta">
+                <span>{entry.agent}</span>
+                <span>{entry.kind === "revision" ? "Agent follow-up" : "Change notice"}</span>
+                <span>{clock(entry.createdAt)}</span>
+                {entry.refLabel && <span className="eye-ref">{entry.refLabel}</span>}
+              </span>
+              {entry.body && <p>{entry.body}</p>}
+              {entry.eyeItemId && entry.eyeQuestion && (
+                <button type="button" className="eye-feed-link" onClick={() => openItem(entry.eyeItemId as string)}>
+                  From your answer to: {entry.eyeQuestion}
+                </button>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+      <p className="muted studio-note">
+        Agents submit questions and change notices through the agent API and read your answers back the same way.
+        Nothing here sends email or push — the board is the notice.
+      </p>
+    </div>
+  );
+}
