@@ -18,7 +18,7 @@ export const LEVEL_KEYS: readonly LevelKey[] = [
 
 export const LEVEL_LABELS: Readonly<Record<LevelKey, string>> = {
   pdh_globex: "PDH Globex", pdl_globex: "PDL Globex", pdh_rth: "PDH RTH", pdl_rth: "PDL RTH",
-  pdc: "PDC", onh: "ONH", onl: "ONL", rth_open: "RTH open",
+  pdc: "PDC≈", onh: "ONH", onl: "ONL", rth_open: "RTH open",
   week_high: "Wk high", week_low: "Wk low", vwap_globex: "Globex VWAP", vwap_rth: "RTH VWAP",
   or_high: "OR high", or_low: "OR low", or_mid: "OR mid",
 };
@@ -164,7 +164,10 @@ export function resolveLevelsAt(index: LevelIndex, i: number): ResolvedLevels {
   }
 
   // Prior session, RTH scope: extremes of the regular hours only, under the same tolerance.
-  // PDC is the last regular-hours 1m close. It is always labelled approximate.
+  // PDC here is the last regular-hours 1m close (prior RTH close). It is always labelled
+  // approximate ("PDC≈") and is NOT the D-015 settlement: the main level book
+  // (lib/levels.ts) uses the key "pdc" for the settlement itself, so the Lab label
+  // must never present this proxy as that settlement.
   const priorRth = scanWindow(index, prior.rthOpen, prior.rthClose);
   const priorRthUsable = usable(priorRth);
   if (priorRthUsable.ok) {

@@ -89,6 +89,7 @@ test("prior-session extremes are exact and pdc is always approximate (≈)", () 
   assert.equal(pdl?.value, 4900);
   assert.equal(pdh?.approx, false, "a complete prior session is exact");
   assert.equal(pdc?.approx, true, "PDC is the last RTH close, labelled ≈");
+  assert.equal(pdc?.label, "PDC≈", "Lab pdc label carries ≈: it is the prior RTH close, not the D-015 settlement");
   assert.equal(pdc?.value, series.close[series.byTime.get(at(PRIOR, 15 * 60 + 59))!]);
   assert.equal(pdh?.availableAt, equityIndexSessionBounds(PRIOR).close, "prior extremes are known at the prior session's close");
 });
