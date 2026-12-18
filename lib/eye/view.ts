@@ -4,7 +4,7 @@
 // vocabularies and validation live in lib/eye/model.ts.
 import {
   EYE_ASSISTANCE, EYE_CATEGORIES, EYE_CATEGORY_LABELS, EYE_PRIORITIES, EYE_PRIORITY_RANK,
-  EYE_REF_KINDS, isRecord, parseArtifact, parseOptions,
+  EYE_REF_KINDS, eyeBuiltinChoiceLabel, isRecord, parseArtifact, parseOptions,
 } from "./model.ts";
 import type {
   EyeArtifact, EyeAssistance, EyeCategory, EyeOption, EyePriority, EyeRefKind,
@@ -119,7 +119,7 @@ function rowToAnswer(row: unknown, options: EyeOption[]): EyeAnswerView | null {
   return {
     revision: row.revision as number,
     choice,
-    choiceLabel: choice ? (options.find((o) => o.id === choice)?.label ?? null) : null,
+    choiceLabel: choice ? (options.find((o) => o.id === choice)?.label ?? eyeBuiltinChoiceLabel(choice)) : null,
     freeText: row.free_text as string | null,
     explanation: row.explanation as string | null,
     assistance: row.assistance as EyeAssistance,

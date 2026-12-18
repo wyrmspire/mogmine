@@ -56,6 +56,17 @@ async function fetchItem(db: EyeDb, itemId: string): Promise<EyeGateResult<{ exi
   return { ok: true, status: 200, value: { exists: found.data !== null && found.data !== undefined } };
 }
 
+/** True when an EYE item with this id exists for the owner behind `db` (RLS
+ *  scopes the read to that owner). The attachment pipeline's eye_items owner
+ *  check (docs/35, docs/47 v1.1) goes through here so table access stays in
+ *  this module — lib/agent never queries an EYE table directly (guard #185a).
+ *  Fails closed: any error, including the migration not being applied, reads
+ *  as "no such owner". */
+export async function eyeItemExists(db: EyeDb, itemId: string): Promise<boolean> {
+  const found = await fetchItem(db, itemId);
+  return found.ok && found.value.exists;
+}
+
 /** Per-item history window: how many of an item's answers/revisions a
  *  read fetches. The fetch is newest-first, so the genuinely latest row
  *  is always inside the window; anything beyond it is reported through

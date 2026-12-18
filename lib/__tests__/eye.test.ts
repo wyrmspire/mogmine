@@ -198,3 +198,44 @@ test("the feed merges change notices with item revisions, newest first, linked",
   assert.equal(feed[0].eyeQuestion, "Fix the label?");
   assert.equal(feed[1].eyeItemId, "item-1");
 });
+
+test("artifact images: multi-image stored pictures validate, unsafe paths refuse", () => {
+  const good = parseEyeItemInput({
+    id: "w54", agent: "Tappy", category: "picture_verdict", question: "Do they look right?",
+    artifact: {
+      kind: "specimen", ref: "MogMech W54",
+      images: [
+        { label: "Feb 2 long", storagePath: "u/e5400001-0000-4000-8000-000000000001.png" },
+        { label: "May 1 short", storagePath: "u/e5400002-0000-4000-8000-000000000002.png" },
+      ],
+    },
+  });
+  assert.equal(good.ok, true);
+  if (good.ok) assert.equal(good.value.artifact?.images?.length, 2);
+  for (const bad of ["../secret.png", "/abs.png", "u\\win.png", "https://x/y.png"]) {
+    const res = parseEyeItemInput({
+      id: "w54", agent: "Tappy", category: "picture_verdict", question: "?",
+      artifact: { kind: "specimen", ref: "r", images: [{ label: "x", storagePath: bad }] },
+    });
+    assert.equal(res.ok, false, bad);
+  }
+  const folded = foldEyeItems(
+    [itemRow({ artifact: { kind: "specimen", ref: "r", images: [{ label: "a", storagePath: "u/x.png" }] } })], [], []);
+  assert.equal(folded?.[0]?.artifact?.images?.[0]?.storagePath, "u/x.png");
+  const badFold = foldEyeItems(
+    [itemRow({ artifact: { kind: "specimen", ref: "r", images: [{ label: "a", storagePath: "../x.png" }] } })], [], []);
+  assert.equal(badFold, null);
+});
+
+test("built-in picture answer paths are reserved and fold to their labels", () => {
+  const reserved = parseEyeItemInput({
+    id: "w54", agent: "Tappy", category: "picture_verdict", question: "?",
+    options: [{ id: "cant_tell_picture", label: "mine" }],
+  });
+  assert.equal(reserved.ok, false);
+  const options = [{ id: "looks_right", label: "Looks right" }];
+  const cantTell = foldEyeItems([itemRow({ options })], [answerRow({ choice: "cant_tell_picture" })], []);
+  assert.equal(cantTell?.[0]?.answer?.choiceLabel, "Can't tell from this picture");
+  const unavailable = foldEyeItems([itemRow({ options })], [answerRow({ choice: "picture_unavailable" })], []);
+  assert.equal(unavailable?.[0]?.answer?.choiceLabel, "Picture unavailable");
+});

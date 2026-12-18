@@ -47,6 +47,15 @@ export interface EyeOption {
   detail?: string;
 }
 
+export interface EyeArtifactImage {
+  /** Caption shown under the picture — which specimen this is. */
+  label: string;
+  /** Object path inside the docs/35 bucket (mogmine-plan-attachments), named by the
+   *  attachment pipeline: `<userId>/<attachmentId>.png`. Never a URL: signed URLs
+   *  live minutes, so the screen resolves a fresh one at view time. */
+  storagePath: string;
+}
+
 export interface EyeArtifact {
   /** What the reference points at: "specimen", "chart", "experiment", "feature", … */
   kind: string;
@@ -55,6 +64,22 @@ export interface EyeArtifact {
   label?: string;
   /** Only when the image is actually web-served; v1 seeds carry references, not images. */
   imageUrl?: string;
+  /** Stored specimen pictures served through the docs/35 attachment pipeline (v1.1).
+   *  Multi-image: the W54 seed asks judgment on three specimens, which a single
+   *  imageUrl could never carry. */
+  images?: EyeArtifactImage[];
+}
+
+/** Answer paths built into every picture_verdict item (v1.1; Astra's three-problems
+ *  rule): an unavailable picture, a picture he cannot judge, and a bad picture are
+ *  three different results — and neither built-in is a rejection of the picture.
+ *  The ids are reserved: item options must not reuse them (parseOptions refuses). */
+export const EYE_CANT_TELL_CHOICE: EyeOption = { id: "cant_tell_picture", label: "Can't tell from this picture" };
+export const EYE_PICTURE_UNAVAILABLE_CHOICE: EyeOption = { id: "picture_unavailable", label: "Picture unavailable" };
+export const EYE_BUILTIN_CHOICES: readonly EyeOption[] = [EYE_CANT_TELL_CHOICE, EYE_PICTURE_UNAVAILABLE_CHOICE];
+
+export function eyeBuiltinChoiceLabel(choice: string): string | null {
+  return EYE_BUILTIN_CHOICES.find((o) => o.id === choice)?.label ?? null;
 }
 
 export interface EyeItemInput {
@@ -143,6 +168,10 @@ export function parseOptions(raw: unknown, errors: string[]): EyeOption[] | null
       errors.push(`option id ${id} is repeated`);
       return null;
     }
+    if (EYE_BUILTIN_CHOICES.some((o) => o.id === id)) {
+      errors.push(`option id ${id} is reserved for a built-in picture answer path`);
+      return null;
+    }
     seen.add(id);
     if (typeof label !== "string" || label.length === 0 || label.length > 300) {
       errors.push("option label must be 1-300 chars");
@@ -157,10 +186,34 @@ export function parseOptions(raw: unknown, errors: string[]): EyeOption[] | null
   return options;
 }
 
+function isSafeStoragePath(path: string): boolean {
+  return path.length >= 1 && path.length <= 500 && !path.startsWith("/")
+    && !path.includes("\\") && !path.split("/").includes("..")
+    && /^[A-Za-z0-9._/-]+$/.test(path);
+}
+
+function parseArtifactImages(raw: unknown, errors: string[]): EyeArtifactImage[] | undefined {
+  if (raw === undefined) return undefined;
+  if (!Array.isArray(raw) || raw.length < 1 || raw.length > 8) {
+    errors.push("artifact.images must be an array of 1 to 8 images");
+    return undefined;
+  }
+  const images: EyeArtifactImage[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry) || typeof entry.label !== "string" || entry.label.length < 1 || entry.label.length > 300
+      || typeof entry.storagePath !== "string" || !isSafeStoragePath(entry.storagePath)) {
+      errors.push("artifact.images entries need a label (1-300 chars) and a storagePath inside the attachment bucket");
+      return undefined;
+    }
+    images.push({ label: entry.label, storagePath: entry.storagePath });
+  }
+  return images;
+}
+
 export function parseArtifact(raw: unknown, errors: string[]): EyeArtifact | null {
   if (raw === undefined || raw === null) return null;
   if (!isRecord(raw)) {
-    errors.push("artifact must be an object { kind, ref, label?, imageUrl? }");
+    errors.push("artifact must be an object { kind, ref, label?, imageUrl?, images? }");
     return null;
   }
   const { kind, ref, label, imageUrl } = raw;
@@ -181,9 +234,12 @@ export function parseArtifact(raw: unknown, errors: string[]): EyeArtifact | nul
     errors.push("artifact.imageUrl must be an https URL or app path of at most 2000 chars");
     return null;
   }
+  const images = parseArtifactImages(raw.images, errors);
+  if (errors.length) return null;
   const artifact: EyeArtifact = { kind, ref };
   if (label !== undefined) artifact.label = label;
   if (imageUrl !== undefined) artifact.imageUrl = imageUrl;
+  if (images !== undefined) artifact.images = images;
   return artifact;
 }
 

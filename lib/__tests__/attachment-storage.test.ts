@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   beginAttachmentUpload, commandsOwnerExists, confirmAttachmentUpload, deleteAttachment, discardPendingUpload,
-  listAttachments, saveChartAttachment, sanitizeSvg,
+  isOwnerType, listAttachments, saveChartAttachment, sanitizeSvg,
   type AttachmentDb, type AttachmentObjects,
 } from "../agent/attachment-storage.ts";
 import { deleteStoredAttachment } from "../plan-attachments-client.ts";
@@ -127,4 +127,22 @@ test("migration text: owner types, svg-only-for-render, manifest cap, delete pol
   const sql = readFileSync(new URL("../../supabase/migrations/20261201210358_mogmine_w13_week_reviews_attachments.sql", import.meta.url), "utf8");
   for (const needle of ["owner_type text not null default 'plans'", "'chart_render'", "pg_column_size(manifest) <= 32768", "image/svg+xml",
     "mogmine_plan_attachments_owner_delete", "mogmine_plan_attachment_objects_owner_delete", "for delete"]) assert.ok(sql.includes(needle), needle);
+});
+
+test("eye_items is an owner type whose uploads still require an existing owner", async () => {
+  assert.equal(isOwnerType("eye_items"), true);
+  const f = fakes();
+  const base = {
+    objects: f.objects, userId: "u", owner_type: "eye_items" as const, owner_id: "w54-floored-stops",
+    id: ID, mime_type: "image/png", byte_size: 1234,
+  };
+  const denied = await beginAttachmentUpload({ ...base, ownerExists: async () => false });
+  assert.equal(denied.ok, false);
+  const begun = await beginAttachmentUpload({ ...base, ownerExists: async () => true });
+  assert.equal(begun.ok, true);
+  if (begun.ok) assert.equal(begun.storage_path, `u/${ID}.png`);
+  // eye_items has no journal collection, so the journal-commands check alone can
+  // never prove one exists — the route kit checks mogmine_eye_items directly.
+  const viaCommands = commandsOwnerExists({ read: async () => ({ ok: true }) });
+  assert.equal(await viaCommands("eye_items", "w54-floored-stops"), false);
 });
