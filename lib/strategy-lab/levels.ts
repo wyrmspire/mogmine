@@ -9,6 +9,7 @@ import {
   equityIndexSessionBounds, offsetSessionDate, previousRegularSessionDate, sessionWeekMonday,
 } from "../session.ts";
 import type { BarSeries, LabLevel, LevelBook, LevelKey } from "./types.ts";
+import { createExtremeAccumulator } from "../window-extremes.ts";
 
 /** Level keys in display order. `vwap_*` are supplied by SL-4b through `withLevels`. */
 export const LEVEL_KEYS: readonly LevelKey[] = [
@@ -76,8 +77,7 @@ function scanWindow(index: LevelIndex, start: number, end: number): WindowScan {
   let present = 0;
   let longestGap = 0;
   let gap = 0;
-  let high = -Infinity;
-  let low = Infinity;
+  const acc = createExtremeAccumulator();
   let firstIndex = -1;
   let lastIndex = -1;
   for (let t = start; t < end; t += step) {
@@ -89,8 +89,7 @@ function scanWindow(index: LevelIndex, start: number, end: number): WindowScan {
     }
     gap = 0;
     present += 1;
-    high = Math.max(high, series.high[j]);
-    low = Math.min(low, series.low[j]);
+    acc.add(series.high[j], series.low[j]);
     if (firstIndex < 0) firstIndex = j;
     lastIndex = j;
   }
@@ -98,8 +97,8 @@ function scanWindow(index: LevelIndex, start: number, end: number): WindowScan {
     expected: Math.max(0, Math.round((end - start) / step)),
     present,
     longestGap,
-    high,
-    low,
+    high: acc.high,
+    low: acc.low,
     firstIndex,
     lastIndex,
   };

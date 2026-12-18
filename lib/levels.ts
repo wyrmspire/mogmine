@@ -4,6 +4,7 @@ import {
   readSessionWindow, sessionWeekMonday,
 } from "./session.ts";
 import { snapToTick, specFor, TIMEFRAME_MINUTES, toTicks } from "./trades.ts";
+import { windowExtremes } from "./window-extremes.ts";
 import type { Candle, Timeframe } from "./trades.ts";
 
 // Prior-day extremes carry their session scope in the key and label: `pdh_globex`/`pdl_globex`
@@ -239,13 +240,11 @@ export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: Compute
 }
 
 function extremes(bars: readonly Candle[], barMs?: number) {
-  const first = bars[0];
-  if (!first) return undefined;
-  const high = bars.reduce((best, bar) => bar.high > best.high ? bar : best, first);
-  const low = bars.reduce((best, bar) => bar.low < best.low ? bar : best, first);
+  const found = windowExtremes(bars);
+  if (!found) return undefined;
   return {
-    high: high.high, high_at: iso(high.time), ...(barMs ? { high_known_at: iso(high.time + barMs) } : {}),
-    low: low.low, low_at: iso(low.time), ...(barMs ? { low_known_at: iso(low.time + barMs) } : {}),
+    high: found.high, high_at: iso(found.highTime), ...(barMs ? { high_known_at: iso(found.highTime + barMs) } : {}),
+    low: found.low, low_at: iso(found.lowTime), ...(barMs ? { low_known_at: iso(found.lowTime + barMs) } : {}),
   };
 }
 
