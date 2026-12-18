@@ -139,6 +139,19 @@ test("migration text: the eye_items migration widens the owner_type constraint t
   assert.deepEqual(listed, [...ATTACHMENT_OWNER_TYPES].sort());
 });
 
+test("migration text: the grants migration grants exactly the privileges the policies govern", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/20261218140351_mogmine_plan_attachments_grants.sql", import.meta.url), "utf8");
+  const grants = sql.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("grant "));
+  // The three RLS policies on mogmine_plan_attachments govern select, insert
+  // and delete for authenticated; service_role is the agent API route to the
+  // table. The grant list must be exactly those two statements - no update
+  // (attachments are immutable), no extra role, no extra privilege.
+  assert.deepEqual(grants.sort(), [
+    "grant select, insert, delete on table public.mogmine_plan_attachments to authenticated;",
+    "grant select, insert, delete on table public.mogmine_plan_attachments to service_role;",
+  ]);
+});
+
 test("eye_items is an owner type whose uploads still require an existing owner", async () => {
   assert.equal(isOwnerType("eye_items"), true);
   const f = fakes();
