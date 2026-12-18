@@ -6,8 +6,10 @@ import assert from "node:assert/strict";
 import {
   parseEyeAnswerInput, parseEyeChangeInput, parseEyeItemInput, parseEyeRevisionInput,
 } from "../eye/model.ts";
+import { readFileSync } from "node:fs";
 import {
-  eyeFeedEntries, foldEyeChanges, foldEyeItems, groupEyeQueue, sortEyeQueue, unseenCount,
+  eyeFeedEntries, foldEyeChanges, foldEyeItems, groupEyeQueue, pictureVerdictViewable,
+  sortEyeQueue, unseenCount,
 } from "../eye/view.ts";
 
 const T = (day: number) => `2026-12-${String(day).padStart(2, "0")}T12:00:00.000Z`;
@@ -197,4 +199,78 @@ test("the feed merges change notices with item revisions, newest first, linked",
   assert.equal(feed[0].refLabel, "pr mogmech#7");
   assert.equal(feed[0].eyeQuestion, "Fix the label?");
   assert.equal(feed[1].eyeItemId, "item-1");
+});
+
+test("artifact images: multi-image stored pictures validate, unsafe paths refuse", () => {
+  const good = parseEyeItemInput({
+    id: "w54", agent: "Tappy", category: "picture_verdict", question: "Do they look right?",
+    artifact: {
+      kind: "specimen", ref: "MogMech W54",
+      images: [
+        { label: "Feb 2 long", storagePath: "u/e5400001-0000-4000-8000-000000000001.png" },
+        { label: "May 1 short", storagePath: "u/e5400002-0000-4000-8000-000000000002.png" },
+      ],
+    },
+  });
+  assert.equal(good.ok, true);
+  if (good.ok) assert.equal(good.value.artifact?.images?.length, 2);
+  for (const bad of ["../secret.png", "/abs.png", "u\\win.png", "https://x/y.png"]) {
+    const res = parseEyeItemInput({
+      id: "w54", agent: "Tappy", category: "picture_verdict", question: "?",
+      artifact: { kind: "specimen", ref: "r", images: [{ label: "x", storagePath: bad }] },
+    });
+    assert.equal(res.ok, false, bad);
+  }
+  const folded = foldEyeItems(
+    [itemRow({ artifact: { kind: "specimen", ref: "r", images: [{ label: "a", storagePath: "u/x.png" }] } })], [], []);
+  assert.equal(folded?.[0]?.artifact?.images?.[0]?.storagePath, "u/x.png");
+  const badFold = foldEyeItems(
+    [itemRow({ artifact: { kind: "specimen", ref: "r", images: [{ label: "a", storagePath: "../x.png" }] } })], [], []);
+  assert.equal(badFold, null);
+});
+
+test("built-in picture answer paths are reserved and fold to their labels", () => {
+  const reserved = parseEyeItemInput({
+    id: "w54", agent: "Tappy", category: "picture_verdict", question: "?",
+    options: [{ id: "cant_tell_picture", label: "mine" }],
+  });
+  assert.equal(reserved.ok, false);
+  const options = [{ id: "looks_right", label: "Looks right" }];
+  const cantTell = foldEyeItems([itemRow({ options })], [answerRow({ choice: "cant_tell_picture" })], []);
+  assert.equal(cantTell?.[0]?.answer?.choiceLabel, "Can't tell from this picture");
+  const unavailable = foldEyeItems([itemRow({ options })], [answerRow({ choice: "picture_unavailable" })], []);
+  assert.equal(unavailable?.[0]?.answer?.choiceLabel, "Picture unavailable");
+});
+
+test("picture gate: verdicts require an actually viewable picture, not just an attached one", () => {
+  const two = {
+    kind: "specimen", ref: "r",
+    images: [
+      { label: "a", storagePath: "u/a.png" },
+      { label: "b", storagePath: "u/b.png" },
+    ],
+  };
+  // No artifact, and a reference-only artifact, are never judgeable.
+  assert.equal(pictureVerdictViewable(null, {}), false);
+  assert.equal(pictureVerdictViewable({ kind: "specimen", ref: "r" }, {}), false);
+  // Attached but unresolved (still loading) withholds the verdicts.
+  assert.equal(pictureVerdictViewable(two, {}), false);
+  assert.equal(pictureVerdictViewable(two, { "u/a.png": "viewable" }), false);
+  // Attached but failed to load withholds them exactly like a missing picture.
+  assert.equal(pictureVerdictViewable(two, { "u/a.png": "viewable", "u/b.png": "failed" }), false);
+  assert.equal(pictureVerdictViewable(two, { "u/a.png": "failed", "u/b.png": "failed" }), false);
+  // A multi-image item is judgeable only when the whole set is viewable.
+  assert.equal(pictureVerdictViewable(two, { "u/a.png": "viewable", "u/b.png": "viewable" }), true);
+  // A public imageUrl counts once it has loaded, and not before or on error.
+  const pub = { kind: "chart", ref: "r", imageUrl: "https://x/y.png" };
+  assert.equal(pictureVerdictViewable(pub, {}), false);
+  assert.equal(pictureVerdictViewable(pub, { "https://x/y.png": "failed" }), false);
+  assert.equal(pictureVerdictViewable(pub, { "https://x/y.png": "viewable" }), true);
+});
+
+test("seed text: the owner is pinned to the Proton login, never counted", () => {
+  const sql = readFileSync(new URL("../../supabase/seeds/eye-seed.sql", import.meta.url), "utf8");
+  assert.ok(sql.includes("7900dd36-3527-4405-b92e-a52ab103b950"), "seed pins the Proton owner id");
+  assert.ok(!sql.includes("exactly one"), "the exactly-one-allowed-user guard is gone");
+  assert.ok(sql.includes("is not a mogmine_allowed_users row"), "seed refuses when the pinned owner is absent");
 });

@@ -4,7 +4,7 @@
 // vocabularies and validation live in lib/eye/model.ts.
 import {
   EYE_ASSISTANCE, EYE_CATEGORIES, EYE_CATEGORY_LABELS, EYE_PRIORITIES, EYE_PRIORITY_RANK,
-  EYE_REF_KINDS, isRecord, parseArtifact, parseOptions,
+  EYE_REF_KINDS, eyeBuiltinChoiceLabel, isRecord, parseArtifact, parseOptions,
 } from "./model.ts";
 import type {
   EyeArtifact, EyeAssistance, EyeCategory, EyeOption, EyePriority, EyeRefKind,
@@ -119,7 +119,7 @@ function rowToAnswer(row: unknown, options: EyeOption[]): EyeAnswerView | null {
   return {
     revision: row.revision as number,
     choice,
-    choiceLabel: choice ? (options.find((o) => o.id === choice)?.label ?? null) : null,
+    choiceLabel: choice ? (options.find((o) => o.id === choice)?.label ?? eyeBuiltinChoiceLabel(choice)) : null,
     freeText: row.free_text as string | null,
     explanation: row.explanation as string | null,
     assistance: row.assistance as EyeAssistance,
@@ -203,6 +203,34 @@ export function sortEyeQueue(items: readonly EyeItemView[]): EyeItemView[] {
     (b.answeredAt ?? b.createdAt).localeCompare(a.answeredAt ?? a.createdAt)
     || a.id.localeCompare(b.id));
   return [...awaiting, ...answered];
+}
+
+/** View-time resolution of one picture on an item card, reported by the
+ *  image component as it resolves a fresh signed URL and loads (or fails). */
+export type EyeImageResolution = "pending" | "viewable" | "failed";
+
+/**
+ * The corrected EYE picture rule (MogSort ux/2026-12-18-eye-picture-regression.md):
+ * a picture_verdict item is judgeable only when its picture is actually
+ * viewable — attached is not enough. Stored pictures must ALL have resolved
+ * viewable (a multi-image item is judged on the whole set, so one failed or
+ * still-loading picture withholds the verdicts); a public imageUrl counts
+ * once it has loaded; and an artifact with no picture at all is never
+ * judgeable. `resolutions` is keyed by storagePath for stored pictures and
+ * by the URL itself for a public imageUrl; anything unreported is pending.
+ * The built-in cant-tell / picture-unavailable paths are NOT gated by this —
+ * they stay available precisely for the not-viewable case.
+ */
+export function pictureVerdictViewable(
+  artifact: EyeArtifact | null,
+  resolutions: Readonly<Record<string, EyeImageResolution>>,
+): boolean {
+  if (!artifact) return false;
+  if (artifact.images && artifact.images.length > 0) {
+    return artifact.images.every((image) => resolutions[image.storagePath] === "viewable");
+  }
+  if (artifact.imageUrl) return resolutions[artifact.imageUrl] === "viewable";
+  return false;
 }
 
 /** Items Chris has not seen yet (an item stops being new once opened or answered). */

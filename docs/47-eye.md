@@ -94,22 +94,56 @@ GitHub webhook scraper**.
 judgment on 2026-12-18 (W54 floored stop pictures, the corrected
 W53/W55 route picture, the W4 8 p.m. definition pick, S-003
 straddle-vs-split), run by hand after the migration is applied;
-idempotent; refuses to guess the owner unless exactly one
-`mogmine_allowed_users` row exists. No change notices are seeded — the
+idempotent; the owner is pinned to Chris's Proton login (his 2026-12-18
+decision — `mogmine_allowed_users` legitimately holds his Gmail dev
+login too, so the owner is never selected by counting rows), and the
+script refuses to run when that owner is not an allowed user. No change notices are seeded — the
 board starts empty and fills as agents post.
 
-## Images in v1
+## Images (v1.1)
 
-All four seed artifacts are **references** (repo + commit + what the
-picture is), rendered as text. The specimen PNGs live in MogMech and are
-not web-served by MogMine; `artifact.imageUrl` renders an image when a
-submitter supplies a real served URL. Building an upload/serve pipeline
-for specimen images is explicitly not in v1.
+v1 artifacts were **references** (repo + commit + what the picture is),
+rendered as text — the specimen PNGs live in MogMech and are not
+web-served by MogMine, and a verdict entered against a text reference
+would enter the record indistinguishable from a verdict on the picture.
+
+v1.1 serves the pictures through the existing docs/35 attachment
+pipeline instead of building a second one:
+
+- An artifact may carry `images: [{ label, storagePath }]` (up to 8).
+  `storagePath` is an object path inside the `mogmine-plan-attachments`
+  bucket, never a URL — signed URLs live minutes, so the screen resolves
+  a fresh one at view time (the `AttachmentThumb` pattern).
+  `artifact.imageUrl` remains for genuinely public images only.
+- `eye_items` is an attachment owner type: the submitting agent uploads
+  the specimen PNG through the signed-upload flow
+  (`POST /api/v1/attachments/upload` → upload → `confirm`), and the
+  owner-exists check reads `mogmine_eye_items` for the token's user.
+  The database side is migration
+  `20261218134500_mogmine_eye_items_attachments.sql`, which widens the
+  `mogmine_plan_attachments` owner_type check constraint to include
+  `eye_items` — applied targeted-only after this ships, like the EYE
+  migration itself.
+- Every `picture_verdict` item carries two built-in answer paths —
+  "Can't tell from this picture" and "Picture unavailable" — separate
+  from the item's own verdict options (an unavailable picture, an
+  unreadable picture and a bad picture are three different results).
+  Until an item's picture is actually viewable, the card says it isn't
+  viewable yet and the item's verdict options are withheld — only the
+  built-in picture answer paths remain (the corrected EYE picture rule,
+  MogSort ux/2026-12-18-eye-picture-regression.md rule 3). Attached is
+  not viewable: a stored picture that fails to resolve or load, or is
+  still loading, withholds the verdicts exactly like a missing one, and
+  a multi-image item is judgeable only when every picture is viewable.
+- The seed update in `supabase/seeds/eye-seed.sql` points the W54/W55
+  picture items at the four seed PNGs under fixed attachment ids;
+  `scripts/eye-seed-images.mjs` performs the uploads once this is
+  deployed.
 
 ## Not in v1
 
 - Applying the migration (owner call, like docs/43).
-- Image upload/serving for specimens (references only).
+- (v1.1 shipped the specimen image pipeline — see Images above.)
 - Push/email notifications (in-app markers and counts only).
 - A dock/tab-bar badge (the dock is his chosen five; Eye is a room).
 - Answers through the agent API, a `mog` CLI surface, OpenAPI entries.

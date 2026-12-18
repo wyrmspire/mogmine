@@ -42,6 +42,9 @@
   padding-top: 10px; font-size: 12px; min-width: 0;
 }
 .eye-artifact img { max-width: 100%; height: auto; border-radius: 8px; }
+.eye-artifact-image { margin: 0; display: grid; gap: 4px; }
+.eye-artifact-image figcaption { color: var(--studio-muted); font-size: 11px; }
+.eye-artifact-missing { color: var(--studio-muted); font-size: 12px; margin: 0; }
 .eye-artifact-kind { color: var(--studio-amber); font-weight: 800; letter-spacing: .08em; text-transform: uppercase; font-size: 11px; }
 .eye-artifact-label { color: #eef2f8; font-weight: 600; }
 .eye-artifact-ref { color: var(--studio-faint); font-family: Consolas, ui-monospace, monospace; overflow-wrap: anywhere; }

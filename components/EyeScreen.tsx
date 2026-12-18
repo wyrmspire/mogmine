@@ -11,13 +11,13 @@
 // plainly (honest badge, fail closed) instead of an empty queue.
 import { useCallback, useEffect, useState } from "react";
 import {
-  EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
+  EYE_BUILTIN_CHOICES, EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
 } from "@/lib/eye/model";
-import type { EyeAssistance, EyeCategory } from "@/lib/eye/model";
+import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
-  eyeFeedEntries, foldEyeChanges, foldEyeItems, sortEyeQueue, unseenCount,
+  eyeFeedEntries, foldEyeChanges, foldEyeItems, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
-import type { EyeChangeView, EyeItemView } from "@/lib/eye/view";
+import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
 type State =
   | { kind: "loading" }
@@ -46,12 +46,67 @@ const clock = (iso: string) => new Date(iso).toLocaleString("en-US", {
 
 const ITEM_COLUMNS = "id,agent,category,priority,question,detail,options,artifact,status,seen_at,answered_at,created_at";
 
+/** One stored specimen picture: resolves a fresh signed URL at view time (the
+ *  AttachmentThumb pattern — signed URLs live minutes, so the artifact stores
+ *  only the bucket path). A picture that cannot be resolved says so plainly:
+ *  an unavailable picture is its own result, never a silent blank. */
+function EyeArtifactImageView({ image, onResolution }: {
+  image: EyeArtifactImage;
+  /** Reports this picture's view-time resolution up to the card, which gates
+   *  the verdict options on it (corrected picture rule, lib/eye/view). */
+  onResolution?: (key: string, resolution: EyeImageResolution) => void;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const { attachmentDisplayUrl, getBrowserAttachmentBackend } = await import("@/lib/plan-attachments-client");
+        const backend = await getBrowserAttachmentBackend();
+        const url = backend
+          ? await attachmentDisplayUrl(backend, { storage_path: image.storagePath, local_data_url: null })
+          : null;
+        if (!alive) return;
+        // A resolved URL is not yet a viewable picture: the verdict gate
+        // flips to viewable only when the <img> itself loads (onLoad below);
+        // a URL that cannot be minted at all has already failed.
+        if (url) setSrc(url); else { setFailed(true); onResolution?.(image.storagePath, "failed"); }
+      } catch {
+        if (alive) { setFailed(true); onResolution?.(image.storagePath, "failed"); }
+      }
+    })();
+    return () => { alive = false; };
+    // onResolution is a stable screen-level setter wrapper; storagePath is the identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [image.storagePath]);
+  if (failed) return <p className="eye-artifact-missing">This picture isn’t viewable yet.</p>;
+  if (!src) return <p className="eye-artifact-missing">Loading picture…</p>;
+  return (
+    <figure className="eye-artifact-image">
+      {/* eslint-disable-next-line @next/next/no-img-element -- signed attachment URL resolved at view time; next/image needs per-host config. */}
+      <img src={src} alt={image.label}
+        onLoad={() => onResolution?.(image.storagePath, "viewable")}
+        onError={() => { setFailed(true); onResolution?.(image.storagePath, "failed"); }} />
+      <figcaption>{image.label}</figcaption>
+    </figure>
+  );
+}
+
 export function EyeScreen() {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [tab, setTab] = useState<"queue" | "changes">("queue");
   const [category, setCategory] = useState<EyeCategory | "all">("all");
   const [openId, setOpenId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  /** Per-picture view-time resolution (keyed by storagePath / imageUrl),
+   *  reported by the image views; the verdict gate reads it via
+   *  pictureVerdictViewable so an attached-but-unloadable picture withholds
+   *  verdicts exactly like a missing one. */
+  const [imageResolutions, setImageResolutions] = useState<Record<string, EyeImageResolution>>({});
+  const reportResolution = useCallback((key: string, resolution: EyeImageResolution) => {
+    setImageResolutions((prev) => (prev[key] === resolution ? prev : { ...prev, [key]: resolution }));
+  }, []);
 
   const load = useCallback(async () => {
     try {
@@ -249,6 +304,14 @@ export function EyeScreen() {
   const card = (item: EyeItemView) => {
     const open = openId === item.id;
     const draft = draftFor(item);
+    // Corrected EYE picture rule (MogSort ux/2026-12-18-eye-picture-regression.md
+    // rule 3): a picture_verdict item whose picture is not actually viewable is
+    // not judgeable — attached is not enough: a stored picture that failed to
+    // resolve or load, or is still loading, withholds the verdict options
+    // exactly like a missing one; only the built-in picture answer paths
+    // remain available.
+    const pictureMissing = item.category === "picture_verdict"
+      && !pictureVerdictViewable(item.artifact, imageResolutions);
     return (
       <section key={item.id} className="eye-card">
         <button type="button" className="eye-card-head" onClick={() => toggle(item)} aria-expanded={open}>
@@ -268,17 +331,35 @@ export function EyeScreen() {
             {item.detail && <p className="eye-detail">{item.detail}</p>}
             {item.artifact && (
               <div className="eye-artifact">
-                {item.artifact.imageUrl
+                {item.artifact.images && item.artifact.images.length > 0
                   ? <>
-                      {/* eslint-disable-next-line @next/next/no-img-element -- artifact URLs are arbitrary agent-supplied references; next/image needs per-host config. */}
-                      <img src={item.artifact.imageUrl} alt={item.artifact.label ?? item.artifact.kind} />
+                      {item.artifact.images.map((image) => (
+                        <EyeArtifactImageView key={image.storagePath} image={image} onResolution={reportResolution} />
+                      ))}
+                      <span className="eye-artifact-kind">{item.artifact.kind}</span>
+                      <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
+                      {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
                     </>
-                  : <>
-                    <span className="eye-artifact-kind">{item.artifact.kind}</span>
-                    <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
-                    {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
-                  </>}
+                  : item.artifact.imageUrl
+                    ? <>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- artifact URLs are arbitrary agent-supplied references; next/image needs per-host config. */}
+                        <img src={item.artifact.imageUrl} alt={item.artifact.label ?? item.artifact.kind}
+                          onLoad={() => reportResolution(item.artifact!.imageUrl!, "viewable")}
+                          onError={() => reportResolution(item.artifact!.imageUrl!, "failed")} />
+                      </>
+                    : <>
+                      <span className="eye-artifact-kind">{item.artifact.kind}</span>
+                      <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
+                      {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
+                    </>}
               </div>
+            )}
+            {pictureMissing && (
+              <p className="eye-artifact-missing">
+                The picture for this verdict isn’t viewable yet, so the verdict options are
+                withheld — “Picture unavailable” below records that honestly instead of a
+                verdict on a picture you couldn’t see.
+              </p>
             )}
             {item.answer && (
               <div className="eye-answer">
@@ -297,9 +378,9 @@ export function EyeScreen() {
                 To change your call, answer again — the new answer is recorded beside the old one, never over it.
               </p>
             )}
-            {item.options.length > 0 && (
+            {(item.options.length > 0 || item.category === "picture_verdict") && (
               <fieldset className="eye-options">
-                {item.options.map((option) => (
+                {!pictureMissing && item.options.map((option) => (
                   <label key={option.id} className="eye-option">
                     <input
                       type="radio" name={`eye-${item.id}`} value={option.id}
@@ -307,6 +388,16 @@ export function EyeScreen() {
                       onChange={() => setDraft(item.id, { choice: option.id })}
                     />
                     <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+                  </label>
+                ))}
+                {item.category === "picture_verdict" && EYE_BUILTIN_CHOICES.map((option) => (
+                  <label key={option.id} className="eye-option">
+                    <input
+                      type="radio" name={`eye-${item.id}`} value={option.id}
+                      checked={draft.choice === option.id}
+                      onChange={() => setDraft(item.id, { choice: option.id })}
+                    />
+                    <span>{option.label}<small>Built in — always here for picture verdicts, separate from the verdicts above.</small></span>
                   </label>
                 ))}
               </fieldset>

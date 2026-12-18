@@ -1,9 +1,10 @@
 // Shared wiring for the owner-typed attachment routes (server only).
 import { createClient } from "@supabase/supabase-js";
 import { agentFail } from "./http.ts";
-import { attachmentDbFrom, commandsOwnerExists, type AttachmentObjects } from "./attachment-storage.ts";
+import { attachmentDbFrom, commandsOwnerExists, type AttachmentObjects, type OwnerExists } from "./attachment-storage.ts";
 import { PLAN_ATTACHMENT_BUCKET } from "./plan-attachment-storage.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
+import { eyeItemExists, type EyeDb } from "../eye/server.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import type { AgentAuth, AgentServerDeps } from "./server-auth.ts";
@@ -27,5 +28,14 @@ export function attachmentKit(deps: AgentServerDeps, ctx: AgentContext) {
       return { exists: (r.data ?? []).some((entry) => entry.name === name), error: r.error ? { message: r.error.message } : null };
     },
   };
-  return { bucket, objects, db: attachmentDbFrom(ctx.db as unknown as { from(t: string): unknown }), ownerExists: commandsOwnerExists(commands as never) };
+  const journalOwnerExists = commandsOwnerExists(commands as never);
+  // eye_items is not a journal collection: the owner exists when the token's
+  // user has an EYE item with that id. Table access stays in lib/eye/server
+  // (guard #185a: lib/agent never queries a journal table directly); the
+  // agent's database handle acts as the owner, so RLS scopes the check.
+  const ownerExists: OwnerExists = async (ownerType, ownerId) => {
+    if (ownerType !== "eye_items") return journalOwnerExists(ownerType, ownerId);
+    return eyeItemExists(ctx.db as unknown as EyeDb, ownerId);
+  };
+  return { bucket, objects, db: attachmentDbFrom(ctx.db as unknown as { from(t: string): unknown }), ownerExists };
 }
