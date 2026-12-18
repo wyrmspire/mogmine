@@ -26,7 +26,8 @@ test("the sim Thursday: Yahoo 1m gaps overnight withhold PDH Globex, PDL Globex,
   const today = without(todayBars, "2026-11-19T03:02:00Z", "2026-11-19T09:30:00Z");
   const report = tradeLevelReport(trade, { candles: prior, baseTimeframe: "1m" }, { candles: today, baseTimeframe: "1m" })!;
   const drawn = report.levels.map((level) => level.key).sort();
-  assert.deepEqual(drawn, ["globex_open", "pdh_rth", "pdl_rth", "rth_close", "rth_open"]);
+  assert.deepEqual(drawn, ["globex_open", "h1_high", "h1_low", "h4_high", "h4_low", "pdh_rth", "pdl_rth", "rth_close", "rth_open"],
+    "the overnight gaps fall outside the last completed 1H/4H buckets, so those levels still draw");
   const adrMissing = report.withheld[6].missingBars;
   assert.deepEqual(report.withheld.map((level) => [level.key, level.reason, level.missingBars]), [
     ["pdh_globex", "gaps", 3], ["pdl_globex", "gaps", 3], ["onh", "gaps", 2], ["onl", "gaps", 2],

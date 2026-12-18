@@ -10,7 +10,7 @@ export interface WithheldLevel {
   key: ComputedLevelType;
   reason: WithheldReason;
   /** Which window the level reads. */
-  window: "prior session" | "prior RTH" | "overnight" | "week" | "prior 14 sessions";
+  window: "prior session" | "prior RTH" | "overnight" | "week" | "prior 14 sessions" | "last 1H bar" | "last 4H bar";
   /** Bars the window expected but Yahoo did not serve (for `gaps`). */
   missingBars: number;
 }
@@ -25,6 +25,9 @@ export interface LevelCoverage {
   week: readonly Coverage[];
   /** ADR history coverage (docs/12 LV-04). Absent on surfaces that never load the history. */
   adr?: AdrCoverage;
+  /** Last completed 1H / 4H bucket coverage. Absent on surfaces that never load them. */
+  h1?: Coverage;
+  h4?: Coverage;
 }
 
 /** How much of the 14-session ADR history (docs/12 LV-04) the loaded bars cover. */
@@ -41,6 +44,7 @@ const WINDOW: Record<string, WithheldLevel["window"]> = {
   rth_open: "prior RTH",
   rth_close: "prior RTH", globex_open: "overnight", onh: "overnight", onl: "overnight",
   week_high: "week", week_low: "week",
+  h1_high: "last 1H bar", h1_low: "last 1H bar", h4_high: "last 4H bar", h4_low: "last 4H bar",
 };
 
 function fromWindow(coverage: Coverage): Pick<WithheldLevel, "reason" | "missingBars"> {
@@ -67,6 +71,9 @@ export function withheldReasons(
         : { reason: "gaps", missingBars: total };
     } else if (key === "rth_open" || key === "rth_close") {
       why = coverage.rth.presentBars === 0 ? fromWindow(coverage.rth) : { reason: "gaps", missingBars: 1 };
+    } else if (key === "h1_high" || key === "h1_low" || key === "h4_high" || key === "h4_low") {
+      const bucket = key.startsWith("h1") ? coverage.h1 : coverage.h4;
+      why = bucket ? fromWindow(bucket) : { reason: "not-loaded", missingBars: 0 };
     } else if (key === "globex_open") {
       why = coverage.overnight.presentBars === 0 ? fromWindow(coverage.overnight) : { reason: "gaps", missingBars: 1 };
     } else {
