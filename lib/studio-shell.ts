@@ -20,6 +20,7 @@ export const STUDIO_ROOMS: readonly StudioDestination[] = [
   { href: "/practice", label: "Practice / Training", blurb: "Practice passes, drills, challenges", also: ["/drills", "/challenges"] },
   { href: "/strategy-lab", label: "Strategy Lab", blurb: "Mechanical research and tuning", badge: "research", also: ["/tune"] },
   { href: "/experiences", label: "Experiences", blurb: "Judge, practice, be taught", also: ["/scenario"] },
+  { href: "/eye", label: "Eye", blurb: "Judgment queue: agent questions, your calls, what changed" },
 ];
 
 export const STUDIO_LIBRARY: readonly StudioDestination[] = [
@@ -98,4 +99,5 @@ export const CAPABILITY_BADGES: readonly { label: string; state: string }[] = [
   { label: "Scenario persistence", state: "migration prepared, not applied" },
   { label: "Practice recovery + capture", state: "proven, synthetic" },
   { label: "Agent inbox", state: "read-only groups" },
+  { label: "Eye", state: "migration prepared, not applied" },
 ];
