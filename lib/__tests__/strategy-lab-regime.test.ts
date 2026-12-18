@@ -120,6 +120,18 @@ test("rangeRegime: ADR is the mean prior range and the ratio buckets compressed,
   }
 });
 
+test("rangeRegime: the result names its ADR standard, like adrExtension (fallback 2c — the note was built and dropped)", () => {
+  const series = buildSeries([...priorsRange10, flat(TODAY, 5000, 10)]);
+  const result = evaluate(rangeRegimeSkill, ctxOf(series, indexAt(series, TODAY, 600)));
+  expectValues(result, { adr: 10, adrSessions: 6 });
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  const note = (result.notes ?? []).join(" ");
+  assert.match(note, /ADR standard \(adrExtension\)/);
+  assert.match(note, /50% of its expected bars/);
+  assert.match(note, /looser than the \/levels ADR standard/);
+});
+
 test("rangeRegime: sparse and excluded prior sessions are skipped, and only the last `sessions` count", () => {
   // An excluded session (range 60) and a 500-bar session (range 40, under 50% of 1,380) would each lift the
   // ADR if they counted. Each is checked on its own so the rule that skips it is what is being tested.

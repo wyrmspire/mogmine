@@ -171,7 +171,7 @@ const rangeRegimeSkill: Skill = volumeSkill<RangeParams>(rangeRegimeMeta, parseR
     adrRatio: roundTo(ratio, 6),
     regime,
     adrSessions: priors.length,
-  });
+  }, [adrNote]);
 });
 
 // ---------------------------------------------------------------------------------------------
