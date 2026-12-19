@@ -104,3 +104,32 @@
 .eye-deck-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .eye-deck-progress { color: var(--studio-muted); font-size: 12px; font-weight: 700; }
 .eye-deck-nav .eye-chip:disabled { opacity: .45; cursor: default; }
+
+/* EYE rebuild slice 1 (picture_verdict only): TeachingLesson-pattern frame.
+   Thin layout glue over studio tokens — the picture is first and largest,
+   the question is its caption, verdicts are decision buttons under the
+   picture (ScenarioDrill position), and the note step opens after a pick. */
+.eye-teach-frame {
+  background: #101622; border: 1px solid var(--studio-hairline);
+  border-radius: 13px; padding: 10px; display: grid; gap: 8px; min-width: 0;
+}
+.eye-teach-frame img { width: 100%; max-width: 100%; height: auto; border-radius: 8px; display: block; }
+.eye-teach-frame .eye-artifact-image { margin: 0; }
+.eye-teach-caption { font-size: 15px; font-weight: 700; line-height: 1.4; margin: 0; overflow-wrap: anywhere; }
+.eye-verdicts { display: grid; gap: 8px; }
+.eye-verdict {
+  min-height: 48px; border-radius: 10px; cursor: pointer; text-align: left;
+  border: 1px solid var(--studio-hairline); background: transparent;
+  color: #eef2f8; font-weight: 700; font-size: 14px; padding: 10px 14px;
+}
+.eye-verdict small { display: block; color: var(--studio-muted); font-weight: 400; margin-top: 2px; line-height: 1.45; }
+.eye-verdict[aria-pressed="true"] { border-color: var(--studio-amber); background: rgba(255,203,114,0.08); }
+.eye-verdicts-builtin { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.eye-verdicts-builtin-label { color: var(--studio-muted); font-size: 12px; font-weight: 700; }
+.eye-verdict-builtin { min-height: 44px; flex: 0 1 auto; font-size: 13px; }
+.eye-note-toggle {
+  justify-self: start; min-height: 44px; padding: 0 14px; border-radius: 10px; cursor: pointer;
+  border: 1px solid var(--studio-hairline); background: transparent;
+  color: var(--studio-muted); font-weight: 700; font-size: 13px;
+}
+.eye-note-hint { color: var(--studio-muted); font-size: 12px; margin: 0; }
