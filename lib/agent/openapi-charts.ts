@@ -51,6 +51,7 @@ export const CHART_DOCUMENT_SCHEMA = {
         value_area: { type: "boolean", description: "Value area (VAH/VAL drawn as lines, not a zone)." },
         opening_range: { type: "integer", enum: [15, 30], description: "Opening range in minutes." },
         settlement_zone: { type: "boolean", description: "Settlement zone around the settlement reference (turquoise)." },
+        qqe: { type: "boolean", description: "QQE/MomoTV oscillator pane under the price plot (fixed 0-100 scale, bands 33/50/67; smoothed RSI + trailing band from lib/qqe-momo.ts; TradingView parity not claimed)." },
         settlement_half_width: { ...price, description: "Half-width of the settlement zone in points." },
         ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
         levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh_globex, pdl_globex, pdh_rth, pdl_rth, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
@@ -84,7 +85,7 @@ export const CHART_MANIFEST_SCHEMA = {
     manifest_version: { type: "integer" }, renderer_version: { type: "string" },
     data_source: { type: "object", properties: { provider: { type: "string" }, symbol: { type: "string" }, timeframe: { type: "string" } } },
     data_cutoff: { ...iso, description: "The Practice cursor when sealed, else the end of the window." },
-    calculation_versions: { type: "object", properties: { vwap: { type: ["string", "null"] }, ema: { type: ["string", "null"] }, levels: { type: ["string", "null"] } } },
+    calculation_versions: { type: "object", properties: { vwap: { type: ["string", "null"] }, ema: { type: ["string", "null"] }, levels: { type: ["string", "null"] }, qqe: { type: ["string", "null"] } } },
     parameters: { type: "object", description: "The normalized chart document." },
     bars: { type: "object", properties: { count: { type: "integer" }, first: { type: ["string", "null"] }, last: { type: ["string", "null"] }, digest: { type: "string" } } },
     warmup: { type: "object", properties: { bars: { type: "integer" }, complete: { type: "boolean" } } },

@@ -103,6 +103,8 @@ export interface ChartDocument {
     opening_range?: 15 | 30;
     settlement_zone?: boolean;
     settlement_half_width?: number;
+    /** QQE/MomoTV oscillator pane under the price plot (fixed 0-100 scale, bands 33/50/67). */
+    qqe?: boolean;
     ema?: number[];
     levels?: ChartLevelInput[];
     shelves?: ChartShelfInput[];
@@ -125,7 +127,7 @@ function truthOf(row: Rec, where: string): TruthClass | undefined | { error: str
   return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
 }
 /** Every layers.* field the validator accepts; OpenAPI parity test reads this (docs/42 gap 4). */
-export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "ema", "levels", "shelves", "positions", "annotations"];
+export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "qqe", "ema", "levels", "shelves", "positions", "annotations"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
   const bad = Object.keys(obj).find((key) => !allowed.includes(key));
@@ -251,7 +253,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       levelKeys.push({ key: entry.key, ...extent });
     }
   }
-  for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone"] as const) {
+  for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone", "qqe"] as const) {
     if (layersIn[key] === undefined) continue;
     if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
     layers[key] = layersIn[key] as boolean;
