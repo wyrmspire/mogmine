@@ -4,6 +4,7 @@ import type { RecordRef } from "../record-ref.ts";
 import type { Candle } from "../trades.ts";
 import type { ChartDocument } from "./document.ts";
 import { EMA_SERIES_CALC_VERSION, VWAP_CALC_VERSION } from "./indicators.ts";
+import { QQE_MOMO_CALC_VERSION } from "../qqe-momo.ts";
 
 export const CHART_RENDERER_VERSION = "chart-svg-r2";
 export const CHART_MANIFEST_VERSION = 1;
@@ -15,7 +16,7 @@ export interface ChartRenderManifest {
   data_source: { provider: string; symbol: string; timeframe: string };
   /** The last instant the picture may know about: the Practice cursor when sealed, else the end of the window. */
   data_cutoff: string;
-  calculation_versions: { vwap: string | null; ema: string | null; levels: string | null };
+  calculation_versions: { vwap: string | null; ema: string | null; levels: string | null; qqe: string | null };
   /** The normalized document as rendered (levels resolved to prices, positions from the trade, shield applied). */
   parameters: ChartDocument;
   bars: { count: number; first: string | null; last: string | null; digest: string };
@@ -71,6 +72,7 @@ export function buildRenderManifest(input: ManifestInput): ChartRenderManifest {
       vwap: doc.layers.vwap ? VWAP_CALC_VERSION : null,
       ema: doc.layers.ema?.length ? EMA_SERIES_CALC_VERSION : null,
       levels: input.usedLevels ? LEVELS_CALC_VERSION_REF : null,
+      qqe: doc.layers.qqe ? QQE_MOMO_CALC_VERSION : null,
     },
     parameters: doc,
     bars: { count: sorted.length, first: sorted.length ? iso(sorted[0].time) : null, last: sorted.length ? iso(sorted.at(-1)!.time) : null, digest: barsDigest(sorted) },

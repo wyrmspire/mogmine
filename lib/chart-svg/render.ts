@@ -9,6 +9,7 @@ import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, pos
 import type { LayerCtx, ZoneRect } from "./layers.ts";
 import { barIndexAt, candleBodyWidth, ctParts, esc, fx, linePath, niceStep } from "./geometry.ts";
 import { computeIndicators } from "./indicators.ts";
+import { QQE_MOMO_DEFAULT_SETTINGS } from "../qqe-momo.ts";
 import { emptyReport } from "./telemetry.ts";
 import type { RenderReport } from "./telemetry.ts";
 import { themeFor } from "./theme.ts";
@@ -82,7 +83,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const left = PAD_LEFT;
   const right = W - GUTTER;
   const plotH = Math.max(40, H - top - bottomAxis);
-  const paneH = volumeMode === "pane" ? Math.round(plotH * 0.2) : 0;
+  const volPaneH = volumeMode === "pane" ? Math.round(plotH * 0.2) : 0;
+  const qqePaneH = layers.qqe ? Math.round(plotH * 0.18) : 0;
+  const paneH = volPaneH + qqePaneH + (volPaneH && qqePaneH ? 6 : 0);
   const priceBottom = top + plotH - (paneH ? paneH + 6 : 0);
   const overlayH = volumeMode === "overlay" ? (priceBottom - top) * 0.18 : 0;
   const candleBottom = priceBottom - overlayH;
@@ -219,19 +222,20 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (volumeMode) {
     const maxV = Math.max(...bars.map((b) => b.volume));
     const baseY = priceBottom;
-    const hMax = volumeMode === "pane" ? paneH : overlayH;
+    const volPaneTop = priceBottom + 6 + (qqePaneH ? qqePaneH + 6 : 0);
+    const hMax = volumeMode === "pane" ? volPaneH : overlayH;
     const bw = candleBodyWidth(step);
     const rects = bars.map((b, i) => {
       const h = Math.max(1, (b.volume / maxV) * hMax);
       const forming = doc.forming_bar_elapsed_minutes !== undefined && i === bars.length - 1;
       return forming
-        ? `<rect class="forming-volume" x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="none" stroke="${b.close >= b.open ? t.up : t.down}" stroke-dasharray="3 2"/>`
-        : `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? 6 + paneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
+        ? `<rect class="forming-volume" x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? volPaneTop - priceBottom + volPaneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="none" stroke="${b.close >= b.open ? t.up : t.down}" stroke-dasharray="3 2"/>`
+        : `<rect x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? volPaneTop - priceBottom + volPaneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="${b.close >= b.open ? t.up : t.down}" fill-opacity="0.38"/>`;
     });
     if (volumeMode === "pane") {
-      body.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
+      body.push(`<line x1="${fx(left)}" y1="${fx(volPaneTop - 3)}" x2="${fx(right)}" y2="${fx(volPaneTop - 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
       // Scale: the tallest bar's volume, top right of the pane.
-      body.push(`<text x="${fx(right + 8)}" y="${fx(priceBottom + 16)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}</text>`);
+      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}</text>`);
     }
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }
@@ -274,6 +278,32 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   });
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
+  if (layers.qqe && qqePaneH > 0) {
+    // QQE/MomoTV pane (Session 3 candidate): fixed 0-100 oscillator scale under the price plot,
+    // hairline dashed bands at the script's 33/50/67, smoothed RSI in sky, the trailing band in
+    // amber. Values come from the unified engine (series.qqe); when the warm-up history is too
+    // short the pane says cant-tell instead of drawing a partial line. No TradingView parity claim.
+    const qqeTop = priceBottom + 6;
+    const qqeY = (v: number) => qqeTop + ((100 - Math.min(100, Math.max(0, v))) / 100) * qqePaneH;
+    const qqeParts: string[] = [];
+    qqeParts.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
+    for (const band of [QQE_MOMO_DEFAULT_SETTINGS.oversoldBand, QQE_MOMO_DEFAULT_SETTINGS.midBand, QQE_MOMO_DEFAULT_SETTINGS.overboughtBand]) {
+      qqeParts.push(`<line x1="${fx(left)}" y1="${fx(qqeY(band))}" x2="${fx(right)}" y2="${fx(qqeY(band))}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 2}" stroke-dasharray="2 3"/>`);
+      qqeParts.push(`<text x="${fx(right + 8)}" y="${fx(qqeY(band) + 3)}" font-size="8" font-family="${t.mono}" fill="${t.muted}">${band}</text>`);
+    }
+    const points = series.qqe ?? [];
+    const hasPoint = points.some((p) => p !== null);
+    if (hasPoint) {
+      qqeParts.push(`<path class="qqe-trail" d="${linePath(xs, points.map((p) => p?.fastAtrRsiTl ?? null), qqeY)}" fill="none" stroke="${t.shelf}" stroke-width="1.25" stroke-linejoin="round"/>`);
+      qqeParts.push(`<path class="qqe-rsi" d="${linePath(xs, points.map((p) => p?.rsiMa ?? null), qqeY)}" fill="none" stroke="${t.ema[1 % t.ema.length]}" stroke-width="1.25" stroke-linejoin="round"/>`);
+      legend.push(["QQE", t.ema[1 % t.ema.length], ""]);
+    } else {
+      qqeParts.push(`<text x="${fx(left + 2)}" y="${fx(qqeTop + qqePaneH / 2 + 3)}" font-size="8" fill="${t.muted}">QQE cant-tell: needs ${series.qqeCoverage?.barsRequired ?? 102} bars of history</text>`);
+      legend.push(["QQE (cant-tell)", t.ema[1 % t.ema.length], ""]);
+    }
+    qqeParts.push(`<text x="${fx(left + 2)}" y="${fx(qqeTop + 9)}" font-size="8" fill="${t.muted}">QQE</text>`);
+    body.push(`<g class="qqe-pane">${qqeParts.join("")}</g>`);
+  }
   if (doc.decision_at) {
     // Exact x inside the containing bar (elapsed fraction of its slot), not the bar center:
     // at phone width the center sat minutes away from the stated decision. Label at the pane
