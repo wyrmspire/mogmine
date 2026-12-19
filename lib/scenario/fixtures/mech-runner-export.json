@@ -46,7 +46,7 @@
       "target_price_executable": 95,
       "target_source": "structure"
     },
-    "decision_id": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+    "decision_id": "acd5970f7cd58c1fd4dc17ffc91554c358c3609afcb5e8f5b6d52cf4d82cddb6",
     "decision_known_at_ms": 1776696000000,
     "distance_to_swept_level_pts": 1,
     "explanation": "SHORT sweep-reclaim of PDH (100.00), ref close 99.00, status=pass.",
@@ -155,8 +155,8 @@
       }
     ]
   },
-  "blindSha256": "b2d7f226825652d8793d96745246011c61890676d5aa8a76c67ef7ca0c575bf8",
-  "decisionId": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+  "blindSha256": "8d39f13bb0b653db6ba120d25533377103e62a8c527c4e79e8db061e30892bed",
+  "decisionId": "acd5970f7cd58c1fd4dc17ffc91554c358c3609afcb5e8f5b6d52cf4d82cddb6",
   "kind": "mogmine.scenario-export",
   "policyVersion": "mech-replay-v2",
   "reveal": {
@@ -180,7 +180,7 @@
         "volume": 100
       }
     ],
-    "decision_id": "8a77cfe9609c8d42980742e88e204879d74a9ca8f6e9b50ca23cf97a02653717",
+    "decision_id": "acd5970f7cd58c1fd4dc17ffc91554c358c3609afcb5e8f5b6d52cf4d82cddb6",
     "explanation": "Traded (target): fill=99.0, exit=95.0, net=3.256 pts.",
     "outcome": "traded_target",
     "replay_result": {
@@ -209,7 +209,7 @@
       "segment": "open_morning"
     }
   },
-  "revealSha256": "c8471f69c564018aa3ccdbdcbfc7d7c679d2be8d4314e9c2ec155820fa6ef2d8",
+  "revealSha256": "9dc884c5f2b5c0758265cf9cfa4f38f64687887375facb567cbba490cacd5d17",
   "schemaVersion": 1,
   "source": {
     "module": "mogmech.runner",
