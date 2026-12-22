@@ -86,12 +86,23 @@ export const basisLabel = (entry: MemoryEntry): string | null =>
   entry.status === "confirmed" && entry.confirmation_basis ? `Basis: ${BASIS_LABELS[entry.confirmation_basis]}` : null;
 
 /** Journal entry to lesson candidate (docs/34 P1-7): written by the trader, evidence = the entry. */
-export function lessonFromJournalEntry(entry: { id: string; title?: string; body: string }, userId: string, now: string, id: string): Checked<MemoryEntry> {
+export function lessonFromJournalEntry(entry: { id: string; title?: string; body: string; refs?: readonly RecordRef[] }, userId: string, now: string, id: string): Checked<MemoryEntry> {
   const first = entry.body.trim().split("\n")[0] ?? "";
   const title = (entry.title?.trim() || first).slice(0, MEMORY_LIMITS.title) || "Lesson from my journal";
+  // Astra Q3 (2026-12-21): the entry already carries its links (refs); keep them as lesson evidence after the
+  // journal link, de-duplicated, truncated to the evidence cap so a full 50-ref entry is kept, not refused.
+  const seen = new Set<string>();
+  const evidence: RecordRef[] = [];
+  for (const ref of [{ type: "journal_entries", id: entry.id } as RecordRef, ...(entry.refs ?? [])]) {
+    const key = `${ref.type}:${ref.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    evidence.push({ type: ref.type, id: ref.id });
+    if (evidence.length >= MEMORY_LIMITS.evidence) break;
+  }
   return parseMemoryEntry({
     id, user_id: userId, kind: "lesson", title, body: entry.body.slice(0, MEMORY_LIMITS.body), scope: {}, status: "candidate",
-    evidence: [{ type: "journal_entries", id: entry.id }], tags: [], provenance: { source: "trader", at: now },
+    evidence, tags: [], provenance: { source: "trader", at: now },
     version: 1, supersedes_id: null, confirmed_at: null, confirmed_by: null, created_at: now, updated_at: now,
   });
 }

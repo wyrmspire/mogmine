@@ -141,3 +141,22 @@ test("Keep as lesson: a trader candidate lesson with the journal entry as eviden
   assert.equal(lesson.title, "Chased the open");
   assert.equal(ok(lessonFromJournalEntry({ id: "j2", body: "First line\nrest" }, "u1", T1, "m6")).title, "First line");
 });
+
+test("Keep as lesson: the entry links ride along as evidence, after the journal link", () => {
+  const lesson = ok(lessonFromJournalEntry({
+    id: "j3", body: "Body", refs: [
+      { type: "trades", id: "t1" }, { type: "playbooks", id: "p1" },
+      { type: "journal_entries", id: "j3" }, { type: "trades", id: "t1" },
+    ],
+  }, "u1", T1, "m7"));
+  assert.deepEqual(lesson.evidence, [
+    { type: "journal_entries", id: "j3" }, { type: "trades", id: "t1" }, { type: "playbooks", id: "p1" },
+  ]);
+});
+
+test("Keep as lesson: a full 50-link entry is capped at the evidence limit, not refused", () => {
+  const refs = Array.from({ length: 50 }, (_, i) => ({ type: "trades" as const, id: `t${i}` }));
+  const lesson = ok(lessonFromJournalEntry({ id: "j4", body: "Body", refs }, "u1", T1, "m8"));
+  assert.equal(lesson.evidence.length, 50);
+  assert.deepEqual(lesson.evidence[0], { type: "journal_entries", id: "j4" });
+});
