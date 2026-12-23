@@ -28,6 +28,13 @@ test("rooms and library absorb existing routes without renaming them", () => {
   assert.equal(new Set(hrefs).size, hrefs.length);
 });
 
+test("EYE has a door from Home: a Rooms entry in plain words", () => {
+  const eye = STUDIO_ROOMS.find((d) => d.href === "/eye");
+  assert.ok(eye, "/eye must be reachable from the Home Rooms list");
+  assert.equal(eye.label, "EYE");
+  assert.equal(eye.blurb, "Pictures and questions waiting on your judgment");
+});
+
 test("mobile dock is the docs/45 five, Home first", () => {
   assert.deepEqual(STUDIO_DOCK.map((d) => d.label), ["Home", "Today", "Experiences", "Inbox", "More"]);
 });
