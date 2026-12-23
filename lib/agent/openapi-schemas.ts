@@ -436,7 +436,7 @@ const nullableCount = { type: ["integer", "null"], minimum: 0 };
 const archive = closed({ state: { enum: ["server_unconfigured", "query_failed", "empty_archive", "no_archive_job", "failed_job", "healthy", "attention"] },
   available: bool, symbol: { type: "string" }, newestBarIso: nullableId, coveredSessions: integer, missingRecentSessions: integer,
   missingRecentSessionsProvisional: bool,
-  missingRecentSessionDetails: { type: "array", items: closed({ date: { type: "string", format: "date" }, status: { type: ["string", "null"] } }) }, warning: nullableId, lastJob: { anyOf: [closed({ status: { type: "string" }, started_at: nullableId,
+  missingRecentSessionDetails: { type: "array", items: closed({ date: { type: "string", format: "date" }, status: { type: ["string", "null"] }, expectedBars: { type: ["integer", "null"] }, receivedBars: { type: ["integer", "null"] }, missingRanges: { type: ["array", "null"], items: { type: "string" } }, seamOnlyMissing: { type: ["boolean", "null"] } }) }, warning: nullableId, lastJob: { anyOf: [closed({ status: { type: "string" }, started_at: nullableId,
     finished_at: nullableId, bars_upserted: integer,
     errorKind: { type: ["string", "null"], enum: ["contract_switch_inside_session", "contract_mismatch", "databento_seam_offset",
       "no_roll_on_record", "unrecognised_contract", "empty_archive", "yahoo_fetch_failed", "store_failed", "unknown", null] } }), { type: "null" }] } });
