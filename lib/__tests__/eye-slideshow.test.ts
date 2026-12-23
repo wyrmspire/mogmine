@@ -3,7 +3,7 @@
 // by that number. Pure view logic: no SDK, no I/O.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
+import { eyeSwipeChoice, eyeSwipeDirection, foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
 
 const T = (day: number) => `2026-12-${String(day).padStart(2, "0")}T12:00:00.000Z`;
 
@@ -65,4 +65,47 @@ test("awaitingCount counts only slides still waiting", () => {
   assert.equal(decks.length, 1);
   assert.equal(decks[0].awaitingCount, 2);
   assert.equal(decks[0].slides.length, 3);
+});
+
+test("swipe answers yes on right and no on left for named options", () => {
+  const [item] = views([itemRow({
+    id: "set-b-01",
+    options: [
+      { id: "yes", label: "Yes — that is the turn" },
+      { id: "no", label: "No — not the turn I mean" },
+    ],
+  })]);
+  assert.equal(eyeSwipeChoice(item, "right"), "yes");
+  assert.equal(eyeSwipeChoice(item, "left"), "no");
+});
+
+test("swipe falls back to position only for exactly two options", () => {
+  const [pair] = views([itemRow({
+    id: "set-c-01",
+    options: [
+      { id: "keep", label: "Keep it" },
+      { id: "drop", label: "Drop it" },
+    ],
+  })]);
+  assert.equal(eyeSwipeChoice(pair, "right"), "keep");
+  assert.equal(eyeSwipeChoice(pair, "left"), "drop");
+  const [trio] = views([itemRow({
+    id: "set-d-01",
+    options: [
+      { id: "a", label: "A" },
+      { id: "b", label: "B" },
+      { id: "c", label: "C" },
+    ],
+  })]);
+  assert.equal(eyeSwipeChoice(trio, "right"), null);
+  assert.equal(eyeSwipeChoice(trio, "left"), null);
+  const [none] = views([itemRow({ id: "set-e-01" })]);
+  assert.equal(eyeSwipeChoice(none, "right"), null);
+});
+
+test("swipe direction needs a clear horizontal move", () => {
+  assert.equal(eyeSwipeDirection(120, 10), "right");
+  assert.equal(eyeSwipeDirection(-120, -10), "left");
+  assert.equal(eyeSwipeDirection(30, 0), null);
+  assert.equal(eyeSwipeDirection(120, 200), null);
 });

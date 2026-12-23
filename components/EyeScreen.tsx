@@ -9,13 +9,13 @@
 // Storage is the prepared docs/47 migration under the signed-in owner's
 // RLS. Until it is applied the tables do not exist and this says so
 // plainly (honest badge, fail closed) instead of an empty queue.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EYE_BUILTIN_CHOICES, EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
 } from "@/lib/eye/model";
 import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
-  eyeFeedEntries, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
+  eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
 import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
@@ -209,18 +209,20 @@ export function EyeScreen() {
   const setDraft = (id: string, patch: Partial<Draft>) =>
     setDrafts((d) => ({ ...d, [id]: { ...(d[id] ?? emptyDraft()), ...patch } }));
 
-  const answer = async (item: EyeItemView) => {
-    if (state.kind !== "ready") return;
+  const answer = async (item: EyeItemView, overrideChoice?: string): Promise<boolean> => {
+    if (state.kind !== "ready") return false;
     const draft = draftFor(item);
-    const parsed = parseEyeAnswerInput({
-      choice: draft.choice,
-      freeText: draft.freeText.trim() ? draft.freeText : null,
-      explanation: draft.explanation.trim() ? draft.explanation : null,
-      assistance: draft.assistance ?? "unknown",
-    });
+    const parsed = parseEyeAnswerInput(overrideChoice !== undefined
+      ? { choice: overrideChoice, freeText: null, explanation: null, assistance: "unknown" }
+      : {
+          choice: draft.choice,
+          freeText: draft.freeText.trim() ? draft.freeText : null,
+          explanation: draft.explanation.trim() ? draft.explanation : null,
+          assistance: draft.assistance ?? "unknown",
+        });
     if (!parsed.ok) {
       setDraft(item.id, { error: parsed.errors.join("; ") });
-      return;
+      return false;
     }
     setDraft(item.id, { saving: true, error: null });
     try {
@@ -252,7 +254,7 @@ export function EyeScreen() {
           error: "A newer answer landed first, so this one didn't save. The queue is reloading — check the latest answer before recording yours. Your draft text is still here.",
         });
         await load();
-        return;
+        return false;
       }
       const at = new Date().toISOString();
       const updated = await db.from("mogmine_eye_items")
@@ -260,8 +262,10 @@ export function EyeScreen() {
       if (updated.error) throw new Error(updated.error.message);
       setDrafts((d) => { const next = { ...d }; delete next[item.id]; return next; });
       await load();
+      return true;
     } catch {
       setDraft(item.id, { saving: false, error: "That answer didn't save. Check the connection and try again — nothing was recorded." });
+      return false;
     }
   };
 
@@ -314,6 +318,24 @@ export function EyeScreen() {
   const openDeck = (d: (typeof decks)[number]) => {
     const firstWaiting = d.slides.findIndex((s) => s.status === "awaiting");
     showSlide(d.setId, d.slides, firstWaiting >= 0 ? firstWaiting : 0);
+  };
+
+  /** Swipe-as-answer (Chris, 2026-12-22 19:16 CT): in a deck a swipe is a
+   *  verdict, not navigation — right answers yes, left answers no, through
+   *  the same save path as the buttons, then the deck moves on. A slide
+   *  whose picture isn't viewable, or whose options don't name a yes/no,
+   *  ignores swipes; the buttons stay the way to answer it. */
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swipeAnswer = async (direction: "left" | "right") => {
+    if (!activeDeck || !activeSlide) return;
+    if (activeSlide.category === "picture_verdict"
+      && !pictureVerdictViewable(activeSlide.artifact, imageResolutions)) return;
+    const choice = eyeSwipeChoice(activeSlide, direction);
+    if (!choice) return;
+    const saved = await answer(activeSlide, choice);
+    if (saved && activeIndex < activeDeck.slides.length - 1) {
+      showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1);
+    }
   };
 
   const openItem = (id: string) => {
@@ -507,7 +529,19 @@ export function EyeScreen() {
             ))}
           </div>
           {activeDeck && activeSlide ? (
-            <div className="eye-deck">
+            <div className="eye-deck"
+              onTouchStart={(ev) => {
+                const t = ev.changedTouches[0];
+                touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+              }}
+              onTouchEnd={(ev) => {
+                const start = touchStart.current;
+                touchStart.current = null;
+                const t = ev.changedTouches[0];
+                if (!start || !t) return;
+                const direction = eyeSwipeDirection(t.clientX - start.x, t.clientY - start.y);
+                if (direction) void swipeAnswer(direction);
+              }}>
               <div className="eye-deck-nav">
                 <button type="button" className="eye-chip" onClick={() => setDeck(null)}>
                   Back to the list
@@ -525,6 +559,9 @@ export function EyeScreen() {
                   Next
                 </button>
               </div>
+              <p className="muted studio-note">
+                Swipe right for yes, left for no — your swipe is your answer, saved like the buttons below.
+              </p>
               {card(activeSlide)}
             </div>
           ) : (

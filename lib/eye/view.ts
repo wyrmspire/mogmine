@@ -388,3 +388,49 @@ export function groupEyeSlideshows(items: readonly EyeItemView[]): EyeSlideshow[
   decks.sort((a, b) => a.firstIndex - b.firstIndex || a.deck.setId.localeCompare(b.deck.setId));
   return decks.map((d) => d.deck);
 }
+
+/**
+ * Swipe-as-answer (Chris, 2026-12-22 19:16 CT; MogSort coordination
+ * 2026-12-22-1922-slideshow-swipe-addendum.md): in a deck, a swipe IS the
+ * answer — right records the affirmative option, left the negative one.
+ * The affirmative/negative pair is found by option id or label ("yes" /
+ * "no"); when the item carries exactly two options and neither is named
+ * that way, position decides (first = affirmative, second = negative),
+ * matching the order the options are presented. Anything else returns
+ * null: the swipe does nothing and the buttons remain the way to answer.
+ * Built-in picture choices (can't tell / picture unavailable) are never
+ * swipe answers — a swipe is a verdict on a picture he can see.
+ */
+export function eyeSwipeChoice(
+  item: EyeItemView,
+  direction: "left" | "right",
+): string | null {
+  const options = item.options;
+  if (options.length === 0) return null;
+  const named = (words: string[]) =>
+    options.find((o) => words.includes(o.id.trim().toLowerCase())
+      || words.includes(o.label.trim().toLowerCase()));
+  const yes = named(["yes", "affirmative"]);
+  const no = named(["no", "negative"]);
+  if (direction === "right") {
+    if (yes) return yes.id;
+    if (no && options.length === 2) return options.find((o) => o.id !== no.id)!.id;
+    return options.length === 2 ? options[0].id : null;
+  }
+  if (no) return no.id;
+  if (yes && options.length === 2) return options.find((o) => o.id !== yes.id)!.id;
+  return options.length === 2 ? options[1].id : null;
+}
+
+/** Horizontal swipe distance (px) that counts as an answer rather than a
+ *  scroll or a tap; vertical-dominant movement never answers. */
+export const EYE_SWIPE_MIN_PX = 48;
+
+export function eyeSwipeDirection(
+  dx: number,
+  dy: number,
+): "left" | "right" | null {
+  if (Math.abs(dx) < EYE_SWIPE_MIN_PX) return null;
+  if (Math.abs(dy) > Math.abs(dx)) return null;
+  return dx > 0 ? "right" : "left";
+}
