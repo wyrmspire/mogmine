@@ -15,7 +15,7 @@ import {
 } from "@/lib/eye/model";
 import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
-  eyeFeedEntries, foldEyeChanges, foldEyeItems, pictureVerdictViewable, sortEyeQueue, unseenCount,
+  eyeFeedEntries, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
 import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
@@ -98,6 +98,11 @@ export function EyeScreen() {
   const [tab, setTab] = useState<"queue" | "changes">("queue");
   const [category, setCategory] = useState<EyeCategory | "all">("all");
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Slideshow mode (MogSort ux/2026-12-22-slideshow-surface-define.md): a
+   *  deck of picture items sharing an id prefix, one slide at a time. The
+   *  slide shown is the ordinary EYE card, opened — same picture, same
+   *  answer draft, same append-only save path; only presentation differs. */
+  const [deck, setDeck] = useState<{ setId: string; index: number } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   /** Per-picture view-time resolution (keyed by storagePath / imageUrl),
    *  reported by the image views; the verdict gate reads it via
@@ -292,6 +297,24 @@ export function EyeScreen() {
   const answered = sortEyeQueue(state.items).filter((i) => i.status === "answered");
   const feed = eyeFeedEntries(state.items, state.changes);
   const visibleAwaiting = category === "all" ? awaiting : awaiting.filter((i) => i.category === category);
+  const decks = groupEyeSlideshows(
+    sortEyeQueue(state.items).filter((i) => category === "all" || i.category === category),
+  );
+  const activeDeck = deck ? decks.find((d) => d.setId === deck.setId) ?? null : null;
+  const activeIndex = activeDeck ? Math.min(deck!.index, activeDeck.slides.length - 1) : 0;
+  const activeSlide = activeDeck ? activeDeck.slides[activeIndex] : null;
+
+  const showSlide = (setId: string, slides: EyeItemView[], index: number) => {
+    const slide = slides[index];
+    if (!slide) return;
+    setDeck({ setId, index });
+    setOpenId(slide.id);
+    void markSeen(slide);
+  };
+  const openDeck = (d: (typeof decks)[number]) => {
+    const firstWaiting = d.slides.findIndex((s) => s.status === "awaiting");
+    showSlide(d.setId, d.slides, firstWaiting >= 0 ? firstWaiting : 0);
+  };
 
   const openItem = (id: string) => {
     const item = state.items.find((i) => i.id === id);
@@ -483,7 +506,44 @@ export function EyeScreen() {
               </button>
             ))}
           </div>
-          {visibleAwaiting.length === 0 && answered.length === 0 && (
+          {activeDeck && activeSlide ? (
+            <div className="eye-deck">
+              <div className="eye-deck-nav">
+                <button type="button" className="eye-chip" onClick={() => setDeck(null)}>
+                  Back to the list
+                </button>
+                <span className="eye-deck-progress" aria-live="polite">
+                  {`Picture ${activeIndex + 1} of ${activeDeck.slides.length}`}
+                  {activeDeck.awaitingCount > 0 ? ` · ${activeDeck.awaitingCount} still waiting` : " · all answered"}
+                </span>
+                <button type="button" className="eye-chip" disabled={activeIndex === 0}
+                  onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex - 1)}>
+                  Previous
+                </button>
+                <button type="button" className="eye-chip" disabled={activeIndex === activeDeck.slides.length - 1}
+                  onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1)}>
+                  Next
+                </button>
+              </div>
+              {card(activeSlide)}
+            </div>
+          ) : (
+            <>
+              {decks.length > 0 && (
+                <div className="eye-decks">
+                  <h2 className="studio-h2">Picture sets — one at a time</h2>
+                  {decks.map((d) => (
+                    <button key={d.setId} type="button" className="eye-deck-open" onClick={() => openDeck(d)}>
+                      <span className="eye-question">{d.title}</span>
+                      <span className="eye-meta">
+                        <span>{`${d.slides.length} pictures`}</span>
+                        <span>{d.awaitingCount > 0 ? `${d.awaitingCount} still waiting` : "All answered"}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {visibleAwaiting.length === 0 && answered.length === 0 && (
             <p className="muted studio-note">Nothing is waiting on you. When an agent needs your call, it lands here.</p>
           )}
           {visibleAwaiting.map(card)}
@@ -491,6 +551,8 @@ export function EyeScreen() {
             <>
               <h2 className="studio-h2">Answered</h2>
               {answered.map(card)}
+            </>
+          )}
             </>
           )}
         </>
