@@ -137,6 +137,7 @@ test("exactly one missing recent session stays healthy but is still reported", a
   assert.equal(status.state, "healthy");
   assert.equal(status.missingRecentSessions, 1);
   assert.equal(status.missingRecentSessionsProvisional, true);
+  assert.deepEqual(status.missingRecentSessionDetails, [{ date: RECENT[0], status: null }]);
 });
 
 test("two or more missing recent sessions is attention, labelled provisional", async () => {
@@ -173,6 +174,10 @@ test("non-complete coverage rows do not count as covered", async () => {
   assert.equal(status.state, "attention");
   assert.equal(status.missingRecentSessions, 2);
   assert.equal(status.coveredSessions, 3);
+  assert.deepEqual(status.missingRecentSessionDetails, [
+    { date: RECENT[0], status: "partial" },
+    { date: RECENT[1], status: "pending" },
+  ]);
 });
 
 test("a failed job reports its failure kind, never the raw error text", async () => {
