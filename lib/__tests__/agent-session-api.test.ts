@@ -215,6 +215,7 @@ function fixtureWorld() {
       newestBarIso: "2026-11-24T19:59:00.000Z",
       coveredSessions: 10,
       missingRecentSessions: 0,
+      missingRecentSessionDetails: [],
       missingRecentSessionsProvisional: false,
       lastJob: null,
       warning: null,

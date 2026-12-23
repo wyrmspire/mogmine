@@ -66,6 +66,7 @@ export interface ArchiveStatus {
   newestBarIso: string | null;
   coveredSessions: number;
   missingRecentSessions: number;
+  missingRecentSessionDetails: { date: string; status: string | null }[];
   missingRecentSessionsProvisional: boolean;
   lastJob: { status: string; started_at: string | null; finished_at: string | null; bars_upserted: number; errorKind: ArchiveFailureKind | null } | null;
   warning: string | null;
@@ -138,7 +139,7 @@ function recentSessionLabels(nowMs: number, count: number): string[] {
 
 /** Read-only archive health summary. It never throws and returns local mode when server credentials are absent. */
 export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), options: { client?: ArchiveStatusClient | null } = {}): Promise<ArchiveStatus> {
-  const empty: ArchiveStatus = { state: "server_unconfigured", available: false, symbol, newestBarIso: null, coveredSessions: 0, missingRecentSessions: 0, missingRecentSessionsProvisional: false, lastJob: null, warning: null };
+  const empty: ArchiveStatus = { state: "server_unconfigured", available: false, symbol, newestBarIso: null, coveredSessions: 0, missingRecentSessions: 0, missingRecentSessionDetails: [], missingRecentSessionsProvisional: false, lastJob: null, warning: null };
   try {
     const client = options.client === undefined ? getArchiveClient() as unknown as ArchiveStatusClient | null : options.client;
     if (!client) return empty;
@@ -149,14 +150,17 @@ export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), op
     const rows = Array.isArray(coverage.data) ? coverage.data : [];
     const recent = new Set(recentSessionLabels(nowMs, 5));
     const covered = new Set(rows.filter((row) => row.status === "complete").map((row) => String(row.session_date)));
-    const missingRecentSessions = [...recent].filter((date) => !covered.has(date)).length;
+    const statusByDate = new Map<string, string>();
+    for (const row of rows) { const d = String(row.session_date); if (!statusByDate.has(d)) statusByDate.set(d, String(row.status)); }
+    const missingRecentSessionDetails = [...recent].filter((date) => !covered.has(date)).map((date) => ({ date, status: statusByDate.get(date) ?? null }));
+    const missingRecentSessions = missingRecentSessionDetails.length;
     const job = Array.isArray(jobs.data) && jobs.data[0] ? jobs.data[0] : null;
     const lastJob = job ? { status: String(job.status), started_at: typeof job.started_at === "string" ? job.started_at : null, finished_at: typeof job.finished_at === "string" ? job.finished_at : null, bars_upserted: Number(job.bars_upserted ?? 0), errorKind: classifyArchiveFailure(job.last_error) } : null;
     const newestBarIso = Array.isArray(candles.data) && candles.data[0]?.ts ? String(candles.data[0].ts) : null;
     const hasArchiveData = rows.length > 0 || newestBarIso !== null;
     const state = lastJob?.status === "failed" ? "failed_job" : !lastJob && hasArchiveData ? "no_archive_job" : !hasArchiveData ? "empty_archive" : missingRecentSessions > 1 ? "attention" : "healthy";
     const warning = state === "failed_job" ? "The latest archive job failed." : state === "no_archive_job" ? "Archive data exists, but no archive job has been recorded." : state === "attention" ? `${missingRecentSessions} recent exchange sessions appear missing (provisional; holiday and early-close calendars are not authoritative here).` : null;
-    return { state, available: true, symbol, newestBarIso, coveredSessions: covered.size, missingRecentSessions, missingRecentSessionsProvisional: true, lastJob, warning };
+    return { state, available: true, symbol, newestBarIso, coveredSessions: covered.size, missingRecentSessions, missingRecentSessionDetails, missingRecentSessionsProvisional: true, lastJob, warning };
   } catch {
     return { ...empty, state: "query_failed", warning: "Archive status could not be read from the server." };
   }
