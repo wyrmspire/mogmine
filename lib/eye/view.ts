@@ -333,3 +333,104 @@ export function foldEyeChanges(rows: unknown): EyeChangeView[] | null {
   changes.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
   return changes;
 }
+
+// ---- Slideshow decks -------------------------------------------------------
+
+/** One slide's place in a deck: the set prefix and slide number parsed from
+ *  an item id ending in -NN (q7-pic150-07 -> set "q7-pic150", slide 7).
+ *  Ids without a trailing -NN are not slides. */
+export function eyeSlideRef(id: string): { setId: string; slide: number } | null {
+  const match = /^(.*)-(\d+)$/.exec(id);
+  if (!match || match[1].length === 0) return null;
+  return { setId: match[1], slide: Number.parseInt(match[2], 10) };
+}
+
+export interface EyeSlideshow {
+  setId: string;
+  /** Plain-words deck title: the question the first slide asks. */
+  title: string;
+  slides: EyeItemView[];
+  awaitingCount: number;
+}
+
+/**
+ * Group items into slideshow decks by the Define's documented default
+ * (MogSort ux/2026-12-22-slideshow-surface-define.md): items sharing the id
+ * prefix before the final -NN form one deck, ordered by that number. A
+ * prefix with a single item is not a deck. Decks are ordered by their
+ * earliest slide's position in the given order; slides are in numeric
+ * order regardless of input order.
+ */
+export function groupEyeSlideshows(items: readonly EyeItemView[]): EyeSlideshow[] {
+  const bySet = new Map<string, { slide: number; item: EyeItemView; index: number }[]>();
+  items.forEach((item, index) => {
+    const ref = eyeSlideRef(item.id);
+    if (!ref) return;
+    const list = bySet.get(ref.setId) ?? [];
+    list.push({ slide: ref.slide, item, index });
+    bySet.set(ref.setId, list);
+  });
+  const decks: { firstIndex: number; deck: EyeSlideshow }[] = [];
+  for (const [setId, entries] of bySet) {
+    if (entries.length < 2) continue;
+    entries.sort((a, b) => a.slide - b.slide || a.item.id.localeCompare(b.item.id));
+    const slides = entries.map((e) => e.item);
+    decks.push({
+      firstIndex: Math.min(...entries.map((e) => e.index)),
+      deck: {
+        setId,
+        title: slides[0].question,
+        slides,
+        awaitingCount: slides.filter((s) => s.status === "awaiting").length,
+      },
+    });
+  }
+  decks.sort((a, b) => a.firstIndex - b.firstIndex || a.deck.setId.localeCompare(b.deck.setId));
+  return decks.map((d) => d.deck);
+}
+
+/**
+ * Swipe-as-answer (Chris, 2026-12-22 19:16 CT; MogSort coordination
+ * 2026-12-22-1922-slideshow-swipe-addendum.md): in a deck, a swipe IS the
+ * answer — right records the affirmative option, left the negative one.
+ * The affirmative/negative pair is found by option id or label ("yes" /
+ * "no"); when the item carries exactly two options and neither is named
+ * that way, position decides (first = affirmative, second = negative),
+ * matching the order the options are presented. Anything else returns
+ * null: the swipe does nothing and the buttons remain the way to answer.
+ * Built-in picture choices (can't tell / picture unavailable) are never
+ * swipe answers — a swipe is a verdict on a picture he can see.
+ */
+export function eyeSwipeChoice(
+  item: EyeItemView,
+  direction: "left" | "right",
+): string | null {
+  const options = item.options;
+  if (options.length === 0) return null;
+  const named = (words: string[]) =>
+    options.find((o) => words.includes(o.id.trim().toLowerCase())
+      || words.includes(o.label.trim().toLowerCase()));
+  const yes = named(["yes", "affirmative"]);
+  const no = named(["no", "negative"]);
+  if (direction === "right") {
+    if (yes) return yes.id;
+    if (no && options.length === 2) return options.find((o) => o.id !== no.id)!.id;
+    return options.length === 2 ? options[0].id : null;
+  }
+  if (no) return no.id;
+  if (yes && options.length === 2) return options.find((o) => o.id !== yes.id)!.id;
+  return options.length === 2 ? options[1].id : null;
+}
+
+/** Horizontal swipe distance (px) that counts as an answer rather than a
+ *  scroll or a tap; vertical-dominant movement never answers. */
+export const EYE_SWIPE_MIN_PX = 48;
+
+export function eyeSwipeDirection(
+  dx: number,
+  dy: number,
+): "left" | "right" | null {
+  if (Math.abs(dx) < EYE_SWIPE_MIN_PX) return null;
+  if (Math.abs(dy) > Math.abs(dx)) return null;
+  return dx > 0 ? "right" : "left";
+}

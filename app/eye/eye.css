@@ -94,3 +94,13 @@
   min-height: 32px;
 }
 .eye-ref { font-family: Consolas, ui-monospace, monospace; font-size: 11px; color: var(--studio-faint); overflow-wrap: anywhere; }
+.eye-decks { display: grid; gap: 8px; }
+.eye-deck-open {
+  display: grid; gap: 6px; text-align: left; cursor: pointer; min-height: 44px;
+  border: 1px solid var(--studio-hairline); border-radius: 13px;
+  background: var(--studio-paper); padding: 14px 16px; color: inherit; min-width: 0;
+}
+.eye-deck { display: grid; gap: 10px; min-width: 0; }
+.eye-deck-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.eye-deck-progress { color: var(--studio-muted); font-size: 12px; font-weight: 700; }
+.eye-deck-nav .eye-chip:disabled { opacity: .45; cursor: default; }

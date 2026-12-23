@@ -9,13 +9,13 @@
 // Storage is the prepared docs/47 migration under the signed-in owner's
 // RLS. Until it is applied the tables do not exist and this says so
 // plainly (honest badge, fail closed) instead of an empty queue.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   EYE_BUILTIN_CHOICES, EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
 } from "@/lib/eye/model";
 import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
-  eyeFeedEntries, foldEyeChanges, foldEyeItems, pictureVerdictViewable, sortEyeQueue, unseenCount,
+  eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
 import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
@@ -98,6 +98,11 @@ export function EyeScreen() {
   const [tab, setTab] = useState<"queue" | "changes">("queue");
   const [category, setCategory] = useState<EyeCategory | "all">("all");
   const [openId, setOpenId] = useState<string | null>(null);
+  /** Slideshow mode (MogSort ux/2026-12-22-slideshow-surface-define.md): a
+   *  deck of picture items sharing an id prefix, one slide at a time. The
+   *  slide shown is the ordinary EYE card, opened — same picture, same
+   *  answer draft, same append-only save path; only presentation differs. */
+  const [deck, setDeck] = useState<{ setId: string; index: number } | null>(null);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   /** Per-picture view-time resolution (keyed by storagePath / imageUrl),
    *  reported by the image views; the verdict gate reads it via
@@ -204,18 +209,20 @@ export function EyeScreen() {
   const setDraft = (id: string, patch: Partial<Draft>) =>
     setDrafts((d) => ({ ...d, [id]: { ...(d[id] ?? emptyDraft()), ...patch } }));
 
-  const answer = async (item: EyeItemView) => {
-    if (state.kind !== "ready") return;
+  const answer = async (item: EyeItemView, overrideChoice?: string): Promise<boolean> => {
+    if (state.kind !== "ready") return false;
     const draft = draftFor(item);
-    const parsed = parseEyeAnswerInput({
-      choice: draft.choice,
-      freeText: draft.freeText.trim() ? draft.freeText : null,
-      explanation: draft.explanation.trim() ? draft.explanation : null,
-      assistance: draft.assistance ?? "unknown",
-    });
+    const parsed = parseEyeAnswerInput(overrideChoice !== undefined
+      ? { choice: overrideChoice, freeText: null, explanation: null, assistance: "unknown" }
+      : {
+          choice: draft.choice,
+          freeText: draft.freeText.trim() ? draft.freeText : null,
+          explanation: draft.explanation.trim() ? draft.explanation : null,
+          assistance: draft.assistance ?? "unknown",
+        });
     if (!parsed.ok) {
       setDraft(item.id, { error: parsed.errors.join("; ") });
-      return;
+      return false;
     }
     setDraft(item.id, { saving: true, error: null });
     try {
@@ -247,7 +254,7 @@ export function EyeScreen() {
           error: "A newer answer landed first, so this one didn't save. The queue is reloading — check the latest answer before recording yours. Your draft text is still here.",
         });
         await load();
-        return;
+        return false;
       }
       const at = new Date().toISOString();
       const updated = await db.from("mogmine_eye_items")
@@ -255,8 +262,10 @@ export function EyeScreen() {
       if (updated.error) throw new Error(updated.error.message);
       setDrafts((d) => { const next = { ...d }; delete next[item.id]; return next; });
       await load();
+      return true;
     } catch {
       setDraft(item.id, { saving: false, error: "That answer didn't save. Check the connection and try again — nothing was recorded." });
+      return false;
     }
   };
 
@@ -292,6 +301,42 @@ export function EyeScreen() {
   const answered = sortEyeQueue(state.items).filter((i) => i.status === "answered");
   const feed = eyeFeedEntries(state.items, state.changes);
   const visibleAwaiting = category === "all" ? awaiting : awaiting.filter((i) => i.category === category);
+  const decks = groupEyeSlideshows(
+    sortEyeQueue(state.items).filter((i) => category === "all" || i.category === category),
+  );
+  const activeDeck = deck ? decks.find((d) => d.setId === deck.setId) ?? null : null;
+  const activeIndex = activeDeck ? Math.min(deck!.index, activeDeck.slides.length - 1) : 0;
+  const activeSlide = activeDeck ? activeDeck.slides[activeIndex] : null;
+
+  const showSlide = (setId: string, slides: EyeItemView[], index: number) => {
+    const slide = slides[index];
+    if (!slide) return;
+    setDeck({ setId, index });
+    setOpenId(slide.id);
+    void markSeen(slide);
+  };
+  const openDeck = (d: (typeof decks)[number]) => {
+    const firstWaiting = d.slides.findIndex((s) => s.status === "awaiting");
+    showSlide(d.setId, d.slides, firstWaiting >= 0 ? firstWaiting : 0);
+  };
+
+  /** Swipe-as-answer (Chris, 2026-12-22 19:16 CT): in a deck a swipe is a
+   *  verdict, not navigation — right answers yes, left answers no, through
+   *  the same save path as the buttons, then the deck moves on. A slide
+   *  whose picture isn't viewable, or whose options don't name a yes/no,
+   *  ignores swipes; the buttons stay the way to answer it. */
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+  const swipeAnswer = async (direction: "left" | "right") => {
+    if (!activeDeck || !activeSlide) return;
+    if (activeSlide.category === "picture_verdict"
+      && !pictureVerdictViewable(activeSlide.artifact, imageResolutions)) return;
+    const choice = eyeSwipeChoice(activeSlide, direction);
+    if (!choice) return;
+    const saved = await answer(activeSlide, choice);
+    if (saved && activeIndex < activeDeck.slides.length - 1) {
+      showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1);
+    }
+  };
 
   const openItem = (id: string) => {
     const item = state.items.find((i) => i.id === id);
@@ -483,7 +528,59 @@ export function EyeScreen() {
               </button>
             ))}
           </div>
-          {visibleAwaiting.length === 0 && answered.length === 0 && (
+          {activeDeck && activeSlide ? (
+            <div className="eye-deck"
+              onTouchStart={(ev) => {
+                const t = ev.changedTouches[0];
+                touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+              }}
+              onTouchEnd={(ev) => {
+                const start = touchStart.current;
+                touchStart.current = null;
+                const t = ev.changedTouches[0];
+                if (!start || !t) return;
+                const direction = eyeSwipeDirection(t.clientX - start.x, t.clientY - start.y);
+                if (direction) void swipeAnswer(direction);
+              }}>
+              <div className="eye-deck-nav">
+                <button type="button" className="eye-chip" onClick={() => setDeck(null)}>
+                  Back to the list
+                </button>
+                <span className="eye-deck-progress" aria-live="polite">
+                  {`Picture ${activeIndex + 1} of ${activeDeck.slides.length}`}
+                  {activeDeck.awaitingCount > 0 ? ` · ${activeDeck.awaitingCount} still waiting` : " · all answered"}
+                </span>
+                <button type="button" className="eye-chip" disabled={activeIndex === 0}
+                  onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex - 1)}>
+                  Previous
+                </button>
+                <button type="button" className="eye-chip" disabled={activeIndex === activeDeck.slides.length - 1}
+                  onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1)}>
+                  Next
+                </button>
+              </div>
+              <p className="muted studio-note">
+                Swipe right for yes, left for no — your swipe is your answer, saved like the buttons below.
+              </p>
+              {card(activeSlide)}
+            </div>
+          ) : (
+            <>
+              {decks.length > 0 && (
+                <div className="eye-decks">
+                  <h2 className="studio-h2">Picture sets — one at a time</h2>
+                  {decks.map((d) => (
+                    <button key={d.setId} type="button" className="eye-deck-open" onClick={() => openDeck(d)}>
+                      <span className="eye-question">{d.title}</span>
+                      <span className="eye-meta">
+                        <span>{`${d.slides.length} pictures`}</span>
+                        <span>{d.awaitingCount > 0 ? `${d.awaitingCount} still waiting` : "All answered"}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {visibleAwaiting.length === 0 && answered.length === 0 && (
             <p className="muted studio-note">Nothing is waiting on you. When an agent needs your call, it lands here.</p>
           )}
           {visibleAwaiting.map(card)}
@@ -491,6 +588,8 @@ export function EyeScreen() {
             <>
               <h2 className="studio-h2">Answered</h2>
               {answered.map(card)}
+            </>
+          )}
             </>
           )}
         </>
