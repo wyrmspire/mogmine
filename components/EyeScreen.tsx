@@ -113,6 +113,13 @@ export function EyeScreen() {
     setImageResolutions((prev) => (prev[key] === resolution ? prev : { ...prev, [key]: resolution }));
   }, []);
 
+  /** Swipe tracking ref. Declared here, with the other hooks and before
+   *  any conditional return, so every render calls the same hooks in the
+   *  same order. (Regression: PR #414 declared it after the loading /
+   *  unavailable returns; the loading -> ready transition then called one
+   *  more hook than the previous render and React crashed /eye on load.) */
+  const touchStart = useRef<{ x: number; y: number } | null>(null);
+
   const load = useCallback(async () => {
     try {
       const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
@@ -325,7 +332,6 @@ export function EyeScreen() {
    *  the same save path as the buttons, then the deck moves on. A slide
    *  whose picture isn't viewable, or whose options don't name a yes/no,
    *  ignores swipes; the buttons stay the way to answer it. */
-  const touchStart = useRef<{ x: number; y: number } | null>(null);
   const swipeAnswer = async (direction: "left" | "right") => {
     if (!activeDeck || !activeSlide) return;
     if (activeSlide.category === "picture_verdict"
