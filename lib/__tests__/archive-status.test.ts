@@ -137,7 +137,7 @@ test("exactly one missing recent session stays healthy but is still reported", a
   assert.equal(status.state, "healthy");
   assert.equal(status.missingRecentSessions, 1);
   assert.equal(status.missingRecentSessionsProvisional, true);
-  assert.deepEqual(status.missingRecentSessionDetails, [{ date: RECENT[0], status: null }]);
+  assert.deepEqual(status.missingRecentSessionDetails, [{ date: RECENT[0], status: null, expectedBars: null, receivedBars: null, missingRanges: null, seamOnlyMissing: null }]);
 });
 
 test("two or more missing recent sessions is attention, labelled provisional", async () => {
@@ -175,8 +175,8 @@ test("non-complete coverage rows do not count as covered", async () => {
   assert.equal(status.missingRecentSessions, 2);
   assert.equal(status.coveredSessions, 3);
   assert.deepEqual(status.missingRecentSessionDetails, [
-    { date: RECENT[0], status: "partial" },
-    { date: RECENT[1], status: "pending" },
+    { date: RECENT[0], status: "partial", expectedBars: null, receivedBars: null, missingRanges: null, seamOnlyMissing: null },
+    { date: RECENT[1], status: "pending", expectedBars: null, receivedBars: null, missingRanges: null, seamOnlyMissing: null },
   ]);
 });
 
@@ -218,4 +218,30 @@ test("a failed job reports its failure kind, never the raw error text", async ()
   assert.equal(noError.lastJob?.errorKind, null);
   assert.equal(classifyArchiveFailure(undefined), null);
   assert.equal(classifyArchiveFailure("   "), null);
+});
+
+test("partial details carry bar counts and name a seam-only hole versus an unexplained one", async () => {
+  // 2026-12-15 seam: 23:59 ET (04:59Z) through 00:08 ET (05:08Z), range end exclusive.
+  const seamRange = "2026-12-15T04:59:00.000Z/2026-12-15T05:09:00.000Z";
+  const holeRange = "2026-12-14T15:00:00.000Z/2026-12-14T15:05:00.000Z";
+  const coverage: TableResult = {
+    data: [
+      ...RECENT.slice(2).map((session_date) => ({ session_date, status: "complete" })),
+      { session_date: RECENT[0], status: "partial", expected_bars: 1380, received_bars: 1370, missing_ranges: [seamRange] },
+      { session_date: RECENT[1], status: "partial", expected_bars: 1380, received_bars: 1375, missing_ranges: [holeRange] },
+    ],
+    error: null,
+  };
+  const status = await readArchiveStatus("MES=F", NOW_MS, {
+    client: fakeClient({
+      mogmine_market_coverage: coverage,
+      mogmine_market_archive_jobs: job("succeeded"),
+      mogmine_market_candles: newest,
+    }),
+  });
+  assert.equal(status.missingRecentSessions, 2);
+  assert.deepEqual(status.missingRecentSessionDetails, [
+    { date: RECENT[0], status: "partial", expectedBars: 1380, receivedBars: 1370, missingRanges: [seamRange], seamOnlyMissing: true },
+    { date: RECENT[1], status: "partial", expectedBars: 1380, receivedBars: 1375, missingRanges: [holeRange], seamOnlyMissing: false },
+  ]);
 });

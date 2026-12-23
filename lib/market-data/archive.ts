@@ -6,6 +6,7 @@ import { aggregateCandles } from "../candle-aggregation.ts";
 import { canonicalSymbol, FUTURES_SPECS, specFor, TIMEFRAME_MINUTES } from "../trades.ts";
 import type { Candle, Timeframe } from "../trades.ts";
 import { previousRegularSessionDate, sessionDate } from "../session.ts";
+import { isYahooSeamMinute } from "./top-up.ts";
 
 const PAGE_SIZE = 1000;
 const MAX_PAGES = 60;
@@ -66,7 +67,17 @@ export interface ArchiveStatus {
   newestBarIso: string | null;
   coveredSessions: number;
   missingRecentSessions: number;
-  missingRecentSessionDetails: { date: string; status: string | null }[];
+  missingRecentSessionDetails: {
+    date: string;
+    status: string | null;
+    expectedBars: number | null;
+    receivedBars: number | null;
+    missingRanges: string[] | null;
+    /** True when every missing minute is inside the Yahoo ET day seam (23:59-00:08 ET),
+     *  which Yahoo 1m never publishes; false when any missing minute is elsewhere;
+     *  null when the coverage row does not carry missing ranges to judge. */
+    seamOnlyMissing: boolean | null;
+  }[];
   missingRecentSessionsProvisional: boolean;
   lastJob: { status: string; started_at: string | null; finished_at: string | null; bars_upserted: number; errorKind: ArchiveFailureKind | null } | null;
   warning: string | null;
@@ -138,12 +149,25 @@ function recentSessionLabels(nowMs: number, count: number): string[] {
 }
 
 /** Read-only archive health summary. It never throws and returns local mode when server credentials are absent. */
+/** A stored missing range ("startIso/endIso", end exclusive) is seam-only when every
+ *  minute it covers is a Yahoo seam minute. Unparseable or empty ranges are not seam-only. */
+function missingRangeIsSeamOnly(range: string): boolean {
+  const [startIso, endIso] = range.split("/");
+  const start = Date.parse(startIso);
+  const end = Date.parse(endIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return false;
+  for (let ts = start; ts < end; ts += MINUTE_MS) {
+    if (!isYahooSeamMinute(ts)) return false;
+  }
+  return true;
+}
+
 export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), options: { client?: ArchiveStatusClient | null } = {}): Promise<ArchiveStatus> {
   const empty: ArchiveStatus = { state: "server_unconfigured", available: false, symbol, newestBarIso: null, coveredSessions: 0, missingRecentSessions: 0, missingRecentSessionDetails: [], missingRecentSessionsProvisional: false, lastJob: null, warning: null };
   try {
     const client = options.client === undefined ? getArchiveClient() as unknown as ArchiveStatusClient | null : options.client;
     if (!client) return empty;
-    const coverage = await client.from("mogmine_market_coverage").select("session_date,status").eq("symbol", symbol).eq("timeframe", "1m");
+    const coverage = await client.from("mogmine_market_coverage").select("session_date,status,expected_bars,received_bars,missing_ranges").eq("symbol", symbol).eq("timeframe", "1m");
     const jobs = await client.from("mogmine_market_archive_jobs").select("status,started_at,finished_at,bars_upserted,last_error").eq("symbol", symbol).order("started_at", { ascending: false }).range(0, 0);
     const candles = await client.from("mogmine_market_candles").select("ts").eq("symbol", symbol).eq("timeframe", "1m").order("ts", { ascending: false }).range(0, 0);
     if (coverage.error || jobs.error || candles.error) return { ...empty, state: "query_failed", warning: "Archive status could not be read from the server." };
@@ -152,7 +176,20 @@ export async function readArchiveStatus(symbol = "MES=F", nowMs = Date.now(), op
     const covered = new Set(rows.filter((row) => row.status === "complete").map((row) => String(row.session_date)));
     const statusByDate = new Map<string, string>();
     for (const row of rows) { const d = String(row.session_date); if (!statusByDate.has(d)) statusByDate.set(d, String(row.status)); }
-    const missingRecentSessionDetails = [...recent].filter((date) => !covered.has(date)).map((date) => ({ date, status: statusByDate.get(date) ?? null }));
+    const rowByDate = new Map<string, StatusRow>();
+    for (const row of rows) { const d = String(row.session_date); if (!rowByDate.has(d)) rowByDate.set(d, row); }
+    const missingRecentSessionDetails = [...recent].filter((date) => !covered.has(date)).map((date) => {
+      const row = rowByDate.get(date);
+      const missingRanges = Array.isArray(row?.missing_ranges) ? row.missing_ranges.filter((r): r is string => typeof r === "string") : null;
+      return {
+        date,
+        status: statusByDate.get(date) ?? null,
+        expectedBars: typeof row?.expected_bars === "number" ? row.expected_bars : null,
+        receivedBars: typeof row?.received_bars === "number" ? row.received_bars : null,
+        missingRanges,
+        seamOnlyMissing: missingRanges ? missingRanges.length > 0 && missingRanges.every(missingRangeIsSeamOnly) : null,
+      };
+    });
     const missingRecentSessions = missingRecentSessionDetails.length;
     const job = Array.isArray(jobs.data) && jobs.data[0] ? jobs.data[0] : null;
     const lastJob = job ? { status: String(job.status), started_at: typeof job.started_at === "string" ? job.started_at : null, finished_at: typeof job.finished_at === "string" ? job.finished_at : null, bars_upserted: Number(job.bars_upserted ?? 0), errorKind: classifyArchiveFailure(job.last_error) } : null;
