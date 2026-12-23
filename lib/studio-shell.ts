@@ -20,7 +20,7 @@ export const STUDIO_ROOMS: readonly StudioDestination[] = [
   { href: "/practice", label: "Practice / Training", blurb: "Practice passes, drills, challenges", also: ["/drills", "/challenges"] },
   { href: "/strategy-lab", label: "Strategy Lab", blurb: "Mechanical research and tuning", badge: "research", also: ["/tune"] },
   { href: "/experiences", label: "Experiences", blurb: "Judge, practice, be taught", also: ["/scenario"] },
-  { href: "/eye", label: "Eye", blurb: "Judgment queue: agent questions, your calls, what changed" },
+  { href: "/eye", label: "EYE", blurb: "Pictures and questions waiting on your judgment" },
 ];
 
 export const STUDIO_LIBRARY: readonly StudioDestination[] = [

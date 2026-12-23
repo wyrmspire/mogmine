@@ -37,6 +37,7 @@ const WORKSPACE_LINKS = [
   { href: "/strategy-lab", title: "Strategy Lab", sub: "Backtests, replay & recipes" },
   { href: "/drills", title: "Review Drills", sub: "Flashcards from your trades" },
   { href: "/challenges", title: "Challenges", sub: "Drawdown Defender & Clean Run" },
+  { href: "/eye", title: "EYE", sub: "Pictures and questions waiting on your judgment" },
   { href: "/settings/agent", title: "Agent API Keys", sub: "Assistant & read-only tokens" },
 ] as const;
 
