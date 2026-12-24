@@ -87,3 +87,23 @@ difference was 0.00 and the last close was 7210.75 in both sources. Yahoo was
 therefore on MESZ6, not offset by the MESZ6/MESH7 calendar spread. On the first
 continuation run (2026-11-26), Yahoo still matched MESZ6; no future roll row was
 created.
+
+## Topping up with a new batch (e.g. December)
+
+ overwrites its output directory with only the new
+batch's sessions, so never convert a new batch straight into a
+canonical derived directory. Convert into a staging directory, then
+merge with :
+
+
+
+The merge dedupes identical overlapping bars, refuses (and reports) any
+bar that differs on an overlapping timestamp unless  is
+passed deliberately, merges the session-contract CSV the same way, and
+prints per-timeframe added rows and the new last session. 
+reports without writing. Proven 2026-12-24: splitting the existing
+derived set at 2026-11-19 and merging the tail back reproduced all four
+timeframes and the contracts CSV exactly (297,855 1m rows).
+Apply the same merge to every canonical copy of the derived set
+(, ,
+) so the copies cannot drift.
