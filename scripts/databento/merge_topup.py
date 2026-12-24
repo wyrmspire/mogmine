@@ -17,6 +17,10 @@ Merge rules (stated, not tuned):
 - Session-contract CSVs merge on session_date with the same rule.
 - The merged summary JSON is rewritten from the merged frames, and the
   per-file session ranges are printed so the caller can verify the seam.
+- Validate-before-write: every file's merge is computed in memory first;
+  only when all of them succeed is anything written, so a conflict in any
+  timeframe or in the contracts CSV leaves the target directory untouched
+  (no partial merge).
 - Nothing here touches the network, a database, or credentials.
 """
 
@@ -85,9 +89,10 @@ def merge_bars(staging: pd.DataFrame, target: pd.DataFrame,
 
 
 def merge_contracts(staging_csv: Path, target_csv: Path,
-                    staging_wins: bool) -> dict:
+                    staging_wins: bool) -> tuple[pd.DataFrame | None, dict]:
+    """Merge session-contract CSVs; returns (merged frame or None, stats)."""
     if not staging_csv.exists():
-        return {"skipped": "no staging session_contracts.csv"}
+        return None, {"skipped": "no staging session_contracts.csv"}
     s = pd.read_csv(staging_csv, dtype=str)
     if target_csv.exists():
         t = pd.read_csv(target_csv, dtype=str)
@@ -108,42 +113,51 @@ def merge_contracts(staging_csv: Path, target_csv: Path,
               .drop_duplicates(subset=[key], keep="last")
               .sort_values(key)
               .reset_index(drop=True))
-    return {"target_rows": len(t), "staging_rows": len(s),
-            "overlap_sessions": len(overlap), "merged_rows": len(merged)}
+    return merged, {"target_rows": len(t), "staging_rows": len(s),
+                    "overlap_sessions": len(overlap),
+                    "merged_rows": len(merged)}
 
 
-def main() -> None:
-    args = parse_args()
+def run_merge(staging_dir: Path, target_dir: Path, staging_wins: bool,
+              dry_run: bool) -> dict:
+    """Compute all merges in memory, then write them all (or none).
+
+    Any conflict raises SystemExit during the compute phase, before a
+    single target file has been touched.
+    """
     report: dict = {}
     merged_frames: dict[str, pd.DataFrame] = {}
     for tf in TIMEFRAMES:
-        s_path = args.staging_dir / f"MES_F_{tf}.parquet"
-        t_path = args.target_dir / f"MES_F_{tf}.parquet"
+        s_path = staging_dir / f"MES_F_{tf}.parquet"
+        t_path = target_dir / f"MES_F_{tf}.parquet"
         if not s_path.exists():
             raise SystemExit(f"staging file missing: {s_path}")
         staging = pd.read_parquet(s_path)
         target = pd.read_parquet(t_path) if t_path.exists() else staging.iloc[0:0].copy()
-        merged, stats = merge_bars(staging, target, args.staging_wins)
+        merged, stats = merge_bars(staging, target, staging_wins)
         merged_frames[tf] = merged
         stats["first_session"] = str(merged["session_date"].min())
         stats["last_session"] = str(merged["session_date"].max())
         stats["sessions"] = int(merged["session_date"].nunique())
         report[tf] = stats
-        if not args.dry_run:
-            merged.to_parquet(t_path, index=False)
-    contracts = merge_contracts(
-        args.staging_dir / "MES_F_session_contracts.csv",
-        args.target_dir / "MES_F_session_contracts.csv",
-        args.staging_wins)
+    merged_contracts, contracts = merge_contracts(
+        staging_dir / "MES_F_session_contracts.csv",
+        target_dir / "MES_F_session_contracts.csv",
+        staging_wins)
     report["session_contracts"] = contracts
-    if not args.dry_run and contracts.get("merged_rows") is not None:
-        s = pd.read_csv(args.staging_dir / "MES_F_session_contracts.csv", dtype=str)
-        t_path = args.target_dir / "MES_F_session_contracts.csv"
-        t = pd.read_csv(t_path, dtype=str) if t_path.exists() else s.iloc[0:0]
-        merged_c = (pd.concat([t, s], ignore_index=True)
-                    .drop_duplicates(subset=["session_date"], keep="last")
-                    .sort_values("session_date").reset_index(drop=True))
-        merged_c.to_csv(t_path, index=False)
+    if not dry_run:
+        for tf, merged in merged_frames.items():
+            merged.to_parquet(target_dir / f"MES_F_{tf}.parquet", index=False)
+        if merged_contracts is not None:
+            merged_contracts.to_csv(
+                target_dir / "MES_F_session_contracts.csv", index=False)
+    return report
+
+
+def main() -> None:
+    args = parse_args()
+    report = run_merge(args.staging_dir, args.target_dir,
+                       args.staging_wins, args.dry_run)
     print(json.dumps(report, indent=2))
 
 
