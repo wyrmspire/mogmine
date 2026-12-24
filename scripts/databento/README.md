@@ -90,20 +90,23 @@ created.
 
 ## Topping up with a new batch (e.g. December)
 
- overwrites its output directory with only the new
+`trades_to_1m.py` overwrites its output directory with only the new
 batch's sessions, so never convert a new batch straight into a
 canonical derived directory. Convert into a staging directory, then
-merge with :
+merge with `merge_topup.py`:
 
-
+```bash
+python3 scripts/databento/trades_to_1m.py /path/to/GLBX-<batch> /tmp/dec-staging
+python3 scripts/databento/merge_topup.py /tmp/dec-staging ~/data/databento/derived
+```
 
 The merge dedupes identical overlapping bars, refuses (and reports) any
-bar that differs on an overlapping timestamp unless  is
+bar that differs on an overlapping timestamp unless `--staging-wins` is
 passed deliberately, merges the session-contract CSV the same way, and
-prints per-timeframe added rows and the new last session. 
+prints per-timeframe added rows and the new last session. `--dry-run`
 reports without writing. Proven 2026-12-24: splitting the existing
 derived set at 2026-11-19 and merging the tail back reproduced all four
 timeframes and the contracts CSV exactly (297,855 1m rows).
 Apply the same merge to every canonical copy of the derived set
-(, ,
-) so the copies cannot drift.
+(`~/data/databento/derived`, `~/mogbridge-data/derived`,
+`~/mogmech/data/derived`) so the copies cannot drift.
