@@ -168,12 +168,14 @@ async function main() {
   const pw = await loadPlaywright();
   const browser = pw && await launchBrowser(pw.chromium);
   if (!browser) process.exit(1);
+  const git = (...args) => spawnSync("git", args, { encoding: "utf8" }).stdout.trim();
+  // Read before the dev server starts: it rewrites next-env.d.ts, which would look like a local change.
+  const version = git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untracked-files=no") ? "+local-changes" : "");
   const server = arg("base-url") ? { baseUrl: arg("base-url").replace(/\/+$/, ""), stop() {} } : await startServer();
 
   const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
-  const git = (...args) => spawnSync("git", args, { encoding: "utf8" }).stdout.trim();
   const evidence = {
-    surface: "eye", version: git("rev-parse", "HEAD") + (git("status", "--porcelain", "--untracked-files=no") ? "+local-changes" : ""),
+    surface: "eye", version,
     target: "fixture", rig: null, pages: {}, failures: [], saves_captured: 0, unintended_saves: 0, pictures: [], shots: [],
     unverified: ["iphone-focus-zoom", "iphone-keyboard", "real-thumb-reach"], saw: "", exceptions: [], verdict: "",
   };
