@@ -124,6 +124,8 @@ Binding alongside the seven invariants. Each links to its evidence in [docs/09](
 
 Before marking any UI or chart task complete, verify against a mobile viewport (**`390×844`**, iPhone 14/15/16 class):
 - [ ] **Zero horizontal page overflow** (`scrollWidth <= clientWidth`). Touch panning inside the chart must not scroll the outer page horizontally.
+- [ ] **Text boxes at least 16px**, or iOS zooms the page when one is tapped (`text-entry-size.test.ts` checks this).
+- [ ] **Phone run:** `node scripts/check-phone-use.mjs` passes, and you opened its pictures. It uses made-up data and never signs in as a real person.
 - [ ] **Thumb-zone primary controls:** Main nav, Simple Mode tags, Voice Memo, and the **Trade Card** button sit comfortably in the lower half of the screen with `>= 44px` tap targets.
 - [ ] **Dark Obsidian contrast:** Candlesticks, key level labels, and translucent Position Boxes stay legible over `#07080C` / `#0D0F17` surfaces across `0.15` to `0.65` box opacity.
 - [ ] **Visual Tuning sliders verified:** Changing `--gold-intensity` and `--position-box-opacity` updates cards and chart Canvas boxes smoothly without losing zoom state.

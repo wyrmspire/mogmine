@@ -608,11 +608,11 @@ export function StopMovesEditor({
                   </button>
                 </div>
 
-                {/* Bottom sub-row: tick steppers + price display + time input */}
+                {/* Bottom sub-row: tick steppers + price display, then the time input on its own line */}
                 <div
                   style={{
                     display: "grid",
-                    gridTemplateColumns: "44px minmax(0, 1fr) 44px minmax(0, 1.25fr)",
+                    gridTemplateColumns: "44px minmax(0, 1fr) 44px",
                     gap: "6px",
                     alignItems: "center",
                   }}
@@ -668,7 +668,7 @@ export function StopMovesEditor({
                       border: "1px solid var(--border-subtle, rgba(255, 255, 255, 0.1))",
                       background: "var(--bg-inset, rgba(0, 0, 0, 0.25))",
                       color: "var(--text-primary, #f1f5f9)",
-                      fontSize: "0.75rem",
+                      gridColumn: "1 / -1", fontSize: "max(16px, 1rem)",
                       padding: "4px 6px",
                       boxSizing: "border-box",
                       width: "100%",
@@ -725,11 +725,11 @@ export function StopMovesEditor({
           </button>
         </div>
 
-        {/* Input ladder for new move: - / input / + / time */}
+        {/* Input ladder for new move: - / input / +, then the time on its own line */}
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "44px minmax(0, 1fr) 44px minmax(0, 1.25fr)",
+            gridTemplateColumns: "44px minmax(0, 1fr) 44px",
             gap: "6px",
             alignItems: "center",
           }}
@@ -760,7 +760,7 @@ export function StopMovesEditor({
               width: "100%", minHeight: "44px", borderRadius: "8px", boxSizing: "border-box", outline: "none",
               border: "1px solid var(--border-subtle, rgba(255, 255, 255, 0.15))",
               background: "var(--bg-inset, rgba(0, 0, 0, 0.3))", color: "var(--text-primary, #f1f5f9)",
-              fontSize: "0.9375rem", fontWeight: 700, textAlign: "center", fontVariantNumeric: "tabular-nums", padding: "4px 6px",
+              fontSize: "max(16px, 1rem)", fontWeight: 700, textAlign: "center", fontVariantNumeric: "tabular-nums", padding: "4px 6px",
             }}
           />
 
@@ -787,7 +787,7 @@ export function StopMovesEditor({
               minHeight: "44px", borderRadius: "8px", width: "100%", boxSizing: "border-box", outline: "none",
               border: "1px solid var(--border-subtle, rgba(255, 255, 255, 0.1))",
               background: "var(--bg-inset, rgba(0, 0, 0, 0.25))", color: "var(--text-primary, #f1f5f9)",
-              fontSize: "0.75rem", padding: "4px 6px",
+              gridColumn: "1 / -1", fontSize: "max(16px, 1rem)", padding: "4px 6px",
             }}
           />
         </div>
