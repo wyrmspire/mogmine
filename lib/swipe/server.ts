@@ -41,6 +41,30 @@ function mapSwipeError(error: SwipeDbError, what: string): SwipeGateResult<never
 
 const DEMO_PREFIX = /^(demo|made[-_]?up|practice|fake|sample)([-_:]|$)/i;
 
+/**
+ * True when a deck row exists for the attachment owner id
+ * "<deck_id>:<deck_version>" behind `db` (RLS scopes the read to the
+ * owner). The attachment pipeline's swipe_decks owner check goes through
+ * here so table access stays in this module (guard #185a). Fails closed:
+ * a malformed owner id, any error, or the migration not being applied
+ * reads as "no such owner".
+ */
+export async function swipeDeckExists(db: SwipeDb, ownerId: string): Promise<boolean> {
+  const cut = ownerId.lastIndexOf(":");
+  if (cut <= 0) return false;
+  const deckId = ownerId.slice(0, cut);
+  const deckVersion = ownerId.slice(cut + 1);
+  if (!/^[0-9a-f]{64}$/.test(deckVersion)) return false;
+  const found = await db
+    .from("mogmine_swipe_decks")
+    .select("deck_id")
+    .eq("deck_id", deckId)
+    .eq("deck_version", deckVersion)
+    .maybeSingle();
+  if (found.error) return false;
+  return found.data !== null && found.data !== undefined;
+}
+
 /** The demo wall (design section 4): made-up decks and cards never reach the durable store. */
 export function isDemoDeckId(deckId: string): boolean {
   return DEMO_PREFIX.test(deckId);

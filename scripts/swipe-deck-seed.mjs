@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Swipe trainer deck seed (MogSort proposals/2026-12-25-trainer-durable-store-design.md):
-// upload one real deck's pictures through the docs/35 attachment pipeline
-// (owner_type "swipe_decks"), then insert the immutable deck + card rows
+// insert the deck row first (the attachment pipeline's swipe_decks owner
+// check requires the mogmine_swipe_decks row to exist), upload one real
+// deck's pictures through the docs/35 attachment pipeline
+// (owner_type "swipe_decks"), then insert the immutable card rows
 // the durable-store migration creates. Run AFTER the migration is applied
 // targeted-only and the PR is deployed. Never run against a made-up deck:
 // the demo wall below refuses demo/made-up/practice/fake/sample deck ids
@@ -129,6 +131,8 @@ if (isMain) {
   const userId = process.env.MOGMINE_OWNER_USER_ID;
   if (!userId) { console.error("Set MOGMINE_OWNER_USER_ID to the deck owner's auth user id."); process.exit(2); }
 
+  await rest("mogmine_swipe_decks", [{ user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, deck_kind: deck.deck_kind, question: deck.question, verdicts: deck.verdicts, reason_required_on: deck.reason_required_on, card_count: deck.cards.length }]);
+
   const cardRows = [];
   for (const [i, card] of deck.cards.entries()) {
     const bytes = await readFile(card.picture_path);
@@ -148,7 +152,6 @@ if (isMain) {
     });
     console.log(`${card.card_id} -> attachment ${confirmed.attachment_id}`);
   }
-  await rest("mogmine_swipe_decks", [{ user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, deck_kind: deck.deck_kind, question: deck.question, verdicts: deck.verdicts, reason_required_on: deck.reason_required_on, card_count: deck.cards.length }]);
   await rest("mogmine_swipe_cards", cardRows);
   console.log(`Seeded deck ${deck.deck_id} version ${deck.deck_version} (${cardRows.length} cards). No judgments were recorded.`);
 }

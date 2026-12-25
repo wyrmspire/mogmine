@@ -10,7 +10,7 @@
 // migration; the pending state lives in this handshake instead — see the W14 handoff.)
 import { isSafeAttachmentId, PLAN_ATTACHMENT_TABLE } from "./plan-attachment-storage.ts";
 
-export const ATTACHMENT_OWNER_TYPES = ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks", "eye_items"] as const;
+export const ATTACHMENT_OWNER_TYPES = ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks", "eye_items", "swipe_decks"] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 export const MAX_MANIFEST_BYTES = 32 * 1024;
 export const MAX_SVG_BYTES = 1024 * 1024;
@@ -25,6 +25,9 @@ export const OWNER_COLLECTION: Record<AttachmentOwnerType, string | null> = {
   // EYE items live in mogmine_eye_items (docs/47), not a journal collection: the route
   // kit checks that table directly instead of going through journal commands.
   eye_items: null,
+  // Swipe decks live in mogmine_swipe_decks (trainer durable store), keyed by
+  // "<deck_id>:<deck_version>": the route kit checks that table directly too.
+  swipe_decks: null,
 };
 
 /** True when `ownerId` exists for this user. Implemented over `createJournalCommands(...).read` by callers. */

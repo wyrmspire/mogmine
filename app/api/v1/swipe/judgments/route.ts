@@ -43,7 +43,9 @@ async function readJson(request: Request): Promise<unknown | Response> {
 export async function POST(request: Request) {
   const caller = await callerDb(request);
   if (caller instanceof Response) return caller;
-  const parsed = parseSwipeJudgmentInput(await readJson(request));
+  const body = await readJson(request);
+  if (body instanceof Response) return body;
+  const parsed = parseSwipeJudgmentInput(body);
   if (!parsed.ok) return fail(parsed.status === 400 ? 400 : 422, parsed.code, parsed.message);
   const saved = await saveSwipeJudgment(caller.db, caller.userId, parsed.value);
   if (!saved.ok) return fail(saved.status === 502 ? 503 : saved.status, saved.code, saved.message);

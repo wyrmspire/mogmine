@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   ATTACHMENT_OWNER_TYPES, beginAttachmentUpload, commandsOwnerExists, confirmAttachmentUpload,
-  deleteAttachment, discardPendingUpload, isOwnerType, listAttachments, saveChartAttachment, sanitizeSvg,
+  deleteAttachment, discardPendingUpload, isOwnerType, listAttachments, OWNER_COLLECTION, saveChartAttachment, sanitizeSvg,
   type AttachmentDb, type AttachmentObjects,
 } from "../agent/attachment-storage.ts";
 import { deleteStoredAttachment } from "../plan-attachments-client.ts";
@@ -28,6 +28,16 @@ function fakes(opts: { rowError?: boolean; removeError?: boolean; objectExists?:
   };
   return { calls, db, objects };
 }
+
+test("swipe_decks is an attachment owner type checked outside the journal collections", async () => {
+  assert.equal(isOwnerType("swipe_decks"), true);
+  assert.ok((ATTACHMENT_OWNER_TYPES as readonly string[]).includes("swipe_decks"));
+  // Not a journal collection: the route kit checks mogmine_swipe_decks
+  // directly, and the journal-commands check must never claim one exists.
+  assert.equal(OWNER_COLLECTION.swipe_decks, null);
+  const viaJournal = commandsOwnerExists({ read: async () => ({ ok: true }) } as never);
+  assert.equal(await viaJournal("swipe_decks", "deck-1:" + "a".repeat(64)), false);
+});
 
 test("svg sanitizer rejects active content", () => {
   assert.equal(sanitizeSvg(SVG).ok, true);
@@ -131,13 +141,22 @@ test("migration text: owner types, svg-only-for-render, manifest cap, delete pol
     "mogmine_plan_attachments_owner_delete", "mogmine_plan_attachment_objects_owner_delete", "for delete"]) assert.ok(sql.includes(needle), needle);
 });
 
-test("migration text: the eye_items migration widens the owner_type constraint to the code list", () => {
+test("migration text: the eye_items migration widened the owner_type constraint to the then-current code list", () => {
   const sql = readFileSync(new URL("../../supabase/migrations/20261218134500_mogmine_eye_items_attachments.sql", import.meta.url), "utf8");
   const match = sql.match(/check \(owner_type in \(([^)]*)\)\)/);
   assert.ok(match, "the migration restates the owner_type check constraint");
   const listed = [...match[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
+  // That migration predates swipe_decks; its list is the code list of its day.
+  assert.deepEqual(listed, [...ATTACHMENT_OWNER_TYPES].filter((x) => x !== "swipe_decks").sort());
+});
+
+test("migration text: the swipe trainer migration widens the owner_type constraint to the code list", () => {
+  const sql = readFileSync(new URL("../../supabase/migrations/20261225011500_mogmine_swipe_trainer.sql", import.meta.url), "utf8");
+  const match = sql.match(/check \(owner_type in \(([^)]*)\)\)/);
+  assert.ok(match, "the migration restates the owner_type check constraint");
+  const listed = [...match[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]).sort();
   // The database list and the code list must agree exactly, or an upload the
-  // code accepts is rejected at insert (eye_items was, before this migration).
+  // code accepts is rejected at insert (eye_items was, before its migration).
   assert.deepEqual(listed, [...ATTACHMENT_OWNER_TYPES].sort());
 });
 

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseSwipeJudgmentInput, saveSwipeJudgment } from "../swipe/server.ts";
+import { parseSwipeJudgmentInput, saveSwipeJudgment, swipeDeckExists } from "../swipe/server.ts";
 import type { SwipeDb, SwipeDbError, SwipeQuery } from "../swipe/server.ts";
 
 const VERSION = "a".repeat(64);
@@ -88,4 +88,33 @@ test("a duplicate answer maps to already_answered (409)", async () => {
   const saved = await saveSwipeJudgment(db, "user-1", parsed.value);
   assert.equal(saved.ok, false);
   if (!saved.ok) { assert.equal(saved.status, 409); assert.equal(saved.code, "already_answered"); }
+});
+
+test("swipeDeckExists finds the deck row behind an attachment owner id", async () => {
+  const { db } = fakeDb();
+  assert.equal(await swipeDeckExists(db, `real-deck-1:${VERSION}`), true);
+});
+
+test("swipeDeckExists reads a missing deck, a malformed owner id and a lookup error as no deck", async () => {
+  const missing = fakeDb({ cardFound: false });
+  assert.equal(await swipeDeckExists(missing.db, `real-deck-1:${VERSION}`), false);
+  const { db } = fakeDb();
+  assert.equal(await swipeDeckExists(db, "no-version-separator"), false);
+  assert.equal(await swipeDeckExists(db, "real-deck-1:not-a-hash"), false);
+  const errDb: SwipeDb = {
+    from() {
+      return {
+        select: () => ({
+          eq: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: null, error: { message: "missing table" } }),
+            }),
+          }),
+        }) as unknown as SwipeQuery,
+        insert: async () => ({ data: null, error: null }),
+        delete: () => { throw new Error("unused"); },
+      };
+    },
+  };
+  assert.equal(await swipeDeckExists(errDb, `real-deck-1:${VERSION}`), false);
 });
