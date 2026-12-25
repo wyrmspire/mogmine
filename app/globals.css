@@ -283,6 +283,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .btn-primary { color: var(--on-bright); background: var(--text-primary); border-color: transparent; }
 .btn-secondary { color: var(--text-primary); background: var(--surface-control); }
+.account-view-button { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; line-height: 1.2; height: auto; }
 .btn-ghost { background: none; border-color: transparent; color: var(--text-muted); }
 .btn-block { width: 100%; }
 

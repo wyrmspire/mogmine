@@ -55,7 +55,7 @@ export function AccountViewPicker() {
     <div key={workspace} style={{ minWidth: 0 }}>
       <button type="button" className="btn-secondary account-view-button" aria-haspopup="dialog"
         aria-label={`Account read view: ${label}`} onClick={() => dialog.current?.showModal()}
-        style={{ minHeight: 44, minWidth: 44, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        style={{ minHeight: 44, minWidth: 44, maxWidth: "100%", overflow: "visible", textOverflow: "clip", whiteSpace: "normal", overflowWrap: "break-word", lineHeight: 1.2, paddingBlock: 6 }}>
         {label} <span aria-hidden="true">▾</span>
       </button>
       <dialog ref={dialog} className="sheet" aria-labelledby={titleId}
