@@ -71,7 +71,7 @@ body{background:var(--studio-canvas)}
 .studio-rail{display:grid;gap:14px;align-content:start}
 .studio-read{display:grid;gap:10px}
 .studio-read label{font-size:15px;font-weight:800}
-.studio-read textarea{width:100%;border:1px solid var(--studio-hairline);border-radius:8px;background:var(--studio-header);color:#eef2f8;padding:10px 12px;font:inherit;font-size:14px;line-height:1.5;resize:vertical}
+.studio-read textarea{width:100%;border:1px solid var(--studio-hairline);border-radius:8px;background:var(--studio-header);color:#eef2f8;padding:10px 12px;line-height:1.5;resize:vertical}
 .studio-read textarea::placeholder{color:var(--studio-faint)}
 .studio-read-strip{display:grid;gap:10px}
 .studio-decisions{display:grid;grid-template-columns:1fr 1fr;gap:8px}

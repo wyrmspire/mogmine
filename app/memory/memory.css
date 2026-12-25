@@ -1,7 +1,7 @@
 .memory-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }
 .memory-filters select, .memory-form input, .memory-form textarea, .memory-form select {
   background: var(--surface-control); color: var(--text-primary); border: 1px solid var(--border-subtle, transparent);
-  border-radius: 8px; padding: 8px 10px; font: inherit; min-height: 44px;
+  border-radius: 8px; padding: 8px 10px; min-height: 44px;
 }
 .memory-form { display: grid; gap: 8px; }
 .memory-form textarea { min-height: 120px; resize: vertical; }

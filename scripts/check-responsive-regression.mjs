@@ -45,7 +45,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-async function loadPlaywright() {
+export async function loadPlaywright() {
   for (const pkg of ["playwright", "playwright-core"]) {
     try {
       const mod = await import(pkg);
@@ -60,7 +60,7 @@ async function loadPlaywright() {
   return null;
 }
 
-async function launchBrowser(chromium) {
+export async function launchBrowser(chromium) {
   const executablePath = process.env.CHROME_BIN || process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined;
   try {
     return await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) });

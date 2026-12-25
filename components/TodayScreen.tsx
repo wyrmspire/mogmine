@@ -203,7 +203,7 @@ function TodayView() {
                   aria-label="Pick a trading day"
                   value={viewedDate}
                   max={todayDate}
-                  style={{ minHeight: 44, minWidth: 0, padding: "0 10px", borderRadius: 10, border: "1px solid var(--border-subtle)", background: "var(--bg-surface)", color: "inherit", font: "inherit" }}
+                  style={{ minHeight: 44, minWidth: 0, padding: "0 10px", borderRadius: 10, border: "1px solid var(--border-subtle)", background: "var(--bg-surface)", color: "inherit" }}
                   onChange={(event) => {
                     const picked = parseSessionDateParam(event.target.value);
                     if (picked && picked <= todayDate) goTo(picked);
