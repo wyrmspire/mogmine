@@ -109,7 +109,12 @@ const PICTURE = ".eye-deck img";
 const SUBMIT = ".eye-submit";
 
 export const EYE_JOURNEYS = [
-  { slot: "01-ready", act: async ({ page }) => ({ shown_width_px: Math.round((await page.locator(PICTURE).boundingBox()).width) }) },
+  { slot: "01-ready", act: async ({ page }) => {
+    const box = await page.locator(PICTURE).boundingBox();
+    // What he is asked to judge must be what he sees first. The app bar and tabs alone take about 170 px.
+    const failure = box.y > PHONE.height / 3 ? `the picture starts ${Math.round(box.y)} px down a ${PHONE.height} px screen` : null;
+    return { failure, shown_width_px: Math.round(box.width) };
+  } },
   { slot: "03-focus-answer", act: async ({ page }) => {
     await page.locator(BOX).first().tap();
     const focused = await page.evaluate(() => document.activeElement?.tagName === "TEXTAREA");

@@ -102,6 +102,12 @@
   background: var(--studio-paper); padding: 14px 16px; color: inherit; min-width: 0;
 }
 .eye-deck { display: grid; gap: 10px; min-width: 0; }
-.eye-deck-nav { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.eye-deck-progress { color: var(--studio-muted); font-size: 12px; font-weight: 700; }
+/* In an open set the picture leads and runs to the card's edges. */
+.eye-deck .eye-artifact { order: -1; border-top: 0; padding-top: 0; }
+.eye-deck .eye-artifact img { width: calc(100% + 32px); max-width: none; margin: 0 -16px; border-radius: 0; }
+.eye-deck .eye-artifact > :first-child img, .eye-deck .eye-artifact > img:first-child { margin-top: -14px; border-radius: 12px 12px 0 0; }
+.eye-deck-nav { display: flex; gap: 8px; align-items: center; }
+.eye-deck-nav .eye-chip { min-height: 44px; min-width: 44px; flex: none; }
+.eye-deck-nav .eye-chip[aria-label] { font-size: 20px; line-height: 1; }
+.eye-deck-progress { flex: 1; text-align: center; color: var(--studio-muted); font-size: 12px; font-weight: 700; }
 .eye-deck-nav .eye-chip:disabled { opacity: .45; cursor: default; }

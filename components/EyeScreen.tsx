@@ -336,6 +336,7 @@ export function EyeScreen() {
     if (!slide) return;
     setDeck({ setId, index });
     setOpenId(slide.id);
+    window.scrollTo({ top: 0 });
     void markSeen(slide);
   };
   const openDeck = (d: (typeof decks)[number]) => {
@@ -529,9 +530,13 @@ export function EyeScreen() {
     );
   };
 
+  // With a picture set open, the picture is the page: the header, tabs and
+  // filters come back with "Back to the list".
+  const judging = tab === "queue" && activeDeck !== null;
+
   return (
     <div className="studio-page eye-page">
-      <header className="studio-hero">
+      {!judging && <header className="studio-hero">
         <p className="studio-eyebrow">Eye · judgment journal</p>
         <h1>Eye</h1>
         <p className="muted">
@@ -541,18 +546,18 @@ export function EyeScreen() {
         <p className="studio-count" aria-live="polite">
           {unseen > 0 ? `${unseen} new · ${awaiting.length} awaiting judgment` : `${awaiting.length} awaiting judgment`}
         </p>
-      </header>
-      <div className="eye-tabs" role="tablist" aria-label="Eye sections">
+      </header>}
+      {!judging && <div className="eye-tabs" role="tablist" aria-label="Eye sections">
         <button type="button" role="tab" className="eye-tab" aria-selected={tab === "queue"} onClick={() => setTab("queue")}>
           Awaiting judgment{unseen > 0 && <span className="eye-tab-count">{` · ${unseen} new`}</span>}
         </button>
         <button type="button" role="tab" className="eye-tab" aria-selected={tab === "changes"} onClick={() => setTab("changes")}>
           What changed
         </button>
-      </div>
+      </div>}
       {tab === "queue" ? (
         <>
-          <div className="eye-chips" role="group" aria-label="Filter by kind">
+          {!judging && <div className="eye-chips" role="group" aria-label="Filter by kind">
             <button type="button" className="eye-chip" aria-pressed={category === "all"} onClick={() => setCategory("all")}>
               All kinds
             </button>
@@ -561,7 +566,7 @@ export function EyeScreen() {
                 {EYE_CATEGORY_LABELS[c]}
               </button>
             ))}
-          </div>
+          </div>}
           {activeDeck && activeSlide ? (
             <div className="eye-deck"
               onTouchStart={(ev) => {
@@ -579,29 +584,30 @@ export function EyeScreen() {
                 const direction = eyeSwipeDirection(t.clientX - start.x, t.clientY - start.y);
                 if (direction) void swipeAnswer(direction);
               }}>
+              <h1 className="visually-hidden">Eye: {activeDeck.title}</h1>
               <div className="eye-deck-nav">
                 <button type="button" className="eye-chip" onClick={() => setDeck(null)}>
                   Back to the list
                 </button>
                 <span className="eye-deck-progress" aria-live="polite">
-                  {`Picture ${activeIndex + 1} of ${activeDeck.slides.length}`}
-                  {activeDeck.awaitingCount > 0 ? ` · ${activeDeck.awaitingCount} still waiting` : " · all answered"}
+                  {`${activeIndex + 1} of ${activeDeck.slides.length}`}
+                  {activeDeck.awaitingCount > 0 ? ` · ${activeDeck.awaitingCount} waiting` : " · all answered"}
                 </span>
-                <button type="button" className="eye-chip" disabled={activeIndex === 0}
+                <button type="button" className="eye-chip" aria-label="Previous picture" disabled={activeIndex === 0}
                   onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex - 1)}>
-                  Previous
+                  ‹
                 </button>
-                <button type="button" className="eye-chip" disabled={activeIndex === activeDeck.slides.length - 1}
+                <button type="button" className="eye-chip" aria-label="Next picture" disabled={activeIndex === activeDeck.slides.length - 1}
                   onClick={() => showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1)}>
-                  Next
+                  ›
                 </button>
               </div>
-              <p className="muted studio-note">
-                Swipe the picture right for yes, left for no — your swipe is your answer. If you type a note, use the button below instead.
-              </p>
               {/* Shown here too: the one by the button is off-screen while he looks at the picture. */}
               {draftFor(activeSlide).error && <p className="eye-error" role="alert">{draftFor(activeSlide).error}</p>}
               {card(activeSlide)}
+              <p className="muted studio-note">
+                Swipe the picture right for yes, left for no — your swipe is your answer. If you type a note, use the button instead.
+              </p>
             </div>
           ) : (
             <>
