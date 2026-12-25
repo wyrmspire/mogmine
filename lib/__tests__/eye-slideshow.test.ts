@@ -3,7 +3,8 @@
 // by that number. Pure view logic: no SDK, no I/O.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eyeSwipeChoice, eyeSwipeDirection, eyeSwipeHold, foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
+import { eyeSwipeChoice, eyeSwipeDirection, foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
+import { eyeSwipeHold } from "../eye/swipe.ts";
 
 const T = (day: number) => `2026-12-${String(day).padStart(2, "0")}T12:00:00.000Z`;
 

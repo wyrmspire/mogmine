@@ -15,8 +15,9 @@ import {
 } from "@/lib/eye/model";
 import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
-  EYE_SWIPE_IGNORE_SELECTOR, eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, eyeSwipeHold, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
+  eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
+import { EYE_SWIPE_IGNORE_SELECTOR, eyeSwipeHold } from "@/lib/eye/swipe";
 import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
 type State =
@@ -598,6 +599,8 @@ export function EyeScreen() {
               <p className="muted studio-note">
                 Swipe the picture right for yes, left for no — your swipe is your answer. If you type a note, use the button below instead.
               </p>
+              {/* Shown here too: the one by the button is off-screen while he looks at the picture. */}
+              {draftFor(activeSlide).error && <p className="eye-error" role="alert">{draftFor(activeSlide).error}</p>}
               {card(activeSlide)}
             </div>
           ) : (
