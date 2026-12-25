@@ -3,7 +3,7 @@
 // by that number. Pure view logic: no SDK, no I/O.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eyeSwipeChoice, eyeSwipeDirection, foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
+import { eyeSwipeChoice, eyeSwipeDirection, eyeSwipeHold, foldEyeItems, groupEyeSlideshows, eyeSlideRef } from "../eye/view.ts";
 
 const T = (day: number) => `2026-12-${String(day).padStart(2, "0")}T12:00:00.000Z`;
 
@@ -108,4 +108,14 @@ test("swipe direction needs a clear horizontal move", () => {
   assert.equal(eyeSwipeDirection(-120, -10), "left");
   assert.equal(eyeSwipeDirection(30, 0), null);
   assert.equal(eyeSwipeDirection(120, 200), null);
+});
+
+test("a swipe is held while saving, zoomed in, or over typed words", () => {
+  const clear = { saving: false, freeText: "", explanation: "", zoom: 1 };
+  assert.equal(eyeSwipeHold(clear), null);
+  assert.equal(eyeSwipeHold({ ...clear, freeText: "  \n" }), null);
+  assert.equal(eyeSwipeHold({ ...clear, freeText: "stop is too tight" }), "typed");
+  assert.equal(eyeSwipeHold({ ...clear, explanation: "wick, not body" }), "typed");
+  assert.equal(eyeSwipeHold({ ...clear, zoom: 1.4 }), "zoomed");
+  assert.equal(eyeSwipeHold({ ...clear, saving: true, freeText: "note" }), "saving");
 });
