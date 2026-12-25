@@ -140,8 +140,8 @@ const CONTEXT_OUTPUTS: readonly OutputSpec[] = [
   { key: "weekHigh", type: "number", label: "Week high (to decision)", unit: "points" },
   { key: "weekLow", type: "number", label: "Week low (to decision)", unit: "points" },
   { key: "weekPosPct", type: "number", label: "Position in week range (0 = low, 100 = high)", unit: "pct" },
-  { key: "pdcDistPoints", type: "number", label: "Distance from PDC (points)", unit: "points" },
-  { key: "pdcSide", type: "category", label: "Side of PDC", categories: ["above", "below", "at"] },
+  { key: "pdcDistPoints", type: "number", label: "Distance from PDC≈ (points)", unit: "points" },
+  { key: "pdcSide", type: "category", label: "Side of PDC≈", categories: ["above", "below", "at"] },
 ];
 
 const contextRangesMeta: SkillMeta = {
@@ -149,12 +149,13 @@ const contextRangesMeta: SkillMeta = {
   version: "1.0.0",
   kind: "feature",
   title: "Context ranges",
-  description: "Overnight range and trend, prior RTH range and direction, week-to-date range, and the position of the reference price in each. The reference is the mark on a Context Card, otherwise the decision close. Week-to-date starts at the Monday session.",
+  description: "Overnight range and trend, prior RTH range and direction, week-to-date range, and the position of the reference price in each. PDC here is PDC≈, the approximate prior RTH close from the level book, not the D-015 settlement. The reference is the mark on a Context Card, otherwise the decision close. Week-to-date starts at the Monday session.",
   status: "active",
   params: [],
   outputs: CONTEXT_OUTPUTS,
   needs: { baseTimeframe: "1m", lookbackMinutes: 7 * 1440, priorSessions: 1, volume: false },
   knownAt: "bar-close",
+  warnings: ["PDC is the approximate prior RTH close (≈), taken from the level book — not the D-015 settlement."],
 };
 
 function contextRangesCompute(ctx: SkillContext): SkillResult {
@@ -200,7 +201,7 @@ function contextRangesCompute(ctx: SkillContext): SkillResult {
     const distance = ref - pdc.value;
     values.pdcDistPoints = roundTo(distance, 6);
     values.pdcSide = sideOf(Math.round(distance / spec.tickSize));
-  } else notes.push("PDC is not available at this decision");
+  } else notes.push("PDC≈ is not available at this decision");
 
   return ok(values, notes);
 }

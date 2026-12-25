@@ -361,6 +361,13 @@ test("contextRanges: prior RTH range and direction, and the PDC side", () => {
   assert.equal(tuesday.pdcDistPoints, 5);
 });
 
+test("contextRanges: PDC outputs are labelled PDC\u2248 (prior RTH close proxy, not the settlement)", () => {
+  const labels = Object.fromEntries(contextRanges.meta.outputs.map((o) => [o.key, o.label]));
+  assert.equal(labels.pdcDistPoints, "Distance from PDC\u2248 (points)");
+  assert.equal(labels.pdcSide, "Side of PDC\u2248");
+  assert.ok(contextRanges.meta.warnings?.some((w) => w.includes("not the D-015 settlement")), "meta warns PDC is not the settlement");
+});
+
 test("contextRanges: a missing prior RTH bar nulls the yesterday outputs", () => {
   const series = rangeSeries({ dropMondayRth: true });
   const tuesday = okValues(contextRanges, ctxAt(series, indexOf(series, rthAt(TUE, 30))));
