@@ -223,6 +223,10 @@ const trendRegimeSkill: Skill = volumeSkill<TrendParams>(trendRegimeMeta, parseT
   }
   const steps = priors.length;
   const avgRange = meanRange(priors);
+  const adrNote = `ADR standard (adrExtension): mean range of the ${priors.length} most recent usable prior sessions `
+    + "(a session is usable with at least 50% of its expected bars; unusable sessions are skipped in favour of older ones). "
+    + "This is looser than the /levels ADR standard (14 prior sessions, each complete through its close, or the ADR bands "
+    + "are withheld), so this ADR can be present for a session whose ADR bands /levels withholds.";
   const closes = [...priors.map((session) => session.close), series.close[i]];
   const netChange = closes[steps] - closes[0];
   let rose = 0;
@@ -259,7 +263,7 @@ const trendRegimeSkill: Skill = volumeSkill<TrendParams>(trendRegimeMeta, parseT
     netChangePoints: roundTo(netChange, 6),
     slopePointsPerSession: roundTo(sxy / sxx, 6),
     multiDayPosPct: roundTo(pos, 6),
-  });
+  }, [adrNote]);
 });
 
 // ---------------------------------------------------------------------------------------------

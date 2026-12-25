@@ -207,6 +207,17 @@ test("trendRegime: a small net change, or a net move without 60% of steps, is ba
   );
 });
 
+test("trendRegime: the result names its ADR standard, like rangeRegime and adrExtension (fallback 2c remainder)", () => {
+  const series = buildSeries([...trendPriors([100, 101, 102, 103, 104]), flat(TODAY, 110, 4)]);
+  const result = evaluate(trendRegimeSkill, ctxOf(series, indexAt(series, TODAY, 600)));
+  assert.ok(result.ok, JSON.stringify(result));
+  if (!result.ok) return;
+  const note = (result.notes ?? []).join(" ");
+  assert.match(note, /ADR standard \(adrExtension\): mean range of the 5 most recent usable prior sessions/);
+  assert.match(note, /at least 50% of its expected bars/);
+  assert.match(note, /looser than the \/levels ADR standard/);
+});
+
 test("trendRegime: fewer than minSessions prior sessions is warmup", () => {
   const series = buildSeries([...trendPriors([100, 101]), flat(TODAY, 110, 4)]);
   expectSkip(evaluate(trendRegimeSkill, ctxOf(series, indexAt(series, TODAY, 600))), "warmup");
