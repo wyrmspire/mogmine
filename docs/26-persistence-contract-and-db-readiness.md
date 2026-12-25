@@ -154,6 +154,7 @@ Code: collections in [`lib/persistence/store-sync.ts`](../lib/persistence/store-
 | `drills` | `mogmine-drills-v1` | **synced** `mogmine_drills` | Answers are append-only; answers about sample trades stay on the device (#192 review). |
 | `calls` | `mogmine-calls-v1` `.calls` | **synced** `mogmine_calls` | Calls about sample trades stay on the device (#193 review). |
 | `prompt_dismissals` | `mogmine-calls-v1` `.dismissals` | **synced** `mogmine_prompt_dismissals` | Same rule as calls. |
+| Swipe trainer answers | `mogmine-swipe-trainer-v1:<deck>:<version>` | **device-only** | The only deck is made up, so its answers are for trying the screen. Not in the journal backup. A real deck needs its own durable store first. |
 | `prompt_library` | none (seeded in code) | **not synced** (memory-only, deferred) | Nothing customizes it yet (§4). |
 | `candles` | IndexedDB `mogmine` / `candles` | **not synced** (device cache, #70) | Market data is re-fetched; the server archive is owner-gated (§4). |
 | Sync metadata | `mogmine-sync-v1:*` | **device-only** | Per-device bookkeeping (§8.3). |

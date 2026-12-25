@@ -85,6 +85,23 @@ body{background:var(--studio-canvas)}
 .studio-receipts li span:first-child{color:var(--studio-faint);text-transform:uppercase;letter-spacing:.08em}
 .studio-receipts li span:last-child{color:var(--studio-muted);text-align:right}
 .studio-honesty{margin:0;color:var(--studio-faint);font-size:12px}
+/* Swipe trainer: the picture is the interface, so the card stays narrow enough to see whole. */
+.swipe-page{width:min(900px,95%);gap:12px}
+.swipe-page .studio-hero h1{font-size:clamp(20px,2.4vw,28px);margin:4px 0 0}
+.swipe-status{display:flex;align-items:center;gap:12px;min-height:48px}
+.swipe-last{margin-left:auto;color:var(--studio-muted);font-size:13px}
+.swipe-card{display:grid;gap:12px;touch-action:pan-y pinch-zoom}
+.swipe-card .studio-shot{border-radius:8px;-webkit-user-drag:none;user-select:none}
+.swipe-card .studio-note{margin:0;max-width:none}
+.swipe-card h2{margin:0;font-size:20px}
+.swipe-card a.studio-quiet-btn{display:grid;place-items:center}
+/* iOS zooms the page when a smaller box is tapped, and a zoomed page ignores swipes. */
+.swipe-card textarea{font-size:16px}
+.swipe-choices button{text-transform:none}
+.swipe-choices button:last-child{grid-column:1/-1;color:var(--studio-muted)}
+.swipe-choices button:disabled{opacity:.35;cursor:default}
+.swipe-missing{margin:0;padding:48px 16px;border:1px dashed var(--studio-hairline);border-radius:8px;text-align:center;line-height:1.5}
+.swipe-problem{margin:0;color:var(--studio-coral);font-weight:700}
 @media(min-width:760px){
 .studio-continue-grid{grid-template-columns:repeat(3,1fr);gap:0 32px}
 .studio-inbox-strip{grid-template-columns:repeat(4,1fr)}
