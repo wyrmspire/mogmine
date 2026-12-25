@@ -175,7 +175,7 @@ h1, h2, h3, p { margin: 0; }
 .workspace-cue[data-workspace="trading"] .workspace-cue-mark { color: var(--workspace-trading); }
 .workspace-cue[data-workspace="practice"] .workspace-cue-mark { color: var(--workspace-practice); }
 .workspace-cue[data-workspace="lab"] .workspace-cue-mark { color: var(--workspace-lab); }
-.workspace-cue[aria-pressed="true"] { border-color: currentColor; }
+.workspace-switcher .workspace-cue[aria-pressed="true"] { border-color: currentColor; background: color-mix(in srgb, currentColor 14%, var(--bg-surface)); }
 .workspace-cue[aria-pressed="true"][data-workspace="trading"] { color: var(--workspace-trading); }
 .workspace-cue[aria-pressed="true"][data-workspace="practice"] { color: var(--workspace-practice); }
 .workspace-cue[aria-pressed="true"][data-workspace="lab"] { color: var(--workspace-lab); }
