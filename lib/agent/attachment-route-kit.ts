@@ -5,6 +5,7 @@ import { attachmentDbFrom, commandsOwnerExists, type AttachmentObjects, type Own
 import { PLAN_ATTACHMENT_BUCKET } from "./plan-attachment-storage.ts";
 import { createJournalCommands } from "../commands/journal-commands.ts";
 import { eyeItemExists, type EyeDb } from "../eye/server.ts";
+import { swipeDeckExists, type SwipeDb } from "../swipe/server.ts";
 import { createMemoryCandleStore } from "../persistence/local-adapter.ts";
 import { createSupabaseAdapter } from "../persistence/supabase-adapter.ts";
 import type { AgentAuth, AgentServerDeps } from "./server-auth.ts";
@@ -43,8 +44,11 @@ export function attachmentKit(deps: AgentServerDeps, ctx: AgentContext) {
   // (guard #185a: lib/agent never queries a journal table directly); the
   // agent's database handle acts as the owner, so RLS scopes the check.
   const ownerExists: OwnerExists = async (ownerType, ownerId) => {
-    if (ownerType !== "eye_items") return journalOwnerExists(ownerType, ownerId);
-    return eyeItemExists(ctx.db as unknown as EyeDb, ownerId);
+    if (ownerType === "eye_items") return eyeItemExists(ctx.db as unknown as EyeDb, ownerId);
+    // swipe_decks is not a journal collection either: the owner exists when
+    // a mogmine_swipe_decks row carries this "<deck_id>:<deck_version>".
+    if (ownerType === "swipe_decks") return swipeDeckExists(ctx.db as unknown as SwipeDb, ownerId);
+    return journalOwnerExists(ownerType, ownerId);
   };
   return { bucket, objects, db: attachmentDbFrom(ctx.db as unknown as { from(t: string): unknown }), ownerExists };
 }
