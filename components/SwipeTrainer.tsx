@@ -107,11 +107,13 @@ function SwipeCard({ card, onAnswer, onReload }: {
   );
 }
 
-function SwipeDeckScreen({ deck, store, onReload }: {
+function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
   deck: SwipeTrainerDeck;
   store: SwipeAnswerStore;
   /** Set for a real deck. Without it the deck is the made-up one. */
   onReload?: () => void;
+  /** Signed in, but this sign-in has no deck. */
+  unseeded?: boolean;
 }) {
   const real = onReload !== undefined;
   const { hydrated, judgments } = useSwipeTrainer(store);
@@ -135,6 +137,7 @@ function SwipeDeckScreen({ deck, store, onReload }: {
         <p className="studio-eyebrow">Swipe trainer · {real ? "real charts" : "made-up charts"}</p>
         <h1>{deck.question}</h1>
       </header>
+      {unseeded && <p role="status" className="studio-note">There is no real deck for this sign-in, so these are made-up practice charts.</p>}
       {hydrated && (
         <div className="swipe-status" role="status">
           <span className="studio-count">{next ? `Card ${next.index + 1} of ${total}` : "Finished"}</span>
@@ -162,7 +165,7 @@ function SwipeDeckScreen({ deck, store, onReload }: {
         </section>
       )}
       <p className="studio-honesty">
-        Swipe right for something here, left for nothing here, or use the buttons. {real ? "Answers are saved to your account." : "Answers stay on this device."}
+        Swipe right for something here, left for nothing here, or use the buttons. {real ? `Answers are saved to your account. Deck ${deck.deck_id}, version ${deck.deck_version.slice(0, 8)}.` : "Answers stay on this device."}
       </p>
     </div>
   );
@@ -175,7 +178,7 @@ export function SwipeTrainer() {
   const reload = () => { setSource(null); load(); };
 
   if (source?.kind === "real") return <SwipeDeckScreen deck={source.deck} store={source.store} onReload={reload} />;
-  if (source?.kind === "demo") return <SwipeDeckScreen deck={SWIPE_DEMO_DECK} store={demoStore} />;
+  if (source?.kind === "demo") return <SwipeDeckScreen deck={SWIPE_DEMO_DECK} store={demoStore} unseeded={source.signedIn} />;
   return (
     <div className="studio-page swipe-page">
       <header className="studio-hero"><p className="studio-eyebrow">Swipe trainer</p></header>

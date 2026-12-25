@@ -74,18 +74,18 @@ export function createDurableSwipeStore(deck: SwipeTrainerDeck, saved: unknown, 
 
 export type SwipeSource =
   | { kind: "real"; deck: SwipeTrainerDeck; store: SwipeAnswerStore }
-  /** Signed out, no database, or nothing seeded: the made-up deck is the right thing to show. */
-  | { kind: "demo" }
+  /** Signed out, no database, or nothing seeded: the made-up deck is the right thing to show. `signedIn` means nothing is seeded for this sign-in. */
+  | { kind: "demo"; signedIn: boolean }
   /** Signed in, but the deck could not be read. Never swapped for the made-up deck, which would look like the real one. */
   | { kind: "error" };
 
 export async function openSwipeSource(userId: string | null, send: SwipeSend): Promise<SwipeSource> {
-  if (!userId) return { kind: "demo" };
+  if (!userId) return { kind: "demo", signedIn: false };
   try {
     const got = await send("GET", "/api/v1/swipe/deck");
     if (got.status !== 200) return { kind: "error" };
     const found = loaded(got.body);
-    return found ? { kind: "real", deck: found.deck, store: createDurableSwipeStore(found.deck, found.judgments, userId, send) } : { kind: "demo" };
+    return found ? { kind: "real", deck: found.deck, store: createDurableSwipeStore(found.deck, found.judgments, userId, send) } : { kind: "demo", signedIn: true };
   } catch {
     return { kind: "error" };
   }
@@ -93,7 +93,7 @@ export async function openSwipeSource(userId: string | null, send: SwipeSend): P
 
 /** The signed-in browser's source. The session is read again for each request, so a long sitting keeps a fresh token. */
 export async function openBrowserSwipeSource(): Promise<SwipeSource> {
-  if (chooseAdapter(process.env.NEXT_PUBLIC_PERSISTENCE_ADAPTER) !== "supabase") return { kind: "demo" };
+  if (chooseAdapter(process.env.NEXT_PUBLIC_PERSISTENCE_ADAPTER) !== "supabase") return { kind: "demo", signedIn: false };
   try {
     const { getBrowserSupabaseClient } = await import("./persistence/supabase-client.ts");
     const session = async () => (await getBrowserSupabaseClient().auth.getSession()).data.session;

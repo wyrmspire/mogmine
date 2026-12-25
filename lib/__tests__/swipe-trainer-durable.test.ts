@@ -59,8 +59,8 @@ test("undo removes the answer only when the durable store did", async () => {
 });
 
 test("signed out or unseeded shows the made-up deck; a failed read says so and does not", async () => {
-  assert.equal((await openSwipeSource(null, sender().send)).kind, "demo");
-  assert.equal((await openSwipeSource("me", sender({ status: 200, body: { data: null } }).send)).kind, "demo");
+  assert.deepEqual(await openSwipeSource(null, sender().send), { kind: "demo", signedIn: false });
+  assert.deepEqual(await openSwipeSource("me", sender({ status: 200, body: { data: null } }).send), { kind: "demo", signedIn: true });
   assert.equal((await openSwipeSource("me", sender({ status: 503 }).send)).kind, "error");
   assert.equal((await openSwipeSource("me", sender(new Error("offline")).send)).kind, "error");
   const real = await openSwipeSource("me", sender({ status: 200, body: { data: { deck, judgments: [kept] } } }).send);
