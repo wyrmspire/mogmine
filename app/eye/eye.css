@@ -62,6 +62,7 @@
   border-radius: 10px; border: 1px solid var(--studio-hairline);
   background: transparent; color: #eef2f8; padding: 10px 12px;
   font: inherit; font-weight: 400;
+  font-size: 16px; /* below 16px iOS zooms the page when the box is tapped */
 }
 .eye-assist { display: flex; gap: 8px; }
 .eye-assist button {

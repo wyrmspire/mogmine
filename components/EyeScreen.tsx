@@ -17,6 +17,7 @@ import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/mod
 import {
   eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
 } from "@/lib/eye/view";
+import { EYE_SWIPE_IGNORE_SELECTOR, eyeSwipeHold } from "@/lib/eye/swipe";
 import type { EyeChangeView, EyeImageResolution, EyeItemView } from "@/lib/eye/view";
 
 type State =
@@ -119,6 +120,9 @@ export function EyeScreen() {
    *  unavailable returns; the loading -> ready transition then called one
    *  more hook than the previous render and React crashed /eye on load.) */
   const touchStart = useRef<{ x: number; y: number } | null>(null);
+  /** Items with an answer being saved. A ref, not draft state, so a second
+   *  tap or swipe in the same instant sees it before React re-renders. */
+  const savingIds = useRef<Set<string>>(new Set());
 
   const load = useCallback(async () => {
     try {
@@ -217,7 +221,7 @@ export function EyeScreen() {
     setDrafts((d) => ({ ...d, [id]: { ...(d[id] ?? emptyDraft()), ...patch } }));
 
   const answer = async (item: EyeItemView, overrideChoice?: string): Promise<boolean> => {
-    if (state.kind !== "ready") return false;
+    if (state.kind !== "ready" || savingIds.current.has(item.id)) return false;
     const draft = draftFor(item);
     const parsed = parseEyeAnswerInput(overrideChoice !== undefined
       ? { choice: overrideChoice, freeText: null, explanation: null, assistance: "unknown" }
@@ -231,6 +235,7 @@ export function EyeScreen() {
       setDraft(item.id, { error: parsed.errors.join("; ") });
       return false;
     }
+    savingIds.current.add(item.id);
     setDraft(item.id, { saving: true, error: null });
     try {
       const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
@@ -267,12 +272,23 @@ export function EyeScreen() {
       const updated = await db.from("mogmine_eye_items")
         .update({ status: "answered", answered_at: at, seen_at: item.seenAt ?? at }).eq("id", item.id);
       if (updated.error) throw new Error(updated.error.message);
-      setDrafts((d) => { const next = { ...d }; delete next[item.id]; return next; });
+      setDrafts((d) => {
+        const current = d[item.id];
+        // Words typed while the answer was saving are not in it: keep them.
+        if (current && (current.freeText !== draft.freeText || current.explanation !== draft.explanation)) {
+          return { ...d, [item.id]: { ...current, saving: false } };
+        }
+        const next = { ...d };
+        delete next[item.id];
+        return next;
+      });
       await load();
       return true;
     } catch {
       setDraft(item.id, { saving: false, error: "That answer didn't save. Check the connection and try again — nothing was recorded." });
       return false;
+    } finally {
+      savingIds.current.delete(item.id);
     }
   };
 
@@ -331,13 +347,25 @@ export function EyeScreen() {
    *  verdict, not navigation — right answers yes, left answers no, through
    *  the same save path as the buttons, then the deck moves on. A slide
    *  whose picture isn't viewable, or whose options don't name a yes/no,
-   *  ignores swipes; the buttons stay the way to answer it. */
+   *  ignores swipes; the buttons stay the way to answer it. A swipe also
+   *  never answers over typed words, while zoomed in, or during a save. */
   const swipeAnswer = async (direction: "left" | "right") => {
     if (!activeDeck || !activeSlide) return;
     if (activeSlide.category === "picture_verdict"
       && !pictureVerdictViewable(activeSlide.artifact, imageResolutions)) return;
     const choice = eyeSwipeChoice(activeSlide, direction);
     if (!choice) return;
+    const draft = draftFor(activeSlide);
+    const hold = eyeSwipeHold({
+      saving: savingIds.current.has(activeSlide.id),
+      freeText: draft.freeText,
+      explanation: draft.explanation,
+      zoom: window.visualViewport?.scale ?? 1,
+    });
+    if (hold === "typed") {
+      setDraft(activeSlide.id, { error: "Not saved: a swipe can't keep the words you typed. Pick an option and use the button below." });
+    }
+    if (hold) return;
     const saved = await answer(activeSlide, choice);
     if (saved && activeIndex < activeDeck.slides.length - 1) {
       showSlide(activeDeck.setId, activeDeck.slides, activeIndex + 1);
@@ -538,8 +566,11 @@ export function EyeScreen() {
             <div className="eye-deck"
               onTouchStart={(ev) => {
                 const t = ev.changedTouches[0];
-                touchStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+                const onControl = ev.target instanceof Element && ev.target.closest(EYE_SWIPE_IGNORE_SELECTOR) !== null;
+                // A second finger makes it a pinch, which cancels the swipe.
+                touchStart.current = t && ev.touches.length === 1 && !onControl ? { x: t.clientX, y: t.clientY } : null;
               }}
+              onTouchCancel={() => { touchStart.current = null; }}
               onTouchEnd={(ev) => {
                 const start = touchStart.current;
                 touchStart.current = null;
@@ -566,8 +597,10 @@ export function EyeScreen() {
                 </button>
               </div>
               <p className="muted studio-note">
-                Swipe right for yes, left for no — your swipe is your answer, saved like the buttons below.
+                Swipe the picture right for yes, left for no — your swipe is your answer. If you type a note, use the button below instead.
               </p>
+              {/* Shown here too: the one by the button is off-screen while he looks at the picture. */}
+              {draftFor(activeSlide).error && <p className="eye-error" role="alert">{draftFor(activeSlide).error}</p>}
               {card(activeSlide)}
             </div>
           ) : (

@@ -30,6 +30,11 @@ free-text suggestion and a "why" explanation, and asks whether he
 answered on his own or with help (unrecorded reads as `unknown`). An answer is appended; a re-answer is
 a new revision beside the old one, never an edit.
 
+**Swiping in a picture set.** Right saves yes, left saves no, then the next picture opens. A swipe never saves when it
+starts on a text box, option, button or link, when a second finger is down, while the page is zoomed in, while an answer is
+already saving, or when a note has been typed (a swipe can't carry the words, so it says so and keeps them). Words typed
+during a save stay in the box.
+
 ## Kinds and priorities (fixed vocabularies)
 
 Kinds (`category`): `picture_verdict` (judge a chart/specimen),
