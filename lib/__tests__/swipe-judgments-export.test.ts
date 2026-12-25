@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+// @ts-expect-error — plain .mjs script with no types; the assertions below cover its shape
 import { isFinished, readAnswers, supabaseGet } from "../../scripts/swipe-judgments-export.mjs";
 
 const V1 = "a".repeat(64), V2 = "b".repeat(64);
