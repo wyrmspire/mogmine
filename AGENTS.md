@@ -1,5 +1,7 @@
 # AGENTS.md — AI Coding Agent & Subagent Guide for MogMine
 
+**MogLib first:** before research or a build, check [MogLib](https://github.com/wyrmspire/mogsort/blob/master/moglib/README.md) - look there first, cite canon by number, and take leads only from Open.
+
 > **Read this file FIRST before planning, scaffolding, or editing any code in this repository.**  
 > This guide protects smaller/faster models and specialized subagents from common charting, market-data, futures-math, and architecture pitfalls.
 >
