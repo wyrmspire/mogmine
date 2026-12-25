@@ -18,7 +18,7 @@ import { newPlanScope, recordingPass, withLinkedTrade } from "../practice-record
 import type { PracticeSession } from "../practice-sessions.ts";
 import { sanitizePrefs } from "../prefs-sanitize.ts";
 import { DEFAULT_OWNER_USER_ID, normalizeTrade } from "../trades.ts";
-import { workspaceForPath, WORKSPACE_HOME } from "../workspace-state.ts";
+import { workspaceForPath, workspaceTabSelection, WORKSPACE_HOME } from "../workspace-state.ts";
 import { createFakeSupabase } from "./fake-supabase.ts";
 import { computeDefaultHoldoutSplit } from "../strategy-lab/holdout.ts";
 import { createResearchProject } from "../strategy-lab/projects.ts";
@@ -158,6 +158,16 @@ describe("Landing routes", () => {
     assert.equal(workspaceForPath("/strategy-lab"), "lab");
     assert.equal(workspaceForPath("/feed"), null);
     assert.equal(workspaceForPath("/review/day/2026-10-14"), null);
+  });
+
+  it("shows no workspace tab selected on Experiences, its own room (docs/45)", () => {
+    assert.equal(workspaceTabSelection("/experiences", "trading"), null);
+    assert.equal(workspaceTabSelection("/experiences", "practice"), null);
+    assert.equal(workspaceTabSelection("/experiences/teach", "lab"), null);
+    // Shared screens that follow the active workspace keep its tab.
+    assert.equal(workspaceTabSelection("/feed", "practice"), "practice");
+    assert.equal(workspaceTabSelection("/review", "lab"), "lab");
+    assert.equal(workspaceTabSelection("/", "trading"), "trading");
   });
 });
 
