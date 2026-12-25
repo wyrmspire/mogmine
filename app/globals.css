@@ -170,6 +170,7 @@ h1, h2, h3, p { margin: 0; }
 .workspace-switcher { border-inline-start: 2px solid var(--workspace-trading); padding-inline-start: 8px; }
 .workspace-switcher[data-workspace="practice"] { border-color: var(--workspace-practice); }
 .workspace-switcher[data-workspace="lab"] { border-color: var(--workspace-lab); }
+.workspace-switcher[data-workspace="none"] { border-color: transparent; }
 .workspace-cue { display: inline-flex; align-items: center; gap: 7px; }
 .workspace-cue-mark { width: 7px; height: 7px; flex: none; border: 1px solid currentColor; border-radius: 2px; opacity: .9; }
 .workspace-cue[data-workspace="trading"] .workspace-cue-mark { color: var(--workspace-trading); }
