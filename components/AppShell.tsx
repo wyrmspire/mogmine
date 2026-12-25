@@ -56,6 +56,17 @@ const DOCK_ICONS: Record<string, React.ReactNode> = {
   "/more": icons.tune,
 };
 
+/** The top bar wraps to two or more rows on a phone, so anything pinned under it uses its measured height. */
+function measureTopbar(bar: HTMLElement | null) {
+  if (!bar) return;
+  const root = document.documentElement;
+  const measure = () => root.style.setProperty("--pinned-top", `${bar.offsetHeight}px`);
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(bar);
+  return () => { observer.disconnect(); root.style.removeProperty("--pinned-top"); };
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const journal = useJournal();
@@ -99,7 +110,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">Skip to main content</a>
-      <header className="topbar" role="banner">
+      <header ref={measureTopbar} className="topbar" role="banner">
         <Link href="/" className="brand" aria-label="MogMine, Home" style={{ flexShrink: 0 }}><span className="brand-gem" aria-hidden="true">M</span><span>MOGMINE</span></Link>
         <span className="topbar-spacer" />
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
