@@ -12,7 +12,8 @@ export const SWIPE_VERDICT_LABELS: Record<SwipeVerdict, string> = {
   cant_tell: "Can't tell",
 };
 
-export interface SwipePicture { src: string; width: number; height: number }
+/** Size is unknown for an uploaded picture until it loads. */
+export interface SwipePicture { src: string; width?: number; height?: number }
 
 export interface SwipeTrainerCard extends Pick<SwipeDeckImportCard, "card_id" | "caption" | "session_date" | "story"> {
   /** Drawn for a phone. `wide` is the same chart drawn for a desktop. */

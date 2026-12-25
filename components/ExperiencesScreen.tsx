@@ -6,7 +6,7 @@ import Link from "next/link";
 
 const EXPERIENCES = [
   { href: "/experiences/teach", label: "Teaching lesson", blurb: "Sweep and reclaim on the MogCraft canvas, answer before reveal", badge: "synthetic specimen" },
-  { href: "/experiences/swipe", label: "Swipe trainer", blurb: "One chart at a time: something here, nothing here, or can't tell", badge: "made-up deck, this device only" },
+  { href: "/experiences/swipe", label: "Swipe trainer", blurb: "One chart at a time: something here, nothing here, or can't tell", badge: "your deck when signed in" },
   { href: "/practice/review", label: "Practice review", blurb: "Screenshot front door, your uncued words first, receipts separate", badge: "new surface" },
   { href: "/scenario", label: "Scenario drill", blurb: "Blind rep on the workstation desk, sealed reveal", badge: "local-only" },
   { href: "/drills", label: "Drills", blurb: "Short reps for one skill at a time", badge: undefined },

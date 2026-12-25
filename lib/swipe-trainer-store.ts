@@ -86,6 +86,6 @@ export function createSwipeTrainerStore(deck: SwipeTrainerDeck): SwipeTrainerSto
   };
 }
 
-export function useSwipeTrainer(store: SwipeTrainerStore): SwipeTrainerState {
+export function useSwipeTrainer(store: Pick<SwipeTrainerStore, "getState" | "subscribe">): SwipeTrainerState {
   return useSyncExternalStore(store.subscribe, store.getState, () => SERVER_STATE);
 }
