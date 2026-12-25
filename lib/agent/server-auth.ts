@@ -4,6 +4,7 @@
 // (admin generateLink + anon verifyOtp, no email is sent), and write `last_used_at` and the audit row. It never reads or
 // writes a journal table, so RLS and the allow-list still decide every journal row.
 import { createClient } from "@supabase/supabase-js";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { chooseAdapter } from "../persistence/select.ts";
 import type { DbError, SupabaseLike } from "../persistence/supabase-adapter.ts";
 import { agentError, createRateLimiter } from "./http.ts";
@@ -155,6 +156,33 @@ export function defaultAgentDeps(): AgentServerDeps | null {
     },
     now: () => Date.now(),
   };
+}
+
+// ---- caller sessions (a signed-in user sending their own session token) --------------------------------------
+// Not an agent token: some routes act for the signed-in caller themselves (the swipe-trainer judgments route
+// is the first). The client carries the caller's token on every query, so RLS decides each row, and the token
+// is verified with the auth server before the client is handed out. "missing" is no Supabase config or no
+// token; "invalid" is a token the auth server rejects — callers keep the two answers apart.
+
+export interface CallerSession {
+  client: SupabaseClient;
+  userId: string;
+}
+
+export type CallerSessionResult = CallerSession | { error: "missing" | "invalid" };
+
+export async function callerSessionClient(accessToken: string | null): Promise<CallerSessionResult> {
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+  const token = accessToken?.trim();
+  if (!url || !anonKey || !token) return { error: "missing" };
+  const client = createClient(url, anonKey, {
+    auth: AUTH_OPTIONS,
+    global: { headers: { Authorization: `Bearer ${token}` } },
+  });
+  const { data, error } = await client.auth.getUser(token);
+  if (error || !data.user) return { error: "invalid" };
+  return { client, userId: data.user.id };
 }
 
 // ---- owner sessions -------------------------------------------------------------------------------------------------

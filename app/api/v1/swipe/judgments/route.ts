@@ -6,7 +6,7 @@
 // this route; its answers stay on the device (lib/swipe-trainer-store.ts).
 // The migration is prepared, not applied: until it lands, this fails
 // closed as unavailable. DELETE takes one judgment back (undo).
-import { createClient } from "@supabase/supabase-js";
+import { callerSessionClient } from "@/lib/agent/server-auth";
 import { deleteSwipeJudgment, parseSwipeJudgmentInput, saveSwipeJudgment } from "@/lib/swipe/server";
 import type { SwipeDb } from "@/lib/swipe/server";
 
@@ -17,19 +17,16 @@ function fail(status: number, code: string, message: string): Response {
   return Response.json({ ok: false, error: { code, message } }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
-/** A data client that acts as the signed-in caller, or null when this deployment has no Supabase config. */
+/** A data client that acts as the signed-in caller (built by server-only auth), or the 401 it answers with. */
 async function callerDb(request: Request): Promise<{ db: SwipeDb; userId: string } | Response> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim();
-  if (!url || !anonKey || !token) return fail(401, "unauthorized", "Sign in and send your session token.");
-  const client = createClient(url, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
-  const { data, error } = await client.auth.getUser(token);
-  if (error || !data.user) return fail(401, "unauthorized", "That session token is not a signed-in user.");
-  return { db: client as unknown as SwipeDb, userId: data.user.id };
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "").trim() || null;
+  const session = await callerSessionClient(token);
+  if ("error" in session) {
+    return session.error === "missing"
+      ? fail(401, "unauthorized", "Sign in and send your session token.")
+      : fail(401, "unauthorized", "That session token is not a signed-in user.");
+  }
+  return { db: session.client as unknown as SwipeDb, userId: session.userId };
 }
 
 async function readJson(request: Request): Promise<unknown | Response> {
