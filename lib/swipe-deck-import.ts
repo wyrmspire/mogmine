@@ -67,11 +67,38 @@ export interface SwipeDeckImportCard {
 
 export interface SwipeDeckImportManifest {
   deck_id: string;
+  /** Deterministic version hash (see computeDeckVersion): answers count only for their own version. */
+  deck_version: string;
   deck_kind: string;
   question: string;
   verdicts: string[];
   reason_required_on: string;
   cards: SwipeDeckImportCard[];
+}
+
+/**
+ * The deck's version: a SHA-256 over the canonical manifest (question,
+ * verdicts and every card's caption/story/picture hash, in deck order).
+ * Reordering cards, changing any picture byte, or editing the question
+ * produces a new version, so answers never bleed across versions
+ * (MogSort proposals/2026-12-25-trainer-durable-store-design.md section 2).
+ */
+export function computeDeckVersion(manifest: Omit<SwipeDeckImportManifest, "deck_version">): string {
+  const canonical = JSON.stringify({
+    deck_id: manifest.deck_id,
+    deck_kind: manifest.deck_kind,
+    question: manifest.question,
+    verdicts: manifest.verdicts,
+    reason_required_on: manifest.reason_required_on,
+    cards: manifest.cards.map((c) => ({
+      card_id: c.card_id,
+      caption: c.caption,
+      session_date: c.session_date,
+      story: c.story,
+      picture_sha256: c.picture_sha256,
+    })),
+  });
+  return createHash("sha256").update(canonical, "utf8").digest("hex");
 }
 
 export async function importSwipeDeck(deckFile: string): Promise<SwipeDeckImportManifest> {
@@ -129,7 +156,7 @@ export async function importSwipeDeck(deckFile: string): Promise<SwipeDeckImport
       picture_byte_size: bytes.length,
     });
   }
-  return {
+  const manifestBase = {
     deck_id: deck.deck_id,
     deck_kind: deck.deck_kind,
     question: deck.question,
@@ -137,4 +164,5 @@ export async function importSwipeDeck(deckFile: string): Promise<SwipeDeckImport
     reason_required_on: deck.reason_required_on,
     cards: out,
   };
+  return { ...manifestBase, deck_version: computeDeckVersion(manifestBase) };
 }
