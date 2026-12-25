@@ -43,7 +43,7 @@ end $$;
 -- ---------------------------------------------------------------------------
 -- 2. Immutable deck versions (versioned by canonical SHA-256 including picture hashes)
 -- ---------------------------------------------------------------------------
-create table if not exists public.mogmine_swipe_decks (
+create table public.mogmine_swipe_decks (
   user_id uuid not null references auth.users(id) on delete cascade,
   deck_id text not null,
   deck_version text not null,
@@ -85,7 +85,7 @@ create table if not exists public.mogmine_swipe_decks (
 -- ---------------------------------------------------------------------------
 -- 3. Immutable deck cards (every card bound to a real uploaded attachment)
 -- ---------------------------------------------------------------------------
-create table if not exists public.mogmine_swipe_cards (
+create table public.mogmine_swipe_cards (
   user_id uuid not null references auth.users(id) on delete cascade,
   deck_id text not null,
   deck_version text not null,
@@ -135,17 +135,17 @@ create table if not exists public.mogmine_swipe_cards (
   )
 );
 
-create index if not exists mogmine_swipe_cards_attachment_idx
+create index mogmine_swipe_cards_attachment_idx
   on public.mogmine_swipe_cards (attachment_id);
 
-create index if not exists mogmine_swipe_cards_wide_attachment_idx
+create index mogmine_swipe_cards_wide_attachment_idx
   on public.mogmine_swipe_cards (wide_attachment_id)
   where wide_attachment_id is not null;
 
 -- ---------------------------------------------------------------------------
 -- 4. Durable swipe judgments (one row per deck version, card, and judge)
 -- ---------------------------------------------------------------------------
-create table if not exists public.mogmine_swipe_judgments (
+create table public.mogmine_swipe_judgments (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
   deck_id text not null,
@@ -177,7 +177,7 @@ create table if not exists public.mogmine_swipe_judgments (
   )
 );
 
-create index if not exists mogmine_swipe_judgments_user_judged_idx
+create index mogmine_swipe_judgments_user_judged_idx
   on public.mogmine_swipe_judgments (user_id, judged_at desc);
 
 -- ---------------------------------------------------------------------------
@@ -199,37 +199,30 @@ grant select, insert, delete on table public.mogmine_swipe_judgments to authenti
 grant select, insert, delete on table public.mogmine_swipe_judgments to service_role;
 
 -- Policies wrap auth.uid() in (select auth.uid()) so Postgres evaluates it once per statement.
-drop policy if exists mogmine_swipe_decks_owner_select on public.mogmine_swipe_decks;
 create policy mogmine_swipe_decks_owner_select on public.mogmine_swipe_decks
   for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_decks_owner_insert on public.mogmine_swipe_decks;
 create policy mogmine_swipe_decks_owner_insert on public.mogmine_swipe_decks
   for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_cards_owner_select on public.mogmine_swipe_cards;
 create policy mogmine_swipe_cards_owner_select on public.mogmine_swipe_cards
   for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_cards_owner_insert on public.mogmine_swipe_cards;
 create policy mogmine_swipe_cards_owner_insert on public.mogmine_swipe_cards
   for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_judgments_owner_select on public.mogmine_swipe_judgments;
 create policy mogmine_swipe_judgments_owner_select on public.mogmine_swipe_judgments
   for select to authenticated
   using ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_judgments_owner_insert on public.mogmine_swipe_judgments;
 create policy mogmine_swipe_judgments_owner_insert on public.mogmine_swipe_judgments
   for insert to authenticated
   with check ((select auth.uid()) = user_id);
 
-drop policy if exists mogmine_swipe_judgments_owner_delete on public.mogmine_swipe_judgments;
 create policy mogmine_swipe_judgments_owner_delete on public.mogmine_swipe_judgments
   for delete to authenticated
   using ((select auth.uid()) = user_id);
