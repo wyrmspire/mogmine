@@ -8,7 +8,7 @@ import { getAccountsState, useAccounts } from "@/lib/accounts-store";
 import { scopedAgentActivityNotices, unseenAgentTrades, type AgentActivityNotice } from "@/lib/agent-activity-notice";
 import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { useJournal } from "@/lib/store";
-import { WORKSPACE_HOME, resolveLandingDecision, workspaceForPath, type WorkspaceId } from "@/lib/workspace-state";
+import { WORKSPACE_HOME, resolveLandingDecision, workspaceForPath, workspaceTabSelection, type WorkspaceId } from "@/lib/workspace-state";
 import { resolveWorkspaceViews } from "@/lib/prefs-sanitize";
 
 /**
@@ -69,7 +69,7 @@ export function WorkspaceBar() {
 
   return (
     <div className="workspace-bar">
-      <WorkspaceSwitcher workspace={workspace} onWorkspaceChange={(next) => {
+      <WorkspaceSwitcher workspace={workspaceTabSelection(pathname, workspace)} onWorkspaceChange={(next) => {
         setPrefs({ activeWorkspace: next });
         router.push(WORKSPACE_HOME[next]);
       }} />

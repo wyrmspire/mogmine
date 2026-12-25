@@ -70,6 +70,17 @@ export function resolveLandingDecision({ hasPriorLaunch, resume, accounts, expli
 /** Each workspace's home screen. Feed and Review are shared and follow the active workspace's account view. */
 export const WORKSPACE_HOME: Record<WorkspaceId, string> = { trading: "/", practice: "/practice", lab: "/strategy-lab" };
 
+/**
+ * Which workspace tab the switcher should show as selected on a route. Shared screens that follow the active
+ * workspace account view (Feed, Review) keep its tab. Experiences is its own room (docs/45), not a view of any
+ * workspace, so no tab is selected there. Display only: the stored active workspace - and with it every account
+ * read/write target - is never changed by this.
+ */
+export function workspaceTabSelection(pathname: string, activeWorkspace: WorkspaceId): WorkspaceId | null {
+  if (pathname === "/experiences" || pathname.startsWith("/experiences/")) return null;
+  return activeWorkspace;
+}
+
 /** The workspace a route belongs to; null for shared screens (Feed, Review, Tune, trades), which keep the current one. */
 export function workspaceForPath(pathname: string): WorkspaceId | null {
   if (pathname === "/") return "trading";
