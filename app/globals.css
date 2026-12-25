@@ -91,6 +91,7 @@
   --font-mono: var(--font-jetbrains-mono), "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --topbar-h: 56px;
+  --pinned-top: calc(var(--topbar-h) + env(safe-area-inset-top)); /* AppShell replaces this with the bar's measured height */
   --dock-h: 62px;
   --radius: 16px;
 }
@@ -305,7 +306,7 @@ h1, h2, h3, p { margin: 0; }
 
 .day-group { margin-bottom: 18px; }
 .day-head {
-  position: sticky; top: calc(var(--topbar-h) + env(safe-area-inset-top)); z-index: 5;
+  position: sticky; top: var(--pinned-top); z-index: 5;
   display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 1px 10px;
   margin: 0 -12px; padding: 8px 14px;
   background: color-mix(in srgb, var(--bg-obsidian) 92%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
@@ -669,7 +670,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .two-col { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
 
   .detail-layout { display: grid; grid-template-columns: 290px minmax(0, 1fr) 350px; gap: 0 20px; padding: 0 24px; align-items: start; }
-  .detail-rail { display: block; position: sticky; top: var(--topbar-h); max-height: calc(100dvh - var(--topbar-h)); overflow: auto; padding: 16px 2px 20px; overscroll-behavior: contain; }
+  .detail-rail { display: block; position: sticky; top: var(--pinned-top); max-height: calc(100dvh - var(--pinned-top)); overflow: auto; padding: 16px 2px 20px; overscroll-behavior: contain; }
   .detail-rail .trade-row { grid-template-columns: minmax(0, 1fr) auto; min-height: 64px; }
   .detail-rail .sparkline, .detail-rail .mood-shape.thumb { display: none; }
   .detail-rail h2 { font-size: 0.75rem; color: var(--text-muted); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 2px 6px; }
@@ -686,7 +687,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .trade-header { padding-inline: 0; }
   .pager { padding-inline: 0; }
   .detail-actions { padding-inline: 0; }
-  .detail-side { padding: 22px 0 20px; position: sticky; top: var(--topbar-h); max-height: calc(100dvh - var(--topbar-h)); overflow: auto; overscroll-behavior: contain; }
+  .detail-side { padding: 22px 0 20px; position: sticky; top: var(--pinned-top); max-height: calc(100dvh - var(--pinned-top)); overflow: auto; overscroll-behavior: contain; }
 }
 @media (max-width: 380px) {
   .save-status span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
