@@ -26,6 +26,16 @@ export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
   "/state": {
     get: readOperation("getState", "Read the owner journal's aggregate State snapshot"),
   },
+  "/swipe/answers": {
+    get: {
+      ...readOperation("getSwipeAnswers", "Read how far a swipe deck has got, and its answers once every card is answered", [400, 404, 409]),
+      parameters: [
+        { name: "deck_id", in: "query", required: true, schema: { type: "string" }, description: "The deck's id." },
+        { name: "version", in: "query", required: false, schema: { type: "string", pattern: "^[0-9a-f]{64}$" }, description: "Needed only when the deck has more than one version." },
+        { name: "partial", in: "query", required: false, schema: { type: "string", enum: ["1"] }, description: "Give the answers saved so far on an unfinished deck. Use it only when the owner asks: the deck is meant to be answered blind." },
+      ],
+    },
+  },
   "/plan-attachments/read": {
     get: {
       ...readOperation("getPlanAttachment", "Authorize a short-lived read of one private plan attachment", [404]),
