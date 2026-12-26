@@ -135,6 +135,12 @@ export function indicatorLayers(c: LayerCtx, layers: {
     // Distinct from session VWAP (solid 1.5 in render.ts): hairline dashed + tiny origin label,
     // so the two waves can never be mistaken for each other (docs/42).
     out.push(line("weekly-vwap", result.weeklyVwap, c.t.vwap, 1, ` stroke-dasharray="6 3" stroke-opacity="0.8"`));
+    // Indicator standard (ux/2026-12-25-indicator-standard.md): weekly VWAP is THREE dotted
+    // lines - centre plus its +/-1 SD bands, bands lighter. The engine already returns the band
+    // values on every weekly point (VwapBandPoint upper1/lower1); until now only the centre
+    // was drawn, so the bands were computed and silently dropped.
+    out.push(line("weekly-vwap-band", result.weeklyVwap.map((pt) => ({ time: pt.time, value: pt.upper1 })), c.t.vwap, 0.75, ` stroke-dasharray="6 3" stroke-opacity="0.4" data-band="upper1"`));
+    out.push(line("weekly-vwap-band", result.weeklyVwap.map((pt) => ({ time: pt.time, value: pt.lower1 })), c.t.vwap, 0.75, ` stroke-dasharray="6 3" stroke-opacity="0.4" data-band="lower1"`));
     const vis = result.weeklyVwap.filter((p) => c.winFrom === undefined || p.time - barMs >= c.winFrom);
     const first = vis[0];
     // Label at the line's origin (left), per grammar — the right edge is where price forms.

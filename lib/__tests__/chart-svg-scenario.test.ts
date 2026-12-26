@@ -71,6 +71,9 @@ test("weekly VWAP: dashed hairline + wVWAP label, distinct from session VWAP", (
   const svg = renderChartSvg(doc({}, { vwap: true, weekly_vwap: true }), BARS);
   assert.match(svg, /class="weekly-vwap"[^>]*stroke-width="1" stroke-dasharray="6 3"/);
   assert.match(svg, /class="weekly-vwap-label"[^>]*>wVWAP~</);
+  // Standard: weekly VWAP is three dotted lines - the +/-1 SD bands ride along, lighter.
+  assert.match(svg, /class="weekly-vwap-band"[^>]*stroke-dasharray="6 3" stroke-opacity="0.4" data-band="upper1"/);
+  assert.match(svg, /class="weekly-vwap-band"[^>]*stroke-dasharray="6 3" stroke-opacity="0.4" data-band="lower1"/);
   assert.match(svg, /class="vwap"[^>]*stroke-width="1\.5"/);
 });
 
