@@ -9,10 +9,10 @@ import { DARK } from "../chart-svg/theme.ts";
 const M5 = 300_000, FROM = "2026-12-16T15:00:00Z", N = 40;
 const bars = Array.from({ length: N }, (_, i) => ({ time: Date.parse(FROM) + i * M5, open: 7000, high: 7010, low: 6990, close: 7001, volume: 100 + i }));
 const level = (label: string, price: number, more = {}) => ({ label, price, role: "neutral", ...more });
-function draw(levels: object[], layers: object = {}) {
+function draw(levels: object[], layers: object = {}, options: Parameters<typeof renderChartSvg>[2] = {}) {
   const doc = parseChartDocument({ symbol: "MES", timeframe: "5m", from: FROM, to: new Date(Date.parse(FROM) + N * M5).toISOString(), width: 380, height: 330, layers: { ...layers, levels } });
   if (!doc.ok) throw new Error(doc.error);
-  return renderChartSvg(doc.value, bars);
+  return renderChartSvg(doc.value, bars, options);
 }
 const arrow = (svg: string) => svg.match(/<g class="settlement-arrow (above|below)"><title>([^<]*)<\/title><path d="[^"]*" fill="([^"]*)"/)?.slice(1) ?? null;
 
@@ -66,4 +66,15 @@ test("the shared choice: real settlement first, edges count as on the chart, 3 P
   assert.equal(offScaleSettlement([at("Settlement", 110)], 90, 110), null);
   assert.equal(offScaleSettlement([at("3 PM close", 120)], 90, 110), null);
   for (const name of ["PDC (proxy)", "Settlement (proxy)", "Settlement proxy"]) assert.equal(offScaleSettlement([at(name, 80)], 90, 110)?.approximate, true);
+});
+
+test("levelStretch 0 keeps the candles full size: a level just past the edge is marked there, not drawn", () => {
+  const near = [level("Settlement", 7013), level("ONL", 6987)];
+  assert.equal(arrow(draw(near)), null, "by default the scale stretches to it");
+  const svg = draw(near, {}, { levelStretch: 0 });
+  assert.equal(arrow(svg)?.[0], "above");
+  assert.match(svg, /class="off-scale below"/);
+  const grid = (text: string) => text.match(/<g class="candles[\s\S]*?<\/g>/)?.[0];
+  assert.equal(grid(svg), grid(draw([], {}, { levelStretch: 0 })));
+  assert.notEqual(grid(draw(near)), grid(svg));
 });
