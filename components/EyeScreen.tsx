@@ -32,12 +32,15 @@ interface Draft {
   /** Null until Chris taps a control: no silent "independent" default.
    *  Untouched at submit time stores "unknown", never "independent". */
   assistance: EyeAssistance | null;
+  /** Picture-verdict slice: the note step starts collapsed and opens only
+   *  after a pick, behind an explicit toggle. */
+  noteOpen: boolean;
   saving: boolean;
   error: string | null;
 }
 
 const emptyDraft = (): Draft => ({
-  choice: null, freeText: "", explanation: "", assistance: null, saving: false, error: null,
+  choice: null, freeText: "", explanation: "", assistance: null, noteOpen: false, saving: false, error: null,
 });
 
 const clock = (iso: string) => new Date(iso).toLocaleString("en-US", {
@@ -51,8 +54,11 @@ const ITEM_COLUMNS = "id,agent,category,priority,question,detail,options,artifac
  *  AttachmentThumb pattern — signed URLs live minutes, so the artifact stores
  *  only the bucket path). A picture that cannot be resolved says so plainly:
  *  an unavailable picture is its own result, never a silent blank. */
-function EyeArtifactImageView({ image, onResolution }: {
+function EyeArtifactImageView({ image, onResolution, hideCaption }: {
   image: EyeArtifactImage;
+  /** Picture-verdict slice: inside the teaching frame the picture speaks for
+   *  itself; the stored filename-style caption is provenance, not a caption. */
+  hideCaption?: boolean;
   /** Reports this picture's view-time resolution up to the card, which gates
    *  the verdict options on it (corrected picture rule, lib/eye/view). */
   onResolution?: (key: string, resolution: EyeImageResolution) => void;
@@ -89,7 +95,7 @@ function EyeArtifactImageView({ image, onResolution }: {
       <img src={src} alt={image.label}
         onLoad={() => onResolution?.(image.storagePath, "viewable")}
         onError={() => { setFailed(true); onResolution?.(image.storagePath, "failed"); }} />
-      <figcaption>{image.label}</figcaption>
+      {!hideCaption && <figcaption>{image.label}</figcaption>}
     </figure>
   );
 }
@@ -392,33 +398,43 @@ export function EyeScreen() {
     // remain available.
     const pictureMissing = item.category === "picture_verdict"
       && !pictureVerdictViewable(item.artifact, imageResolutions);
+    const isPicture = item.category === "picture_verdict";
     return (
       <section key={item.id} className="eye-card">
         <button type="button" className="eye-card-head" onClick={() => toggle(item)} aria-expanded={open}>
           <span className="eye-question">{item.question}</span>
-          <span className="eye-meta">
-            <span>{item.agent}</span>
-            <span>{item.categoryLabel}</span>
-            <span className={item.priority === "blocking" ? "eye-priority eye-priority-blocking" : "eye-priority"}>
-              {item.priority === "blocking" ? "Blocking" : item.priority === "whenever" ? "Whenever" : "Normal"}
+          {isPicture ? (
+            <span className="eye-meta">
+              {item.seenAt === null && <span className="eye-new">New</span>}
+              <span>{item.status === "awaiting" ? "Waiting for your verdict" : `Answered · ${item.answeredAt ? clock(item.answeredAt) : ""}`}</span>
             </span>
-            {item.seenAt === null && <span className="eye-new">New</span>}
-            <span>{item.status === "awaiting" ? `Waiting · ${clock(item.createdAt)}` : `Answered · ${item.answeredAt ? clock(item.answeredAt) : ""}`}</span>
-          </span>
+          ) : (
+            <span className="eye-meta">
+              <span>{item.agent}</span>
+              <span>{item.categoryLabel}</span>
+              <span className={item.priority === "blocking" ? "eye-priority eye-priority-blocking" : "eye-priority"}>
+                {item.priority === "blocking" ? "Blocking" : item.priority === "whenever" ? "Whenever" : "Normal"}
+              </span>
+              {item.seenAt === null && <span className="eye-new">New</span>}
+              <span>{item.status === "awaiting" ? `Waiting · ${clock(item.createdAt)}` : `Answered · ${item.answeredAt ? clock(item.answeredAt) : ""}`}</span>
+            </span>
+          )}
         </button>
         {open && (
           <>
-            {item.detail && <p className="eye-detail">{item.detail}</p>}
+            {!isPicture && item.detail && <p className="eye-detail">{item.detail}</p>}
             {item.artifact && (
-              <div className="eye-artifact">
+              <div className={isPicture ? "eye-teach-frame" : "eye-artifact"}>
                 {item.artifact.images && item.artifact.images.length > 0
                   ? <>
                       {item.artifact.images.map((image) => (
-                        <EyeArtifactImageView key={image.storagePath} image={image} onResolution={reportResolution} />
+                        <EyeArtifactImageView key={image.storagePath} image={image} onResolution={reportResolution} hideCaption={isPicture} />
                       ))}
-                      <span className="eye-artifact-kind">{item.artifact.kind}</span>
-                      <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
-                      {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
+                      {!isPicture && <>
+                        <span className="eye-artifact-kind">{item.artifact.kind}</span>
+                        <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
+                        {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
+                      </>}
                     </>
                   : item.artifact.imageUrl
                     ? <>
@@ -427,13 +443,17 @@ export function EyeScreen() {
                           onLoad={() => reportResolution(item.artifact!.imageUrl!, "viewable")}
                           onError={() => reportResolution(item.artifact!.imageUrl!, "failed")} />
                       </>
-                    : <>
-                      <span className="eye-artifact-kind">{item.artifact.kind}</span>
-                      <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
-                      {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
-                    </>}
+                    : isPicture
+                      ? <p className="eye-artifact-missing">This picture isn’t viewable yet.</p>
+                      : <>
+                        <span className="eye-artifact-kind">{item.artifact.kind}</span>
+                        <span className="eye-artifact-label">{item.artifact.label ?? item.artifact.ref}</span>
+                        {item.artifact.label && <span className="eye-artifact-ref">{item.artifact.ref}</span>}
+                      </>}
               </div>
             )}
+            {isPicture && <p className="eye-teach-caption">{item.question}</p>}
+            {isPicture && item.detail && <p className="eye-detail">{item.detail}</p>}
             {pictureMissing && (
               <p className="eye-artifact-missing">
                 The picture for this verdict isn’t viewable yet, so the verdict options are
@@ -458,7 +478,28 @@ export function EyeScreen() {
                 To change your call, answer again — the new answer is recorded beside the old one, never over it.
               </p>
             )}
-            {(item.options.length > 0 || item.category === "picture_verdict") && (
+            {isPicture ? (
+              <div className="eye-verdicts" role="group" aria-label="Your verdict">
+                {!pictureMissing && item.options.map((option) => (
+                  <button key={option.id} type="button" className="eye-verdict"
+                    aria-pressed={draft.choice === option.id}
+                    onClick={() => setDraft(item.id, { choice: option.id })}>
+                    {option.label}
+                    {option.detail && <small>{option.detail}</small>}
+                  </button>
+                ))}
+                <div className="eye-verdicts-builtin">
+                  <span className="eye-verdicts-builtin-label">If you can’t judge this picture:</span>
+                  {EYE_BUILTIN_CHOICES.map((option) => (
+                    <button key={option.id} type="button" className="eye-verdict eye-verdict-builtin"
+                      aria-pressed={draft.choice === option.id}
+                      onClick={() => setDraft(item.id, { choice: option.id })}>
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (item.options.length > 0 || item.category === "picture_verdict") && (
               <fieldset className="eye-options">
                 {!pictureMissing && item.options.map((option) => (
                   <label key={option.id} className="eye-option">
@@ -482,6 +523,14 @@ export function EyeScreen() {
                 ))}
               </fieldset>
             )}
+            {isPicture && !draft.noteOpen && (
+              draft.choice
+                ? <button type="button" className="eye-note-toggle" onClick={() => setDraft(item.id, { noteOpen: true })}>
+                    Add a note (optional)
+                  </button>
+                : <p className="eye-note-hint">Pick a verdict above — you can add a note after.</p>
+            )}
+            {(!isPicture || draft.noteOpen) && (<>
             <label className="eye-field">
               {item.answer ? "New suggestion" : "Your suggestion"}
               <textarea
@@ -506,6 +555,7 @@ export function EyeScreen() {
               <button type="button" aria-pressed={draft.assistance === "unknown"}
                 onClick={() => setDraft(item.id, { assistance: "unknown" })}>Didn’t track it</button>
             </div>
+            </>)}
             {draft.error && <p className="eye-error">{draft.error}</p>}
             <button type="button" className="eye-submit" disabled={draft.saving} onClick={() => void answer(item)}>
               {draft.saving ? "Saving…" : item.answer ? "Record a new answer" : "Answer"}
