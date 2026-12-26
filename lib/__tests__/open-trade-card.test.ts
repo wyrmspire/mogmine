@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { levelLines } from "../chart-levels.ts";
 import type { LineSource } from "../chart-levels.ts";
-import { openTradeCard, planAtEntry } from "../open-trade-card.ts";
+import { openTradeCard, plansAtEntry } from "../open-trade-card.ts";
 import type { PlanningSession } from "../plans.ts";
 import { NO_SETUP_ID } from "../playbooks.ts";
 import { normalizeTrade } from "../trades.ts";
@@ -64,7 +64,7 @@ test("words added to the plan after entry are not shown as before entry", () => 
   assert.equal(view.reasonUnrecorded, true);
 });
 
-test("plan choice: written beats newer blank; later, practice, other-day, other-symbol and other-account plans are ignored", () => {
+test("plan choice: every plan from before entry is read, newest first; later, practice, other-day, other-symbol and other-account plans are ignored", () => {
   const written = plan({ id: "written", observations: "shelf" });
   const blank = plan({ id: "blank", created_at: "2026-11-12T14:00:00Z" });
   const no = [
@@ -74,9 +74,7 @@ test("plan choice: written beats newer blank; later, practice, other-day, other-
     plan({ id: "mnq", symbol: "MNQ", observations: "x", created_at: "2026-11-12T15:00:00Z" }),
     plan({ id: "account", account_id: "other", observations: "x", created_at: "2026-11-12T15:00:00Z" }),
   ];
-  assert.equal(planAtEntry([blank, ...no, written], trade())?.id, "written");
-  assert.equal(planAtEntry([blank, ...no], trade())?.id, "blank");
-  assert.equal(planAtEntry(no, trade()), null);
+  assert.deepEqual(plansAtEntry([written, ...no, blank], trade()).map((item) => item.id), ["blank", "written"]);
 });
 
 test("machine levels: nearest first, at most three, and the trader's own planned levels are left out", () => {
@@ -85,6 +83,36 @@ test("machine levels: nearest first, at most three, and the trader's own planned
     level("a", "My shelf", 7601, true), level("b", "My high", 7603, true),
   ))!;
   assert.deepEqual(view.machine.map((line) => line.label), ["RTH Open", "ONH", "ONL"]);
+});
+
+test("a plan is never hidden behind another: shared prep and the account's plan both speak", () => {
+  const prep = plan({ id: "prep", name: "Prep", observations: "shelf at 7598", watch_playbook_ids: ["orb"], intentions: { invalidation: "under 7590" } });
+  const own = plan({ id: "own", name: "Account", account_id: "a1", created_at: "2026-11-12T14:00:00Z", observations: "one try only" });
+  const view = card(trade({ account_id: "a1", playbook_id: "orb" }), [prep, own])!;
+  assert.equal(view.invalidation, "under 7590");
+  assert.equal(view.planName, "Account, Prep");
+  assert.deepEqual(view.before.map((line) => line.text), ["one try only", "shelf at 7598", "ORB Reclaim was on it"]);
+  const both = card(trade({ account_id: "a1" }), [prep, { ...own, intentions: { invalidation: "under 7596" } }])!;
+  assert.equal(both.invalidation, "under 7596");
+  assert.ok(both.before.some((line) => line.label === "Invalidation" && line.text === "under 7590"));
+});
+
+test("a planned level at the same price never speaks for the machine, whatever the order or name", () => {
+  const pdh = level("pdh_rth", "PDH", 7603);
+  assert.equal(card(trade(), [], lines(level("a", "My high", 7603, true), pdh))!.machine[0].label, "PDH");
+  assert.deepEqual(card(trade(), [], lines(pdh, level("a", "Mine / high", 7603, true)))!.machine, []);
+});
+
+test("a tag recorded after entry says so, and a second edit after entry changes nothing", () => {
+  const view = card(trade({ playbook_id: "orb", recorded_at: "2026-11-12T15:50:00Z" }), [plan({
+    observations: "third version",
+    revisions: [
+      { id: "r1", saved_at: "2026-11-12T15:40:00Z", after_the_fact: true, observations: "before entry", watch_playbook_ids: [], levels: [] },
+      { id: "r2", saved_at: "2026-11-12T15:45:00Z", after_the_fact: true, observations: "second version", watch_playbook_ids: [], levels: [] },
+    ],
+  })])!;
+  assert.deepEqual(view.before, [{ label: "Notes", text: "before entry" }]);
+  assert.equal(view.timeUnknown[0].text, "ORB Reclaim · tagged after entry");
 });
 
 test("closed and practice trades get no card", () => {
