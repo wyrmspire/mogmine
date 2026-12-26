@@ -20,7 +20,7 @@ const BARS: Candle[] = Array.from({ length: 20 }, (_, i) => ({
   open: 7195, high: i === 0 ? 7245 : 7210, low: i === 1 ? 7150 : 7185, close: 7200, volume: 0,
 }));
 
-const BASE = { symbol: "mes", timeframe: "5m", from: "2026-11-24T14:30:00Z", to: "2026-11-24T16:10:00Z", width: 960, height: 560, layers: { candles: true } };
+const BASE = { symbol: "mes", timeframe: "5m", from: "2026-11-24T14:30:00Z", to: "2026-11-24T16:10:00Z", width: 960, height: 560, layers: { candles: true, standard: false } };
 function doc(layers: Record<string, unknown> = {}): ChartDocument {
   const parsed = parseChartDocument({ ...BASE, layers: { ...BASE.layers, ...layers } });
   if (!parsed.ok) throw new Error(parsed.error);

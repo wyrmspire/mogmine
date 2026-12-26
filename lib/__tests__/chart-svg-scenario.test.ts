@@ -124,9 +124,9 @@ test("clustered shelf: joint extent starts at latest member origin, ends at earl
 });
 
 test("phone width: header subtitle compacts instead of colliding with the legend", () => {
-  const narrow = renderChartSvg(doc({ width: 390, forming_bar_elapsed_minutes: 3 }, { vwap: true, vwap_bands: true }), BARS);
+  const narrow = renderChartSvg(doc({ width: 390, forming_bar_elapsed_minutes: 3 }, { standard: false, vwap: true, vwap_bands: true }), BARS);
   assert.match(narrow, /MES · 5m · \d{2}:\d{2}–\d{2}:\d{2} CT · forming 3m\/5m/);
   assert.doesNotMatch(narrow, /bars · forming/, "bar count + repeated date dropped at phone width");
-  const wide = renderChartSvg(doc({ forming_bar_elapsed_minutes: 3 }, { vwap: true }), BARS);
+  const wide = renderChartSvg(doc({ forming_bar_elapsed_minutes: 3 }, { standard: false, vwap: true }), BARS);
   assert.match(wide, /20 bars · forming 3m\/5m/, "wide cards keep the full subtitle");
 });

@@ -52,6 +52,7 @@ export const CHART_DOCUMENT_SCHEMA = {
         opening_range: { type: "integer", enum: [15, 30], description: "Opening range in minutes." },
         settlement_zone: { type: "boolean", description: "Settlement zone around the settlement reference (turquoise)." },
         qqe: { type: "boolean", description: "QQE/MomoTV oscillator pane under the price plot (fixed 0-100 scale, bands 33/50/67; smoothed RSI + trailing band from lib/qqe-momo.ts; TradingView parity not claimed)." },
+        standard: { type: "boolean", description: "Indicator standard (Chris, 2026-12-25): default true — the parser fills vwap, vwap_bands, weekly_vwap, ema [20, 200], qqe and volume overlay for any layer key the document does not name; a named key (including false) is that layer's opt-out. false opts the whole picture out of the standard." },
         settlement_half_width: { ...price, description: "Half-width of the settlement zone in points." },
         ema: { type: "array", maxItems: 6, items: { type: "integer", minimum: 2, maximum: 400 }, description: "EMA periods, seeded from at least 3 periods of history before the window." },
         levels: { type: "array", maxItems: 50, description: "Either a canonical level { key } (pdh_globex, pdl_globex, pdh_rth, pdl_rth, onh, onl, pdc, week_high, ...) resolved at the chart's time, or your own { price, label, role }, which is labelled (agent) on the chart.", items: { oneOf: [
