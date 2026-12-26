@@ -157,7 +157,11 @@ export async function loadWarmup(loader: CandleLoader, doc: ChartDocument, from:
     prior = [...loaded.value.bars, ...prior];
     end -= cap;
     if (need.emaBars === 0 && prior.length > 0 && (weekOpen === undefined || prior[0].time <= weekOpen)) break;
-    if (need.emaBars > 0 && prior.length >= need.emaBars + 1 && (anchor === undefined || prior[0].time <= anchor)) break;
+    // Keep loading until the earliest anchor any series needs is covered: the EMA seed anchor
+    // alone is not enough when weekly VWAP also needs the week open (earlier on a Friday).
+    // The returned seedAnchor stays the EMA anchor; only the loading goes further back.
+    const earliest = Math.min(anchor ?? Infinity, weekOpen ?? Infinity);
+    if (need.emaBars > 0 && prior.length >= need.emaBars + 1 && (earliest === Infinity || prior[0].time <= earliest)) break;
   }
   return { ...selectWarmup(prior, from, need, anchor), seedAnchor: anchor ?? null };
 }

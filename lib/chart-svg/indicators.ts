@@ -60,12 +60,19 @@ export function selectWarmup(prior: readonly Candle[], firstVisible: number, nee
   if (need.emaBars > 0 && sorted.length > 0) starts.push(sessionOpenOf(sorted[Math.max(0, sorted.length - need.emaBars)].time));
   if ((need.qqeBars ?? 0) > 0 && sorted.length > 0) starts.push(sessionOpenOf(sorted[Math.max(0, sorted.length - (need.qqeBars ?? 0))].time));
   if (need.emaBars > 0 && anchor !== undefined) starts.push(anchor);
-  const from = anchor !== undefined && need.emaBars > 0 ? Math.min(anchor, ...(need.vwap ? [sessionOpenOf(firstVisible)] : [])) : Math.min(...starts);
-  const emaMet = need.emaBars === 0 || sorted.length >= need.emaBars;
-  const qqeMet = (need.qqeBars ?? 0) === 0 || sorted.length >= (need.qqeBars ?? 0);
-  const weekMet = weekOpen === undefined || (sorted.length > 0 && sorted[0].time <= weekOpen);
-  const vwapMet = !need.vwap || firstVisible <= sessionOpenOf(firstVisible) || (sorted.length > 0 && sorted[0].time <= sessionOpenOf(firstVisible));
-  return { bars: sorted.filter((b) => b.time >= from), complete: emaMet && qqeMet && weekMet && vwapMet };
+  // The slice starts at the earliest anchor any requested series needs: the week open stays
+  // alongside the EMA seed anchor, never replaced by it (a Friday EMA anchor is mid-week, and
+  // starting there silently drops Monday/Tuesday out of the weekly VWAP).
+  const from = Math.min(...starts);
+  const bars = sorted.filter((b) => b.time >= from);
+  // Coverage is judged on the bars each series actually receives (the returned slice), not on
+  // the unfiltered input: input that reaches Monday does not make the weekly series complete
+  // if the slice handed to it starts on Wednesday.
+  const emaMet = need.emaBars === 0 || bars.length >= need.emaBars;
+  const qqeMet = (need.qqeBars ?? 0) === 0 || bars.length >= (need.qqeBars ?? 0);
+  const weekMet = weekOpen === undefined || (bars.length > 0 && bars[0].time <= weekOpen);
+  const vwapMet = !need.vwap || firstVisible <= sessionOpenOf(firstVisible) || (bars.length > 0 && bars[0].time <= sessionOpenOf(firstVisible));
+  return { bars, complete: emaMet && qqeMet && weekMet && vwapMet };
 }
 
 export interface IndicatorCoverage {

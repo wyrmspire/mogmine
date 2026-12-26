@@ -1,10 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alignPointsToBars, computeSessionIndicators, openingRange, overnightVwap, SESSION_INDICATORS_CALC_VERSION, valueArea, weeklyVwap } from "../session-indicators.ts";
+import { alignPointsToBars, computeSessionIndicators, emaSeries, openingRange, overnightVwap, SESSION_INDICATORS_CALC_VERSION, valueArea, weeklyVwap } from "../session-indicators.ts";
 import { VWAP_CALC_VERSION } from "../chart-svg/indicators.ts";
 import { INDICATORS_CALC_VERSION } from "../agent/levels.ts";
 import { tradeSessionVwapReport, vwapBandsOnBars, vwapOnBars } from "../chart-indicators.ts";
-import { computeIndicators, selectWarmup } from "../chart-svg/indicators.ts";
+import { computeIndicators, seedAnchor, selectWarmup, warmupNeed } from "../chart-svg/indicators.ts";
+import { loadWarmup } from "../chart-svg/resolve.ts";
+import { createCandleLoader } from "../agent/candles.ts";
+import { YahooFinanceProvider } from "../market-data/yahoo.ts";
+import type { MarketDataProvider } from "../market-data/types.ts";
+import type { ChartDocument } from "../chart-svg/document.ts";
 import { equityIndexSessionBounds } from "../session.ts";
 import { computeEma200 } from "../ema.ts";
 import { parseChartDocument } from "../chart-svg/document.ts";
@@ -147,4 +152,77 @@ test("one computation layer: the inside-bar vs carry policy difference is explic
   assert.deepEqual(alignPointsToBars(points, bars, m, false).map((p) => p?.value ?? null), [100, null]);
   // Neither policy ever looks ahead: a bar closing before the point is known gets null.
   assert.deepEqual(alignPointsToBars(points, [{ time: globex - 5 * m }], 5 * m, true), [null]);
+});
+
+// Weekly VWAP vs EMA seed (board row weekly-vwap-ema-history; evidence
+// coordination/2026-12-25-2246-codex-chatgpt-nerdout57-chart-evidence.md): on a Friday 1m chart,
+// turning EMA 200 on must not drop Monday/Tuesday from the weekly VWAP. The EMA seed anchor for
+// 1m/200 is the Wednesday session open, so a warm-up that starts at the anchor loses the first
+// two sessions of the week while still reporting complete on the unfiltered input.
+test("weekly VWAP warm-up keeps the week open alongside the EMA seed anchor (Friday 1m)", async () => {
+  const sessionDates = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13"];
+  const priceFor = (date: string) => (date === "2026-11-09" || date === "2026-11-10" ? 50 : 100);
+  const week: Candle[] = [];
+  for (const date of sessionDates) {
+    const { open, close } = equityIndexSessionBounds(date);
+    for (let time = open; time < close; time += m) week.push(bar(time, priceFor(date), 10));
+  }
+  const mondayOpen = equityIndexSessionBounds("2026-11-09").open;
+  const fridayOpen = equityIndexSessionBounds("2026-11-13").open;
+  const visible = week.filter((b) => b.time >= fridayOpen).slice(0, 30);
+  const firstVisible = visible[0].time;
+  const prior = week.filter((b) => b.time < firstVisible);
+  const need = warmupNeed({ weekly_vwap: true, ema: [200] });
+  const anchor = seedAnchor(firstVisible, "1m", 200);
+  assert.equal(anchor, equityIndexSessionBounds("2026-11-11").open, "the 1m EMA 200 seed anchor is the Wednesday session open");
+
+  // With EMA on, the returned slice still starts at the week open and is honestly complete.
+  const withEma = selectWarmup(prior, firstVisible, need, anchor);
+  assert.equal(withEma.bars[0]?.time, mondayOpen);
+  assert.equal(withEma.complete, true);
+  // With EMA off, the same week is retained.
+  const withoutEma = selectWarmup(prior, firstVisible, warmupNeed({ weekly_vwap: true }));
+  assert.equal(withoutEma.bars[0]?.time, mondayOpen);
+  assert.equal(withoutEma.complete, true);
+
+  // Weekly centre and bands from the EMA-on slice match the full-week reference, and the EMA-off slice.
+  const reference = weeklyVwap([...prior, ...visible], m).at(-1)!;
+  const fromWithEma = weeklyVwap([...withEma.bars, ...visible], m).at(-1)!;
+  const fromWithoutEma = weeklyVwap([...withoutEma.bars, ...visible], m).at(-1)!;
+  assert.deepEqual(fromWithEma, reference);
+  assert.deepEqual(fromWithoutEma, reference);
+  assert.ok(reference.value < 100, "the reference really includes the 50-priced Monday/Tuesday bars");
+
+  // The EMA still matches its own anchor-seeded reference (the extra weekly history has decayed
+  // out of the seed by Friday: (1 - 2/201)^2760 is below 1e-11).
+  const anchorBars = prior.filter((b) => b.time >= anchor);
+  const emaReference = emaSeries([...anchorBars, ...visible], 200).slice(anchorBars.length).map((point) => point?.value ?? null);
+  const emaActual = computeIndicators(withEma.bars, visible, { ema: [200] }, true, "1m").ema[0].values;
+  assert.equal(emaActual.length, emaReference.length);
+  emaActual.forEach((value, i) => {
+    assert.ok(value !== null && emaReference[i] !== null, `ema bar ${i} present`);
+    assert.ok(Math.abs(value! - emaReference[i]!) < 1e-6, `ema bar ${i}: ${value} vs anchor reference ${emaReference[i]}`);
+  });
+
+  // Withholding Monday reports incomplete week coverage, judged on the returned slice.
+  const tuesdayOpen = equityIndexSessionBounds("2026-11-10").open;
+  const short = selectWarmup(prior.filter((b) => b.time >= tuesdayOpen), firstVisible, need, anchor);
+  assert.equal(short.bars[0]?.time, tuesdayOpen);
+  assert.equal(short.complete, false);
+
+  // loadWarmup keeps loading past the EMA anchor to the week open, and still reports the EMA
+  // anchor as the seed anchor.
+  const REAL = new YahooFinanceProvider();
+  const provider: MarketDataProvider = {
+    name: "yahoo_finance",
+    resolveProviderSymbol: (s: string) => REAL.resolveProviderSymbol(s),
+    supportsTickData: () => false,
+    async getCandles() { return week.map((b) => ({ ...b })); },
+  };
+  const loader = createCandleLoader({ provider, now: () => Date.parse("2026-12-01T12:00:00Z") });
+  const doc = { symbol: "MES", timeframe: "1m", layers: { weekly_vwap: true, ema: [200] } } as unknown as ChartDocument;
+  const loaded = await loadWarmup(loader, doc, firstVisible, need, "tok");
+  assert.equal(loaded.bars[0]?.time, mondayOpen);
+  assert.equal(loaded.complete, true);
+  assert.equal(loaded.seedAnchor, anchor);
 });
