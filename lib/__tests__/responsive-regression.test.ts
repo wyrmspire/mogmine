@@ -105,6 +105,8 @@ test("look debt: practice-review chart is mobile-designed, never a sideways desk
   // Chris 2026-12-16 22:54 CT: a horizontal-scroll chart is not a mobile chart.
   assert.doesNotMatch(studioCss, /\.studio-chart\{min-width:720px\}/);
   assert.doesNotMatch(studioCss, /\.studio-canvas\{overflow-x:auto\}/);
+  // The shared renderer writes a fixed pixel width. Without this rule a phone loses the price scale.
+  assert.match(studioCss, /\.studio-canvas svg\{display:block;width:100%;height:auto\}/);
   assert.match(practiceReview, /matchMedia\("\(max-width: 759px\)"\)/);
   assert.match(practiceReview, /mobile \? 400 : 1200/);
 });

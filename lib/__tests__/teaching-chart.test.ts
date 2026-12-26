@@ -30,3 +30,13 @@ test("the long lesson mirrors the short one through the same picture", () => {
   const svg = lessonPicture({ ...base, side: "long", revealed: false });
   assert.match(svg, /PDL/);
 });
+
+test("a blind picture carries nothing that names the setup, its side or its plan", () => {
+  const open = lessonPicture({ ...base, revealed: false });
+  const blind = lessonPicture({ ...base, revealed: false, blind: true });
+  const tells = /First obstacle|stop anchor|short|sweep|reclaim|entry|target|6002\.50|5967\.50|5976\.00/i;
+  assert.match(open, tells);
+  assert.doesNotMatch(blind, tells);
+  assert.match(blind, /PDH/);
+  assert.match(blind, /vwap/i);
+});
