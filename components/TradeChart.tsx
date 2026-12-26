@@ -5,6 +5,8 @@ import type { Ref, RefObject } from "react";
 import { PositionBoxPrimitive } from "./PositionBoxPrimitive";
 import { addVolumePane, paintVolumePane, type VolumeSeries } from "./VolumePane";
 import { SessionLevelsPrimitive, levelPillColumnPx } from "./SessionLevelsPrimitive";
+import { SessionMarksPrimitive } from "./SessionMarksPrimitive";
+import { sessionMarkTimes } from "@/lib/chart-svg/session-marks";
 import { DEFAULT_RIGHT_OFFSET_BARS, MIN_BAR_SPACING_PX, effectiveRightOffsetBars } from "@/lib/chart-chrome";
 import { LevelCard, levelHitForTick, selectExportLevelPills } from "./LevelCard";
 import { describeTrade } from "@/lib/describe";
@@ -128,6 +130,8 @@ interface Live {
   volumeSeries: VolumeSeries;
   primitive: PositionBoxPrimitive;
   levelsPrimitive: SessionLevelsPrimitive;
+  /** Session marks (open / noon / close) on the candle series. */
+  marksPrimitive: SessionMarksPrimitive;
   /** Labels of the pills drawn this frame: they size the `rightOffset` reserve (OD-55a). */
   levelLabels: string[];
   levelRightOffset: number;
@@ -415,6 +419,8 @@ export function TradeChart({ ref, trade, bars, timeframe, marks, levels = NO_LEV
     l.primitive.update(p.marks, t, p.neighbourTrades);
     const pills = p.levels.length ? levelPills(p.levels, tradeAnchors(tr), tr.symbol, tr.entry_price) : [];
     paintLevels(l, { levels: p.levels, theme: t, bars, timeframe: barTimeframe, trade: tr }, p.levelMode, pills);
+    // Session marks: the same open / noon / close lines the drawn pictures carry (PR #444), from the shared moments.
+    l.marksPrimitive.update(sessionMarkTimes(tr.symbol, bars, TIMEFRAME_MINUTES[barTimeframe] * 60_000), t, times);
     // Tap mode draws no pills, so only the breathing room applies (LB-6, F-10).
     l.levelLabels = p.levelMode === "tap" ? [] : pills.map((pill) => pill.label);
     applyLevelRightOffset(l);
@@ -504,7 +510,9 @@ export function TradeChart({ ref, trade, bars, timeframe, marks, levels = NO_LEV
         borderVisible: false, priceLineVisible: false, lastValueVisible: false,
         priceFormat: { type: "price", precision: 2, minMove: specFor(trade.symbol)?.tickSize ?? 0.01 },
       });
-      // Levels attach first so their rays sit under the Position Box.
+      // Session marks attach first (bottom z-order), then levels, so rays sit under the Position Box.
+      const marksPrimitive = new SessionMarksPrimitive();
+      series.attachPrimitive(marksPrimitive);
       const levelsPrimitive = new SessionLevelsPrimitive();
       series.attachPrimitive(levelsPrimitive);
       const primitive = new PositionBoxPrimitive();
@@ -525,7 +533,7 @@ export function TradeChart({ ref, trade, bars, timeframe, marks, levels = NO_LEV
       };
       const emaSeries = chart.addSeries(lwc.LineSeries, lineSeriesOpts);
       const state: Live = {
-        lwc, host, chart, series, volumeSeries, primitive, levelsPrimitive, levelLabels: [], levelRightOffset: DEFAULT_RIGHT_OFFSET_BARS,
+        lwc, host, chart, series, volumeSeries, primitive, levelsPrimitive, marksPrimitive, levelLabels: [], levelRightOffset: DEFAULT_RIGHT_OFFSET_BARS,
         vwapSeries, renderedVwap: null, vwapBandSeries, renderedVwapBands: null,
         emaSeries, renderedEma: null,
         fitRange: null, renderedBars: [], renderedTimeframe: null, extraBefore: 0, extraAfter: 0,
