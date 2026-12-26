@@ -78,7 +78,23 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
 
-  const top = doc.title ? 40 : 26;
+  // Header layout (chart-legend-overlaps-title): the legend shares the subtitle row only when
+  // both actually fit. At phone width (~380px) with VWAP + EMA + QQE on, the old code fell back
+  // to a shorter subtitle that still ran under the legend, so the two texts collided. Estimate
+  // the legend width from the requested layers (cant-tell labels included when that mode is on)
+  // and, when even the compact subtitle cannot fit beside it, give the legend its own header
+  // row and push the plot down by that row's height.
+  const legendNameEstimates: string[] = [];
+  if (layers.vwap || layers.vwap_bands) legendNameEstimates.push(options.requireFullSessionVwap ? "VWAP (cant-tell)" : "VWAP");
+  for (const period of layers.ema ?? []) legendNameEstimates.push(options.requireFullSessionVwap ? `EMA ${period} (cant-tell 000/000)` : `EMA ${period}`);
+  if (layers.qqe) legendNameEstimates.push("QQE");
+  const legendWEstimate = legendNameEstimates.reduce((sum, name) => sum + name.length * 6.4 + (options.compactHeader ? 40 : 30), 0);
+  const firstBar = bars[0];
+  const lastBar = bars[bars.length - 1];
+  const compactSubEstimate = bars.length ? `${symbol} · ${doc.timeframe} · ${ctParts(firstBar.time).hm}–${ctParts(lastBar.time).hm} CT` : "";
+  const legendOwnRow = legendWEstimate > 0 && bars.length > 0
+    && PAD_LEFT + 2 + compactSubEstimate.length * 6.05 + (doc.forming_bar_elapsed_minutes !== undefined ? 90 : 0) + 12 > (W - GUTTER) - legendWEstimate;
+  const top = (doc.title ? 40 : 26) + (legendOwnRow ? 16 : 0);
   const bottomAxis = 22;
   const left = PAD_LEFT;
   const right = W - GUTTER;
@@ -335,16 +351,18 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const compactSub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).hm}–${ctParts(last.time).hm} CT${formingNote}` : fullSub;
   const drillSub = `${symbol} · ${doc.timeframe}${formingNote ? ` · ${doc.forming_bar_elapsed_minutes} min in` : ""}`;
   const sub = options.compactHeader && n ? drillSub : left + 2 + fullSub.length * 6.05 + 12 <= right - legendW ? fullSub : compactSub;
+  const subY = doc.title ? 33 : 17;
+  const legendY = legendOwnRow ? subY + 16 : subY;
   const head = [
     doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
-    `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,
+    `<text x="${fx(left + 2)}" y="${subY}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,
   ];
   let lx = right;
   for (const [name, color, dash] of [...legend].reverse()) {
     const wText = name.length * 6.4;
     lx -= wText + (options.compactHeader ? 40 : 30);
-    head.push(`<line x1="${fx(lx)}" y1="${doc.title ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
-      + `<text x="${fx(lx + 23)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
+    head.push(`<line x1="${fx(lx)}" y1="${legendY - 4}" x2="${fx(lx + 18)}" y2="${legendY - 4}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
+      + `<text x="${fx(lx + 23)}" y="${legendY}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
   }
   const label = `${doc.title ? `${doc.title}. ` : ""}${symbol} ${doc.timeframe} chart, ${n} bars`;
   return [
