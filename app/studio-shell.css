@@ -151,3 +151,6 @@ body{background:var(--studio-canvas)}
 .swipe-card .studio-save-btn{scroll-margin-bottom:96px}
 .swipe-choices[role=group]{scroll-margin-bottom:96px;outline:0}
 .swipe-status{scroll-margin-top:calc(var(--pinned-top) + 4px)}
+/* The swipe trainer on its own: no top bar, tabs or dock. */
+.shell-focus{--pinned-top:env(safe-area-inset-top);padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 12px)}
+.shell-focus-back{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;color:var(--text-muted);font-size:.8125rem}

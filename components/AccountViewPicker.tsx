@@ -9,6 +9,7 @@ import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { resolveWorkspaceViews } from "@/lib/prefs-sanitize";
 import { DEFAULT_WORKSPACE_WRITE_TARGETS, resolveActiveWriteAccount } from "@/lib/workspace-state";
 
+/** Which accounts' trades this screen shows. Only on the screens that use it (Today, Trades, Review, Playbooks), never in the top bar. */
 export function AccountViewPicker() {
   const store = useAccounts();
   const prefs = usePrefs();
@@ -31,6 +32,8 @@ export function AccountViewPicker() {
   const writeTargets = prefs.writeAccountByWorkspace ?? DEFAULT_WORKSPACE_WRITE_TARGETS;
   const writeAccount = resolveActiveWriteAccount(workspace, writeTargets, allAccounts);
   const unavailableTarget = Boolean(writeTargets[workspace] && !writeAccount);
+  // One account and nothing filtered or missing: there is no choice to make.
+  if (accounts.length < 2 && view === preset && !unavailableTarget) return null;
 
   function changeView(next: AccountView) {
     const current = getPrefs();
@@ -52,7 +55,7 @@ export function AccountViewPicker() {
   }
 
   return (
-    <div key={workspace} style={{ minWidth: 0 }}>
+    <div key={workspace} className="account-view-row">
       <button type="button" className="btn-secondary account-view-button" aria-haspopup="dialog"
         aria-label={`Account read view: ${label}`} onClick={() => dialog.current?.showModal()}
         style={{ minHeight: 44, minWidth: 44, maxWidth: "100%", overflow: "visible", textOverflow: "clip", whiteSpace: "normal", overflowWrap: "break-word", lineHeight: 1.2, paddingBlock: 6 }}>

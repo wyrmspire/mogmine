@@ -86,7 +86,7 @@ function TodayView() {
   const isReplayTrade = (trade: TradeRecord) => Boolean(trade.account_id && replayAccountIds.has(trade.account_id));
 
   const realTrades = journal.trades.filter((trade) => !trade.is_sample);
-  // The header's account view decides what Today shows: one account, several, all real (default) or all.
+  // The account view (AccountViewPicker) decides what Today shows: one account, several, all real (default) or all.
   const view = prefs.accountView ?? "real";
   const viewKind = resolveAccountView(view, accounts.accounts).kind;
   const liveTrades = filterToAccountView(realTrades, accounts.accounts, view);
