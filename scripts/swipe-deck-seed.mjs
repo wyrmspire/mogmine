@@ -50,6 +50,7 @@ export function computeDeckVersion(manifest) {
       session_date: c.session_date ?? null,
       story: c.story ?? null,
       picture_sha256: c.picture_sha256,
+      ...(c.wide_picture_sha256 ? { wide_picture_sha256: c.wide_picture_sha256 } : {}),
     })),
   });
   return createHash("sha256").update(canonical, "utf8").digest("hex");
@@ -81,6 +82,9 @@ export async function loadDeck(deckFile) {
     const resolved = path.resolve(base, card.picture);
     const bytes = await readFile(resolved).catch(() => { throw new Error(`card '${card.card_id}' picture not resolvable: ${card.picture}`); });
     if (!(await stat(resolved)).isFile()) throw new Error(`card '${card.card_id}' picture is not a file`);
+    // Optional: the same moment zoomed out, stored in the card's wide_attachment_id.
+    const widePath = typeof card.wide_picture === "string" && card.wide_picture ? path.resolve(base, card.wide_picture) : null;
+    const wide = widePath && await readFile(widePath).catch(() => { throw new Error(`card '${card.card_id}' picture not resolvable: ${card.wide_picture}`); });
     cards.push({
       card_id: card.card_id, caption: card.caption,
       session_date: typeof card.session_date === "string" ? card.session_date : null,
@@ -88,6 +92,7 @@ export async function loadDeck(deckFile) {
       picture_file: path.basename(resolved), picture_path: resolved,
       picture_sha256: createHash("sha256").update(bytes).digest("hex"),
       picture_byte_size: bytes.length,
+      ...(wide ? { wide_picture_path: widePath, wide_picture_sha256: createHash("sha256").update(wide).digest("hex") } : {}),
     });
   }
   const manifest = { deck_id: deck.deck_id, deck_kind: deck.deck_kind, question: deck.question, verdicts: deck.verdicts, reason_required_on: deck.reason_required_on, cards };
@@ -182,10 +187,9 @@ if (isMain) {
 
   await rest("mogmine_swipe_decks", [{ user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, deck_kind: deck.deck_kind, question: deck.question, verdicts: deck.verdicts, reason_required_on: deck.reason_required_on, card_count: deck.cards.length }]);
 
-  const cardRows = [];
-  for (const [i, card] of deck.cards.entries()) {
-    const bytes = await readFile(card.picture_path);
-    const id = deterministicUuid(`${deck.deck_id}:${deck.deck_version}:${card.card_id}:phone`);
+  const upload = async (card, file, slot) => {
+    const bytes = await readFile(file);
+    const id = deterministicUuid(`${deck.deck_id}:${deck.deck_version}:${card.card_id}:${slot}`);
     const common = { owner_type: "swipe_decks", owner_id: `${deck.deck_id}:${deck.deck_version}`, id, mime_type: "image/png", byte_size: bytes.length, captured_at: new Date().toISOString() };
     let begun;
     try {
@@ -199,16 +203,26 @@ if (isMain) {
     }
     if (begun.status !== "ready") {
       const put = await fetch(`${supabaseUrl}/storage/v1/object/upload/sign/${begun.bucket}/${begun.path}?token=${begun.signed_token ?? begun.token ?? ""}`, { method: "PUT", headers: { "content-type": "image/png", "x-upsert": "false" }, body: bytes });
-      if (!put.ok) throw new Error(`signed upload for ${card.picture_file} failed (${put.status})`);
+      if (!put.ok) throw new Error(`signed upload for ${path.basename(file)} failed (${put.status})`);
     }
-    const confirmed = await agentPost("/api/v1/attachments/confirm", { ...common, label: card.caption });
+    return (await agentPost("/api/v1/attachments/confirm", { ...common, label: card.caption })).attachment_id;
+  };
+
+  const cardRows = [];
+  for (const [i, card] of deck.cards.entries()) {
+    const attachmentId = await upload(card, card.picture_path, "phone");
+    let wideId = null;
+    if (card.wide_picture_path) {
+      await sleepMs(seedDelayMs);
+      wideId = await upload(card, card.wide_picture_path, "wide");
+    }
     cardRows.push({
       user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, card_id: card.card_id,
       card_order: i, caption: card.caption, session_date: card.session_date, story: card.story,
       picture_file: card.picture_file, picture_sha256: card.picture_sha256, picture_byte_size: card.picture_byte_size,
-      attachment_id: confirmed.attachment_id,
+      attachment_id: attachmentId, wide_attachment_id: wideId,
     });
-    console.log(`${card.card_id} -> attachment ${confirmed.attachment_id}`);
+    console.log(`${card.card_id} -> attachment ${attachmentId}${wideId ? ` and ${wideId}` : ""}`);
     await sleepMs(seedDelayMs);
   }
   await rest("mogmine_swipe_cards", cardRows);

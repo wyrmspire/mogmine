@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { computeDeckVersion } from "../swipe-deck-import.ts";
+// @ts-expect-error — plain .mjs script with no types
+import { computeDeckVersion as seedVersion } from "../../scripts/swipe-deck-seed.mjs";
 import type { SwipeDeckImportManifest } from "../swipe-deck-import.ts";
 
 const manifest = (over: Partial<SwipeDeckImportManifest> = {}): Omit<SwipeDeckImportManifest, "deck_version"> => ({
@@ -38,4 +40,12 @@ test("changing a picture hash changes the deck version", () => {
 
 test("changing the question changes the deck version", () => {
   assert.notEqual(computeDeckVersion(manifest()), computeDeckVersion(manifest({ question: "A different question?" })));
+});
+
+test("a zoomed-out picture changes the version, a deck without one keeps its old version, and the seed script agrees", () => {
+  const m = manifest();
+  const wide = manifest({ cards: [{ ...m.cards[0], wide_picture_sha256: "d".repeat(64) }, m.cards[1]] });
+  assert.notEqual(computeDeckVersion(m), computeDeckVersion(wide));
+  for (const deck of [m, wide]) assert.equal(seedVersion(deck), computeDeckVersion(deck));
+  assert.equal(computeDeckVersion(m), "1339e720a30d53d069e86c470620421e33b99905f4620c258d2550568c73d637");
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { callProblem, callReason, isCallDeck, isPriceTap, parseCallReason, priceAt, readCallCaption, shareOf } from "../swipe-call.ts";
+import { callProblem, callReason, isCallDeck, isPriceTap, lineAt, parseCallReason, priceAt, readCallCaption, shareOf } from "../swipe-call.ts";
 
 const caption = "MES 5-minute candles up to 09:40 Central. [scale 0.05 0.65 7600.00 7540.00 7570.25]";
 
@@ -32,4 +32,22 @@ test("a take needs a stop and target on opposite sides, and reads back", () => {
   assert.equal(parseCallReason("I like it"), null);
   assert.equal(isCallDeck({ deck_id: "calls-v1" }), true);
   assert.equal(isCallDeck({ deck_id: "failed-breakouts-v1" }), false);
+});
+
+test("a card with a zoomed-out picture carries both scales, and neither shows in the words", () => {
+  const read = readCallCaption("Up to 09:40. [wide 0.05 0.65 7700.00 7500.00] [scale 0.05 0.65 7600.00 7540.00 7570.25]");
+  assert.equal(read.words, "Up to 09:40.");
+  assert.deepEqual(read.wide, { top: 0.05, bottom: 0.65, high: 7700, low: 7500, last: 7570.25 });
+  assert.equal(read.scale!.high, 7600);
+  assert.equal(readCallCaption(caption).wide, null);
+  assert.equal(readCallCaption("x [wide 0.9 0.1 7700.00 7500.00] [scale 0.05 0.65 7600.00 7540.00 7570.25]").wide, null);
+  // The same price sits in a different place on each picture, and reads back the same from either.
+  for (const scale of [read.wide!, read.scale!]) assert.equal(priceAt(scale, shareOf(scale, 7585.5)), 7585.5);
+});
+
+test("a price off the picture waits at its edge with an arrow", () => {
+  const scale = readCallCaption(caption).scale!;
+  assert.deepEqual(lineAt(scale, 7650), { share: 0.05, off: " ↑" });
+  assert.deepEqual(lineAt(scale, 7500), { share: 0.65, off: " ↓" });
+  assert.equal(lineAt(scale, 7570).off, "");
 });

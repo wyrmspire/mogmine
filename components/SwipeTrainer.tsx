@@ -33,6 +33,7 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
   const [reason, setReason] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [zoomedOut, setZoomedOut] = useState(false);
   const start = useRef<{ x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
   const reasonBox = useRef<HTMLTextAreaElement>(null);
@@ -45,7 +46,20 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
     submit.current?.scrollIntoView({ block: "nearest" });
   }, [reasonOpen]);
   const labels = call ? CALL_VERDICT_LABELS : SWIPE_VERDICT_LABELS;
-  const { words: caption, scale } = readCallCaption(card.caption);
+  const { words: caption, scale, wide } = readCallCaption(card.caption);
+  // Zooming needs the second picture and its price scale. Without both, the card is the one picture it always was.
+  const far = call && card.wide && wide ? { picture: card.wide, scale: wide } : null;
+  const shown = far && zoomedOut ? far.picture : card.picture;
+  const alt = `${caption}. ${card.story?.split("\n")[0] ?? ""}`;
+  // Beside the buttons, never over the chart: a tap near a button on the chart can land on the button.
+  const zoom = far && (
+    <button type="button" className="swipe-zoom" aria-pressed={zoomedOut}
+      onClick={() => setZoomedOut((now) => !now)}>
+      {zoomedOut ? "Zoom in" : "Zoom out"}
+    </button>
+  );
+  const farSrc = far?.picture.src;
+  useEffect(() => { if (farSrc) new Image().src = farSrc; }, [farSrc]);
 
   // Event times share the clock of performance.now().
   const settled = (state: SwipePictureState, at: number) => {
@@ -89,7 +103,7 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
         if (verdict) choose(verdict);
       }}>
       {reasonOpen && call && scale ? (
-        <SwipeCallForm scale={scale} src={card.picture.src} alt={`${caption}. ${card.story ?? ""}`} saving={saving}
+        <SwipeCallForm scale={far && zoomedOut ? far.scale : scale} src={shown.src} alt={alt} zoom={zoom} saving={saving}
           onSave={(words) => void save("something_here", words)} onBack={() => setReasonOpen(false)} />
       ) : picture === "failed" ? (
         <>
@@ -98,13 +112,14 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
         </>
       ) : (
         <picture>
-          {card.wide && <source media="(min-width: 760px)" srcSet={card.wide.src} width={card.wide.width} height={card.wide.height} />}
-          <img className="studio-shot" src={card.picture.src} width={card.picture.width} height={card.picture.height}
-            alt={`${caption}. ${card.story ?? ""}`} draggable={false}
+          {card.wide && !call && <source media="(min-width: 760px)" srcSet={card.wide.src} width={card.wide.width} height={card.wide.height} />}
+          <img className="studio-shot" src={shown.src} width={shown.width} height={shown.height}
+            alt={alt} draggable={false}
             onLoad={(event) => settled("ready", event.timeStamp)} onError={(event) => settled("failed", event.timeStamp)} />
         </picture>
       )}
-      <p className="studio-note">{card.story ?? caption}</p>
+      {/* A call card's note runs to a premarket plan, so it sits under the buttons and never pushes them off a phone. */}
+      {!call && <p className="studio-note">{card.story ?? caption}</p>}
       {reasonOpen && call && scale ? null : reasonOpen ? (
         <form className="studio-read" onSubmit={(event) => { event.preventDefault(); if (reason.trim()) void save("something_here", reason); }}>
           <label htmlFor="swipe-reason">What do you see?</label>
@@ -114,7 +129,7 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
           <button type="button" className="studio-quiet-btn" disabled={saving} onClick={() => setReasonOpen(false)}>Go back</button>
         </form>
       ) : (
-        <div className="studio-decisions swipe-choices">
+        <div className={`studio-decisions swipe-choices${zoom ? " with-zoom" : ""}`}>
           {(["nothing_here", "something_here", "cant_tell"] as const).map((verdict) => (
             <button key={verdict} type="button" disabled={saving || !swipeVerdictAllowed(verdict, picture)} onClick={(event) => tap(verdict, event.timeStamp)}>
               {verdict === "nothing_here" && <span aria-hidden="true">← </span>}
@@ -122,9 +137,11 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
               {verdict === "something_here" && <span aria-hidden="true"> →</span>}
             </button>
           ))}
+          {zoom}
         </div>
       )}
       {problem && <p role="alert" className="swipe-problem">{problem}</p>}
+      {call && <p className="studio-note">{card.story ?? caption}</p>}
     </article>
   );
 }

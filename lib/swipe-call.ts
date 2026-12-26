@@ -14,14 +14,26 @@ export interface CallScale { top: number; bottom: number; high: number; low: num
 export type CallPart = "stop" | "target" | "entry";
 export interface Call { entry: number; stop: number | null; target: number | null }
 
+/** The zoomed-out picture's scale, written just before the main one. */
+const WIDE = / \[wide ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)\]$/;
 const SCALE = / \[scale ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)\]$/;
 
-export function readCallCaption(caption: string): { words: string; scale: CallScale | null } {
+function soundScale(parts: readonly string[]): CallScale | null {
+  const [top, bottom, high, low, last] = parts.map(Number);
+  return [top, bottom, high, low, last].every(Number.isFinite) && top >= 0 && bottom > top && bottom <= 1 && high > low
+    ? { top, bottom, high, low, last } : null;
+}
+
+export function readCallCaption(caption: string): { words: string; scale: CallScale | null; wide: CallScale | null } {
   const found = SCALE.exec(caption);
-  if (!found) return { words: caption, scale: null };
-  const [top, bottom, high, low, last] = found.slice(1).map(Number);
-  const sound = [top, bottom, high, low, last].every(Number.isFinite) && top >= 0 && bottom > top && bottom <= 1 && high > low;
-  return { words: caption.slice(0, found.index), scale: sound ? { top, bottom, high, low, last } : null };
+  if (!found) return { words: caption, scale: null, wide: null };
+  const before = caption.slice(0, found.index);
+  const zoomed = WIDE.exec(before);
+  return {
+    words: zoomed ? before.slice(0, zoomed.index) : before,
+    scale: soundScale(found.slice(1)),
+    wide: zoomed ? soundScale([...zoomed.slice(1), found[5]]) : null,
+  };
 }
 
 export const toTick = (price: number) => Math.round(price / CALL_TICK) * CALL_TICK;
@@ -31,6 +43,12 @@ export const priceAt = (scale: CallScale, share: number) =>
 /** Where a price sits, as a share of the picture's height. */
 export const shareOf = (scale: CallScale, price: number) =>
   scale.top + ((scale.high - price) / (scale.high - scale.low)) * (scale.bottom - scale.top);
+/** Where a line is drawn. A price off this picture waits at its edge, with an arrow, until he zooms out. */
+export function lineAt(scale: CallScale, price: number): { share: number; off: "" | " ↑" | " ↓" } {
+  const share = shareOf(scale, price);
+  if (share < scale.top) return { share: scale.top, off: " ↑" };
+  return share > scale.bottom ? { share: scale.bottom, off: " ↓" } : { share, off: "" };
+}
 /** A tap below the price area (on the volume or QQE panels) is not a price. */
 export const isPriceTap = (scale: CallScale, share: number) => share >= 0 && share <= scale.bottom;
 
