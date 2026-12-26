@@ -15,6 +15,8 @@ import { TIMEFRAME_MINUTES } from "../trades.ts";
 import type { Candle } from "../trades.ts";
 
 export interface LayerCtx {
+  /** Level roles that get a price tag on the axis. Absent: all of them. */
+  pillRoles?: readonly LevelRole[];
   t: SvgTheme;
   symbol: string;
   /** Plot rectangle (price pane). Marks are clipped to it. */
@@ -299,16 +301,18 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
     if (nameCentres[i] !== null) names.push(`<text x="${fx(spans[i][1] - 6)}" y="${fx(nameCentres[i]! + 2.5)}" text-anchor="end" font-size="8" font-weight="400" fill="${color}" fill-opacity="0.75" ${HALO(t)}>${esc(levelName(l))}</text>`);
   });
   // Pills: keep 15 px apart by pushing down, then clamp back up from the bottom edge. Deterministic.
-  const ys = visible.map((l) => c.y(l.price));
+  // Price tags only for the roles asked for; every level keeps its line and name.
+  const tagged = c.pillRoles ? visible.filter((l) => c.pillRoles!.includes(l.role)) : visible;
+  const ys = tagged.map((l) => c.y(l.price));
   for (let i = 1; i < ys.length; i += 1) ys[i] = Math.max(ys[i], ys[i - 1] + 15);
   if (ys.length > 0) ys[ys.length - 1] = Math.min(ys[ys.length - 1], c.bottom + 6);
   for (let i = ys.length - 2; i >= 0; i -= 1) ys[i] = Math.min(ys[i], ys[i + 1] - 15);
-  const pills = visible.map((l, i) => {
+  const pills = tagged.map((l, i) => {
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     return `<rect x="${fx(c.right + 2)}" y="${fx(ys[i] - 7)}" width="${fx(c.gutter - 4)}" height="14" rx="3" fill="${color}"/>`
       + `<text x="${fx(c.right + c.gutter / 2)}" y="${fx(ys[i] + 3.5)}" text-anchor="middle" font-size="10" font-weight="700" font-family="${t.mono}" fill="${t.pillText}">${esc(formatPrice(l.price, c.symbol))}</text>`;
   });
-  const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(visible[i].price)) > 1).length + nameDisplaced;
+  const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(tagged[i].price)) > 1).length + nameDisplaced;
   return {
     linesSvg: rays.length ? `<g class="level-lines" clip-path="url(#mm-plot)">${rays.join("")}</g>` : "",
     svg: rays.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}</g>` : "",

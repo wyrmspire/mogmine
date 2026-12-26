@@ -11,13 +11,19 @@ import {
   type SwipePictureState, type SwipeTrainerCard, type SwipeTrainerDeck, type SwipeVerdict,
 } from "@/lib/swipe-trainer";
 import { SWIPE_DEMO_DECK } from "@/lib/swipe-trainer-demo";
+import { CALL_VERDICT_LABELS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
+import { SwipeCallForm } from "@/components/SwipeCallForm";
 import { openBrowserSwipeSource, type SwipeAnswerStore, type SwipeSource } from "@/lib/swipe-trainer-durable";
 import { createSwipeTrainerStore, useSwipeTrainer, type SwipeSaveResult } from "@/lib/swipe-trainer-store";
 
 const demoStore = createSwipeTrainerStore(SWIPE_DEMO_DECK);
+/** Cards whose picture already got one automatic reload, so a picture that is really gone cannot loop. */
+const reloadedFor = new Set<string>();
 
-function SwipeCard({ card, onAnswer, onReload }: {
+function SwipeCard({ card, call, onAnswer, onReload }: {
   card: SwipeTrainerCard;
+  /** A call deck asks pass or take, and a take is tapped on the chart. */
+  call: boolean;
   onAnswer: (verdict: SwipeVerdict, reason?: string) => SwipeSaveResult | Promise<SwipeSaveResult>;
   /** Fetches the deck again, with fresh picture links. */
   onReload?: () => void;
@@ -31,10 +37,23 @@ function SwipeCard({ card, onAnswer, onReload }: {
   const shownAt = useRef(0);
   const reasonBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { shownAt.current = performance.now(); }, []);
-  useEffect(() => { if (reasonOpen) reasonBox.current?.focus(); }, [reasonOpen]);
+  const submit = useRef<HTMLButtonElement>(null);
+  // Bring Save above the bottom bar, then give the box the focus without scrolling away from it.
+  useEffect(() => {
+    if (!reasonOpen) return;
+    reasonBox.current?.focus({ preventScroll: true });
+    submit.current?.scrollIntoView({ block: "nearest" });
+  }, [reasonOpen]);
+  const labels = call ? CALL_VERDICT_LABELS : SWIPE_VERDICT_LABELS;
+  const { words: caption, scale } = readCallCaption(card.caption);
 
   // Event times share the clock of performance.now().
-  const settled = (state: SwipePictureState, at: number) => { shownAt.current = at; setPicture(state); };
+  const settled = (state: SwipePictureState, at: number) => {
+    shownAt.current = at;
+    setPicture(state);
+    // Picture links last an hour, and a long sitting outlives them: fetch fresh ones once.
+    if (state === "failed" && onReload && !reloadedFor.has(card.card_id)) { reloadedFor.add(card.card_id); onReload(); }
+  };
   const save = async (verdict: SwipeVerdict, words?: string) => {
     if (saving) return;
     setSaving(true);
@@ -69,7 +88,10 @@ function SwipeCard({ card, onAnswer, onReload }: {
         });
         if (verdict) choose(verdict);
       }}>
-      {picture === "failed" ? (
+      {reasonOpen && call && scale ? (
+        <SwipeCallForm scale={scale} src={card.picture.src} alt={`${caption}. ${card.story ?? ""}`} saving={saving}
+          onSave={(words) => void save("something_here", words)} onBack={() => setReasonOpen(false)} />
+      ) : picture === "failed" ? (
         <>
           <p role="status" className="swipe-missing">This picture did not load, so there is nothing to judge. {onReload ? "Load it again, or choose" : "Choose"} Can&apos;t tell to move on.</p>
           {onReload && <button type="button" className="studio-quiet-btn" onClick={onReload}>Load it again</button>}
@@ -78,17 +100,17 @@ function SwipeCard({ card, onAnswer, onReload }: {
         <picture>
           {card.wide && <source media="(min-width: 760px)" srcSet={card.wide.src} width={card.wide.width} height={card.wide.height} />}
           <img className="studio-shot" src={card.picture.src} width={card.picture.width} height={card.picture.height}
-            alt={`${card.caption}. ${card.story ?? ""}`} draggable={false}
+            alt={`${caption}. ${card.story ?? ""}`} draggable={false}
             onLoad={(event) => settled("ready", event.timeStamp)} onError={(event) => settled("failed", event.timeStamp)} />
         </picture>
       )}
-      <p className="studio-note">{card.story ?? card.caption}</p>
-      {reasonOpen ? (
+      <p className="studio-note">{card.story ?? caption}</p>
+      {reasonOpen && call && scale ? null : reasonOpen ? (
         <form className="studio-read" onSubmit={(event) => { event.preventDefault(); if (reason.trim()) void save("something_here", reason); }}>
           <label htmlFor="swipe-reason">What do you see?</label>
           <textarea id="swipe-reason" ref={reasonBox} rows={3} maxLength={SWIPE_REASON_MAX} value={reason}
             placeholder="Your own words" onChange={(event) => setReason(event.target.value)} />
-          <button type="submit" className="studio-save-btn" disabled={saving || !reason.trim()}>{saving ? "Saving…" : "Save: something here"}</button>
+          <button ref={submit} type="submit" className="studio-save-btn" disabled={saving || !reason.trim()}>{saving ? "Saving…" : "Save: something here"}</button>
           <button type="button" className="studio-quiet-btn" disabled={saving} onClick={() => setReasonOpen(false)}>Go back</button>
         </form>
       ) : (
@@ -96,7 +118,7 @@ function SwipeCard({ card, onAnswer, onReload }: {
           {(["nothing_here", "something_here", "cant_tell"] as const).map((verdict) => (
             <button key={verdict} type="button" disabled={saving || !swipeVerdictAllowed(verdict, picture)} onClick={(event) => tap(verdict, event.timeStamp)}>
               {verdict === "nothing_here" && <span aria-hidden="true">← </span>}
-              {SWIPE_VERDICT_LABELS[verdict]}
+              {labels[verdict]}
               {verdict === "something_here" && <span aria-hidden="true"> →</span>}
             </button>
           ))}
@@ -116,6 +138,8 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
   unseeded?: boolean;
 }) {
   const real = onReload !== undefined;
+  const call = isCallDeck(deck);
+  const labels = call ? CALL_VERDICT_LABELS : SWIPE_VERDICT_LABELS;
   const { hydrated, judgments } = useSwipeTrainer(store);
   const [lastCardId, setLastCardId] = useState<string | null>(null);
   const [undoFailed, setUndoFailed] = useState(false);
@@ -125,6 +149,10 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
   // Fetch the following picture early, so the next card opens without a wait.
   const upcoming = next ? deck.cards[next.index + 1]?.picture.src : undefined;
   useEffect(() => { if (real && upcoming) new Image().src = upcoming; }, [real, upcoming]);
+  // A call deck is long: each new card starts with its count, Undo, chart and buttons on screen.
+  const status = useRef<HTMLDivElement>(null);
+  const nextId = next?.card.card_id;
+  useEffect(() => { if (call && hydrated && nextId) status.current?.scrollIntoView({ block: "start" }); }, [call, hydrated, nextId]);
   const undo = async (cardId: string) => {
     const undone = await store.undo(cardId);
     setUndoFailed(!undone);
@@ -139,9 +167,9 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
       </header>
       {unseeded && <p role="status" className="studio-note">There is no real deck for this sign-in, so these are made-up practice charts.</p>}
       {hydrated && (
-        <div className="swipe-status" role="status">
+        <div ref={status} className="swipe-status" role="status">
           <span className="studio-count">{next ? `Card ${next.index + 1} of ${total}` : "Finished"}</span>
-          {last && <span className="swipe-last">{`Saved: ${SWIPE_VERDICT_LABELS[last.verdict].toLowerCase()}`}</span>}
+          {last && <span className="swipe-last">{`Saved: ${labels[last.verdict].toLowerCase()}`}</span>}
           {last && <button type="button" className="studio-quiet-btn" onClick={() => void undo(last.card_id)}>Undo</button>}
         </div>
       )}
@@ -149,7 +177,7 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
       {!hydrated ? (
         <p className="studio-note" role="status">Loading the cards…</p>
       ) : next ? (
-        <SwipeCard key={next.card.card_id} card={next.card} onReload={onReload} onAnswer={async (verdict, reason) => {
+        <SwipeCard key={next.card.card_id} card={next.card} call={call} onReload={onReload} onAnswer={async (verdict, reason) => {
           const result = await store.answer({ card_id: next.card.card_id, verdict, reason });
           if (result === "saved") { setLastCardId(next.card.card_id); setUndoFailed(false); }
           return result;
@@ -165,7 +193,7 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
         </section>
       )}
       <p className="studio-honesty">
-        Swipe right for something here, left for nothing here, or use the buttons. {real ? `Answers are saved to your account. Deck ${deck.deck_id}, version ${deck.deck_version.slice(0, 8)}.` : "Answers stay on this device."}
+        Swipe right {call ? "to take, left to pass" : "for something here, left for nothing here"}, or use the buttons. {real ? `Answers are saved to your account. Deck ${deck.deck_id}, version ${deck.deck_version.slice(0, 8)}.` : "Answers stay on this device."}
       </p>
     </div>
   );
