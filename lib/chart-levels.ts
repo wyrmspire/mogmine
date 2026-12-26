@@ -88,6 +88,26 @@ export function levelColorSlot(role: LevelRole, names: string): LevelColorSlot {
   return "neutral";
 }
 
+const SETTLEMENT_NAME = /\b(settle|settlement)\b(?!\s*\(?proxy)/i;
+const SETTLEMENT_STAND_IN = /\b(pdc|settlement proxy)\b/i;
+
+export interface OffScaleSettlement { price: number; direction: "above" | "below"; approximate: boolean }
+
+/**
+ * Settlement when the price scale does not reach it, or null when it is on the chart or not known (Chris,
+ * 2026-12-26: a small arrow on the price scale, top or bottom). A level named settlement is used first; PDC only
+ * stands in when there is none, and is marked approximate because it may be a plain prior close. The 3 PM close
+ * is not a settlement. With several, the one nearest the scale. Shared by the drawn picture and the live chart.
+ */
+export function offScaleSettlement(levels: readonly { price: number; names: string }[], low: number, high: number): OffScaleSettlement | null {
+  const named = levels.filter((l) => SETTLEMENT_NAME.test(l.names));
+  const pool = named.length ? named : levels.filter((l) => SETTLEMENT_STAND_IN.test(l.names));
+  if (!pool.length || pool.some((l) => l.price >= low && l.price <= high)) return null;
+  const gap = (price: number) => Math.max(low - price, price - high);
+  const { price } = pool.reduce((best, l) => (gap(l.price) < gap(best.price) ? l : best));
+  return { price, direction: price > high ? "above" : "below", approximate: named.length === 0 };
+}
+
 /** One line per exact price, highest first. Levels at the same tick share one label. */
 export function levelLines(levels: readonly LineSource[], referencePrice: number, symbol: string): LevelLine[] {
   const byTick = new Map<number, LineSource[]>();

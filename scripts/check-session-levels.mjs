@@ -9,14 +9,29 @@ import fixture from "../fixtures/levelsets/MES-2026-11-12.json" with { type: "js
 import { computeLevelsFromInputs } from "../lib/levels.ts";
 import { levelLines, levelPills } from "../lib/chart-levels.ts";
 
-const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const transpile = (source) => ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 
-const labelStack = transpile(read("../lib/label-stack.ts"));
-const levelHitTest = transpile(read("../lib/level-hit-test.ts"));
-const levelsPainter = transpile(read("../components/SessionLevelsPrimitive.ts"));
+// The painter and every module it loads, found by following its imports, so a new import cannot break this check.
+const sources = {};
+const collect = (url) => {
+  if (sources[url]) return;
+  const code = transpile(readFileSync(new URL(url), "utf8"));
+  sources[url] = { code, needs: {} };
+  for (const [, path] of code.matchAll(/require\("([^"]+)"\)/g)) {
+    const next = new URL(path.startsWith("@/") ? `../${path.slice(2)}` : path, path.startsWith("@/") ? import.meta.url : url).href;
+    sources[url].needs[path] = next;
+    collect(next);
+  }
+};
+const painterUrl = new URL("../components/SessionLevelsPrimitive.ts", import.meta.url).href;
+collect(painterUrl);
+const bundle = `const factories = {${Object.entries(sources).map(([url, { code, needs }]) =>
+  `${JSON.stringify(url)}: [${JSON.stringify(needs)}, function (require, exports, module) {${code}\n}]`).join(",\n")}};
+  const loaded = {};
+  const load = (url) => { if (!loaded[url]) { const module = loaded[url] = { exports: {} }; const [needs, run] = factories[url]; run((path) => load(needs[path]), module.exports, module); } return loaded[url].exports; };
+  const exports = load(${JSON.stringify(painterUrl)});`.replaceAll("</script", "<\\/script");
 const lightweightCharts = fileURLToPath(new URL(
   "../node_modules/lightweight-charts/dist/lightweight-charts.standalone.production.js", import.meta.url,
 ));
@@ -39,13 +54,7 @@ try {
   writeFileSync(html, `<!doctype html><meta charset="utf-8"><pre id="result"></pre><div id="chart"></div>
     <script src="${pathToFileURL(lightweightCharts)}"></script>
     <script>
-      // Modules the painter requires. The real formatter pulls in trades.ts; MES prints two decimals, which is all this paints.
-      const modules = {
-        "../lib/label-stack.ts": (() => { const exports = {}; ${labelStack}; return exports; })(),
-        "../lib/level-hit-test.ts": (() => { const exports = {}; ${levelHitTest}; return exports; })(),
-        "../lib/format.ts": { formatPrice: (value) => value.toFixed(2) },
-      };
-      const require = (path) => modules[path]; const exports = {}; ${levelsPainter}</script>
+      ${bundle}</script>
     <script>
     const result = document.querySelector("#result");
     try {
@@ -73,7 +82,7 @@ try {
       const theme = {
         profit: "#10b981", risk: "#ef4444", profitText: "#34d399", lossText: "#ff6f7a",
         textPrimary: "#f4f5f7", textMuted: "#8e95a9", surface: "#0d0f17", elevated: "#141824",
-        boxOpacity: 0.28,
+        boxOpacity: 0.28, chartBg: "#07080c", levelSettlement: "#4FB3A9",
         levelResistance: "#ef4444", levelSupport: "#10b981", levelAdr: "#f5b544",
         levelNeutral: "#9ca3af", levelLabelText: "#ffffff", levelLabelBgAlpha: 0.95,
       };
@@ -139,6 +148,14 @@ try {
           miss: levelsPrimitive.hitTestLevel(120, -50),
         };
       };
+      // Settlement beyond the price scale: what is written in its colour at each end, and nothing when it is in view.
+      const arrow = (settle, name = "Settlement") => {
+        renderedText.length = 0;
+        levelsPrimitive.update([{ price: settle, price_ticks: settle * 4, role: "neutral", names: name, label: name, keys: [], proxy: false, startAt: null }],
+          theme, 60_000, [], { lastBarTime, mode: "tap", symbol: "MES", entryPrice: 7600 });
+        chart.takeScreenshot(true);
+        return renderedText.filter((t) => t.fillStyle.toLowerCase() === "#4fb3a9").map((t) => ({ text: t.text, y: t.y }));
+      };
       const zOrders = levelsPrimitive.paneViews().map((view) => view.zOrder());
 
       result.textContent = JSON.stringify({
@@ -146,6 +163,7 @@ try {
         zOrders,
         tap: capture("tap"),
         always: capture("always"),
+        arrows: { above: arrow(7900), below: arrow(7500), inside: arrow(7600), close: arrow(7900, "3 PM close"), paneHeight: chart.paneSize().height },
       });
     } catch (error) {
       result.textContent = JSON.stringify({ error: String(error) });
@@ -160,9 +178,15 @@ try {
 
   const res = JSON.parse(output.match(/<pre id="result">([^<]+)<\/pre>/)?.[1] ?? "{}");
   assert.ok(!res.error, res.error);
-  console.log("Session levels check passed:", res);
   // 19 levels; PDH/RTH high and ADR inner low/RTH low share ticks, so 17 lines.
   assert.equal(res.levelsCount, 17);
+  // Settlement off the scale: one price at the matching end of the price scale (Chris, 2026-12-26).
+  const { arrows } = res;
+  assert.deepEqual(arrows.above.map((t) => t.text), ["7900.00"]);
+  assert.ok(arrows.above[0].y < 14, "above sits at the top of the price scale");
+  assert.deepEqual(arrows.below.map((t) => t.text), ["7500.00"]);
+  assert.ok(arrows.below[0].y > arrows.paneHeight - 14, "below sits at the bottom of the price scale");
+  assert.deepEqual([arrows.inside, arrows.close], [[], []]);
   // LB-1: both layers under candles.
   assert.deepEqual(res.zOrders, ["bottom", "bottom"]);
   // LB-4: rays stop at the last bar + 4px, measured on the same paint that drew them.
@@ -204,6 +228,7 @@ try {
   assert.ok(always.dottedRays.length >= 1, "no settlement ray is dotted");
   for (const ray of always.dottedRays) assert.ok(ray.alpha === 0.6 || ray.alpha === 0.3, `dotted ray alpha ${ray.alpha}`);
   assert.ok(always.hit && always.hit.kind === "group", "always mode hit test missed a ray");
+  console.log("check-session-levels passed: rays, tags, pills and the settlement arrow");
 } finally {
   rmSync(folder, { recursive: true, force: true });
 }
