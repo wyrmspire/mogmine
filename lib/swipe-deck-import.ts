@@ -63,6 +63,8 @@ export interface SwipeDeckImportCard {
   picture_file: string;
   picture_sha256: string;
   picture_byte_size: number;
+  /** The zoomed-out picture. Absent on decks without one, whose version must not move. */
+  wide_picture_sha256?: string;
 }
 
 export interface SwipeDeckImportManifest {
@@ -96,6 +98,7 @@ export function computeDeckVersion(manifest: Omit<SwipeDeckImportManifest, "deck
       session_date: c.session_date,
       story: c.story,
       picture_sha256: c.picture_sha256,
+      ...(c.wide_picture_sha256 ? { wide_picture_sha256: c.wide_picture_sha256 } : {}),
     })),
   });
   return createHash("sha256").update(canonical, "utf8").digest("hex");
@@ -146,6 +149,12 @@ export async function importSwipeDeck(deckFile: string): Promise<SwipeDeckImport
     } catch {
       throw new Error(`card '${String(card.card_id)}' picture not resolvable from the deck file: ${String(card.picture)}`);
     }
+    let wide: Buffer | null = null;
+    if (typeof card.wide_picture === "string" && card.wide_picture) {
+      wide = await readFile(path.resolve(base, card.wide_picture)).catch(() => {
+        throw new Error(`card '${String(card.card_id)}' picture not resolvable from the deck file: ${String(card.wide_picture)}`);
+      });
+    }
     out.push({
       card_id: card.card_id as string,
       caption: card.caption as string,
@@ -154,6 +163,7 @@ export async function importSwipeDeck(deckFile: string): Promise<SwipeDeckImport
       picture_file: path.basename(resolved),
       picture_sha256: createHash("sha256").update(bytes).digest("hex"),
       picture_byte_size: bytes.length,
+      ...(wide ? { wide_picture_sha256: createHash("sha256").update(wide).digest("hex") } : {}),
     });
   }
   const manifestBase = {

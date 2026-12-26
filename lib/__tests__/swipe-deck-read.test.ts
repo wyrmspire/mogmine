@@ -77,3 +77,13 @@ test("a failed table read or a picture without a link is an error, never a parti
     assert.equal((await readSwipeDeck(db, "me")).ok, false);
   }
 });
+
+test("a zoomed-out picture comes with its card, and a missing one fails the read", async () => {
+  const tables = seeded([{ id: "real", cards: 2 }]);
+  tables.mogmine_swipe_cards[0].wide_attachment_id = "far";
+  tables.mogmine_plan_attachments.push({ id: "far", storage_path: "me/far.png" });
+  const read = await readSwipeDeck(fakeDb(tables), "me");
+  if (!read.ok || !read.value) return assert.fail("no deck");
+  assert.deepEqual(read.value.deck.cards.map((card) => card.wide?.src), ["https://pictures/me/far.png", undefined]);
+  assert.equal((await readSwipeDeck(fakeDb(tables, { unsigned: "me/far.png" }), "me")).ok, false);
+});

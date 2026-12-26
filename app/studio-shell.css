@@ -132,6 +132,9 @@ body{background:var(--studio-canvas)}
 .swipe-call-chart{position:relative;cursor:crosshair;scroll-margin-top:calc(var(--pinned-top) + 4px);touch-action:manipulation}
 /* Stop, target and Save stay on screen on a short phone, over the volume and QQE panels, never the prices. */
 .swipe-call-actions{position:sticky;bottom:calc(var(--dock-h) + env(safe-area-inset-bottom));z-index:6;display:grid;gap:6px;padding:4px 0;background:var(--studio-header)}
+.swipe-shot{position:relative}
+.swipe-zoom{position:absolute;top:2px;left:50%;transform:translateX(-50%);min-height:44px;padding:0 14px;border:0;border-radius:10px;background:rgba(40,48,64,.92);color:#eef2f8;font-size:14px;cursor:pointer}
+.swipe-card .studio-note{white-space:pre-line}
 .swipe-call-chart img{display:block;width:100%}
 .swipe-call-line{position:absolute;left:0;right:0;height:0;border-top:2px solid;pointer-events:none}
 .swipe-call-line b{position:absolute;left:4px;top:-9px;font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;color:#0b0e14}
