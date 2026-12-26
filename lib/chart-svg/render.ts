@@ -4,6 +4,7 @@
 import { hasRealVolume } from "../volume.ts";
 import { TIMEFRAME_MINUTES, type Candle } from "../trades.ts";
 import { formatPrice } from "../format.ts";
+import type { LevelRole } from "../chart-levels.ts";
 import type { ChartDocument } from "./document.ts";
 import { annotationsLayer, indicatorLayers, levelsLayer, positionLabelRects, positionZoneRects, positionZonesLayer, positionsLayer, shelvesLayer } from "./layers.ts";
 import type { LayerCtx, ZoneRect } from "./layers.ts";
@@ -60,6 +61,10 @@ export interface RenderOptions {
   requireFullSessionVwap?: boolean;
   /** Optional 1m source bars for exact timeframe-invariant VWAP projection. */
   source1m?: readonly Candle[];
+  /** "sqrt" keeps quiet bars visible beside a loud open; the pane's scale label then carries a √. */
+  volumeScale?: "linear" | "sqrt";
+  /** Level roles that get a price tag; the rest keep line and name. Absent: all of them. */
+  pillRoles?: readonly LevelRole[];
 }
 
 /** Render one chart. `candles` must be sorted archived bars inside the document window. */
@@ -69,6 +74,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const { width: W, height: H, layers } = doc;
   const bars = [...candles].sort((a, b) => a.time - b.time);
   const symbol = doc.symbol;
+  if (layers.volume && layers.volume !== "overlay" && layers.volume !== "pane") throw new Error('layers.volume must be "overlay", "pane" or false.');
   const volumeMode = layers.volume && hasRealVolume(bars) ? layers.volume : false;
   const showCandles = layers.candles !== false;
   // Scale-setting marks: position prices (entry, stop, target, exit and the trade grammar). Annotations are
@@ -78,7 +84,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
 
-  const top = doc.title ? 40 : 26;
+  // A phone card with three or more legend entries puts them on their own line, clear of the symbol.
+  const legendRows = options.compactHeader && !doc.title && (layers.vwap || layers.vwap_bands ? 1 : 0) + (layers.ema?.length ?? 0) + (layers.qqe ? 1 : 0) > 2 ? 2 : 1;
+  const top = doc.title || legendRows === 2 ? 40 : 26;
   const bottomAxis = 22;
   const left = PAD_LEFT;
   const right = W - GUTTER;
@@ -146,6 +154,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const ctx: LayerCtx = {
     t, symbol, left, right, top, bottom: priceBottom, gutter: GUTTER, y, xAt, winFrom, winTo,
     obstacles: posLabelRects,
+    pillRoles: options.pillRoles,
     // Annotation collision inputs: the rectangles the position zones will occupy, and each bar's wick span.
     zones: positionZoneRects(xAt, y, right, layers.positions ?? []),
     bars: [...(options.warmup ?? []), ...bars], timeframe: doc.timeframe,
@@ -226,7 +235,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const hMax = volumeMode === "pane" ? volPaneH : overlayH;
     const bw = candleBodyWidth(step);
     const rects = bars.map((b, i) => {
-      const h = Math.max(1, (b.volume / maxV) * hMax);
+      const share = b.volume / maxV;
+      const h = Math.max(1, (options.volumeScale === "sqrt" ? Math.sqrt(share) : share) * hMax);
       const forming = doc.forming_bar_elapsed_minutes !== undefined && i === bars.length - 1;
       return forming
         ? `<rect class="forming-volume" x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? volPaneTop - priceBottom + volPaneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="none" stroke="${b.close >= b.open ? t.up : t.down}" stroke-dasharray="3 2"/>`
@@ -235,7 +245,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (volumeMode === "pane") {
       body.push(`<line x1="${fx(left)}" y1="${fx(volPaneTop - 3)}" x2="${fx(right)}" y2="${fx(volPaneTop - 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
       // Scale: the tallest bar's volume, top right of the pane.
-      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}</text>`);
+      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}${options.volumeScale === "sqrt" ? " √" : ""}</text>`);
     }
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }
@@ -343,8 +353,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   for (const [name, color, dash] of [...legend].reverse()) {
     const wText = name.length * 6.4;
     lx -= wText + (options.compactHeader ? 40 : 30);
-    head.push(`<line x1="${fx(lx)}" y1="${doc.title ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
-      + `<text x="${fx(lx + 23)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
+    head.push(`<line x1="${fx(lx)}" y1="${doc.title || legendRows === 2 ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title || legendRows === 2 ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
+      + `<text x="${fx(lx + 23)}" y="${doc.title || legendRows === 2 ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
   }
   const label = `${doc.title ? `${doc.title}. ` : ""}${symbol} ${doc.timeframe} chart, ${n} bars`;
   return [

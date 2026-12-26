@@ -1,0 +1,60 @@
+// A call deck (id starts "calls-"): for each moment the owner says pass, or take with the prices he tapped.
+// A take is saved as `something_here` with the prices in `reason`, so no table or route changes.
+// The picture's price scale rides at the end of the card caption, written by the deck's builder after drawing.
+import type { SwipeVerdict } from "./swipe-trainer.ts";
+
+export const CALL_DECK_PREFIX = "calls-";
+export const CALL_TICK = 0.25;
+export const CALL_VERDICT_LABELS: Record<SwipeVerdict, string> = { something_here: "Take", nothing_here: "Pass", cant_tell: "Can't tell" };
+
+export const isCallDeck = (deck: { deck_id: string }) => deck.deck_id.startsWith(CALL_DECK_PREFIX);
+
+/** `top` and `bottom` are the price area's edges as shares of the picture's height; `high` and `low` the prices there. */
+export interface CallScale { top: number; bottom: number; high: number; low: number; last: number }
+export type CallPart = "stop" | "target" | "entry";
+export interface Call { entry: number; stop: number | null; target: number | null }
+
+const SCALE = / \[scale ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+)\]$/;
+
+export function readCallCaption(caption: string): { words: string; scale: CallScale | null } {
+  const found = SCALE.exec(caption);
+  if (!found) return { words: caption, scale: null };
+  const [top, bottom, high, low, last] = found.slice(1).map(Number);
+  const sound = [top, bottom, high, low, last].every(Number.isFinite) && top >= 0 && bottom > top && bottom <= 1 && high > low;
+  return { words: caption.slice(0, found.index), scale: sound ? { top, bottom, high, low, last } : null };
+}
+
+export const toTick = (price: number) => Math.round(price / CALL_TICK) * CALL_TICK;
+/** The price at a tap `share` of the way down the picture. */
+export const priceAt = (scale: CallScale, share: number) =>
+  toTick(scale.high - ((share - scale.top) / (scale.bottom - scale.top)) * (scale.high - scale.low));
+/** Where a price sits, as a share of the picture's height. */
+export const shareOf = (scale: CallScale, price: number) =>
+  scale.top + ((scale.high - price) / (scale.high - scale.low)) * (scale.bottom - scale.top);
+/** A tap below the price area (on the volume or QQE panels) is not a price. */
+export const isPriceTap = (scale: CallScale, share: number) => share >= 0 && share <= scale.bottom;
+
+/** What still stops this call being saved, or null when it is ready. */
+export function callProblem(call: Call): string | null {
+  if (call.stop === null) return "Tap the chart where your stop goes.";
+  if (call.target === null) return "Now tap your target.";
+  const long = call.stop < call.entry && call.entry < call.target;
+  const short = call.target < call.entry && call.entry < call.stop;
+  return long || short ? null : "The stop and target must be on opposite sides of your entry.";
+}
+
+export function callReason(call: Call, words: string): string {
+  if (callProblem(call) !== null) return "";
+  const { entry, stop, target } = call as { entry: number; stop: number; target: number };
+  const prices = `take ${stop < entry ? "long" : "short"} entry ${entry.toFixed(2)} stop ${stop.toFixed(2)} target ${target.toFixed(2)}`;
+  return words.trim() ? `${prices} | ${words.trim()}` : prices;
+}
+
+const REASON = /^take (long|short) entry ([\d.]+) stop ([\d.]+) target ([\d.]+)(?: \| ([\s\S]+))?$/;
+
+/** A saved take, read back for analysis. Null for any other reason text. */
+export function parseCallReason(reason: string) {
+  const found = REASON.exec(reason);
+  if (!found) return null;
+  return { side: found[1] as "long" | "short", entry: Number(found[2]), stop: Number(found[3]), target: Number(found[4]), words: found[5] ?? "" };
+}

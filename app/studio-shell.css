@@ -127,3 +127,17 @@ body{background:var(--studio-canvas)}
 /* Mobile chart is designed at phone width in PracticeReviewStudio
    (narrower SVG geometry); never force the desktop chart sideways. */
 @media(max-width:759px){.studio-canvas{min-width:0}.studio-chart{max-width:100%}}
+/* Call deck: tap stop and target on the chart. Lines sit over the picture at the tapped price. */
+.swipe-call{display:grid;gap:8px}
+.swipe-call-chart{position:relative;cursor:crosshair;scroll-margin-top:calc(var(--pinned-top) + 4px);touch-action:manipulation}
+/* Stop, target and Save stay on screen on a short phone, over the volume and QQE panels, never the prices. */
+.swipe-call-actions{position:sticky;bottom:calc(var(--dock-h) + env(safe-area-inset-bottom));z-index:6;display:grid;gap:6px;padding:4px 0;background:var(--studio-header)}
+.swipe-call-chart img{display:block;width:100%}
+.swipe-call-line{position:absolute;left:0;right:0;height:0;border-top:2px solid;pointer-events:none}
+.swipe-call-line b{position:absolute;left:4px;top:-9px;font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;color:#0b0e14}
+.swipe-call-parts{display:grid;grid-template-columns:1fr 1fr 1fr 48px 48px;gap:6px}
+.swipe-call-parts button{min-height:48px;border:2px solid transparent;border-radius:10px;background:rgba(255,255,255,.06);color:inherit}
+.swipe-call-parts small{display:block;font-size:12px;opacity:.75}
+.swipe-call-words{font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:transparent;color:inherit}
+.swipe-card .studio-save-btn{scroll-margin-bottom:96px}
+.swipe-status{scroll-margin-top:calc(var(--pinned-top) + 4px)}
