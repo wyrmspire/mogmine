@@ -377,6 +377,19 @@ h1, h2, h3, p { margin: 0; }
 
 .chart-card { margin: 0 16px; overflow: hidden; box-shadow: 0 18px 60px rgba(0, 0, 0, 0.32); }
 .trade-levels-card { margin: 10px 16px 4px; overflow: hidden; }
+.open-trade-card { margin: 10px 16px 4px; padding: 14px; display: grid; gap: 14px; }
+.open-trade-card h2 { margin: 0; font-size: 1rem; }
+.open-trade-card h3 { margin: 0; font-size: 0.8125rem; }
+.open-trade-card p { margin: 0; }
+.open-trade-now { display: grid; gap: 4px; padding-left: 10px; border-left: 3px solid var(--text-primary); }
+.open-trade-now p:not(.open-trade-note) { font-size: 0.9375rem; overflow-wrap: anywhere; }
+.open-trade-box { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
+.open-trade-card .open-trade-note, .open-trade-empty { color: var(--text-muted); font-size: 0.75rem; }
+.open-trade-card .open-trade-empty { margin-top: 6px; font-size: 0.8125rem; }
+.open-trade-box dl { margin: 6px 0 0; display: grid; gap: 6px; }
+.open-trade-box dl > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 10px; font-size: 0.8125rem; }
+.open-trade-box dt { color: var(--text-muted); }
+.open-trade-box dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .initial-stop { margin: 0; padding: 7px 14px; border-top: 1px solid var(--border-subtle); color: var(--text-muted); font-size: 0.6875rem; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .trade-secondary-disclosure { border-top: 1px solid var(--border-subtle); }
 .trade-secondary-disclosure > summary { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0 14px; cursor: pointer; color: var(--text-muted); font-size: 0.75rem; font-weight: 750; }
@@ -680,7 +693,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .detail-rail h2 { font-size: 0.75rem; color: var(--text-muted); font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 2px 6px; }
   .detail-main { padding-top: 6px; min-width: 0; }
   .chart-card { margin: 0; }
-  .trade-levels-card { margin-inline: 0; margin-top: 10px; }
+  .trade-levels-card, .open-trade-card { margin-inline: 0; margin-top: 10px; }
   .chart-frame { height: clamp(360px, calc(100dvh - 440px), 580px); }
   .chart-toolbar { min-height: 48px; padding: 4px 12px; }
   .levels { grid-template-columns: repeat(7, minmax(0, 1fr)); border-top: 1px solid var(--border-subtle); }
@@ -697,7 +710,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible { outline: 2px
   .save-status span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .chart-frame { height: 350px; }
   .chart-card { margin: 0 12px; }
-  .trade-levels-card { margin: 8px 12px 4px; }
+  .trade-levels-card, .open-trade-card { margin: 8px 12px 4px; }
   .timeframes button { padding: 0 6px; }
 }
 
