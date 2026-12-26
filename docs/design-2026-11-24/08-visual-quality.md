@@ -155,7 +155,7 @@ Composite values assume the proposed `--chart-bg #0B0E15`. Alpha values for fill
 | `--chip-ghost-bg` → `chipGhost` (new) | none | **`rgba(18,22,33,0.92)`** | Hindsight (MFE/MAE) chips; text `#C9CED8`. |
 | `--chart-entry-line` → `entryLine` (new) | `--text-primary #F4F5F7` | **`#C9CED8`**, 1 px solid | Bright but below white. |
 | `--chart-label-muted` → `labelMuted` (new) | `--text-muted` | **`#A3ABBD`** | R ruler and quiet labels, 8.38:1 on bg. |
-| `--indicator-vwap` → `vwap` | `#F472B6`, 1 px | **`#4D8DFF`** (blue since 2026-12-25, Chris; was `#E879C6`), **1.5 px** | 7.34:1. |
+| `--indicator-vwap` → `vwap` | `#F472B6`, 1 px | **`#4D8DFF`** (blue since 2026-12-25, Chris; was `#E879C6`), **1.5 px** | 6.04:1. |
 | Level pill background | surface @ 0.82 | **`#121621` @ 0.95** (LB-2) | Text 16.9:1 even over a candle. |
 | `--chart-font-mono` → `fontMono` (new) | `ui-monospace, …` | **value of `--font-mono`** (JetBrains Mono first) | Read once in `lib/theme.ts`. |
 | `--chart-font-sans` → `fontSans` (new) | none | **value of `--font-sans`** (Inter first) | Words in chips (`TP`, `SL`, `MFE`). |
