@@ -87,3 +87,11 @@ test("a zoomed-out picture comes with its card, and a missing one fails the read
   assert.deepEqual(read.value.deck.cards.map((card) => card.wide?.src), ["https://pictures/me/far.png", undefined]);
   assert.equal((await readSwipeDeck(fakeDb(tables, { unsigned: "me/far.png" }), "me")).ok, false);
 });
+
+test("the swiper and the place-the-trade page each get their own kind of deck", async () => {
+  const db = fakeDb(seeded([{ id: "calls-v2", cards: 1 }, { id: "yesno-v1", cards: 1 }, { id: "stops-v1", cards: 1 }]));
+  const swipe = await readSwipeDeck(db, "me");
+  assert.equal(swipe.ok && swipe.value?.deck.deck_id, "yesno-v1");
+  const place = await readSwipeDeck(db, "me", "place");
+  assert.equal(place.ok && place.value?.deck.deck_id, "calls-v2");
+});

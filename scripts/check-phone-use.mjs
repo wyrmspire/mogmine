@@ -19,7 +19,7 @@ const MIN_TEXT_PX = 16;
 const PORT = 3979;
 export const PAGES = [
   "/", "/today", "/feed", "/review", "/tune", "/practice", "/practice/review", "/strategy-lab", "/scenario", "/drills",
-  "/challenges", "/experiences", "/experiences/teach", "/experiences/swipe", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
+  "/challenges", "/experiences", "/experiences/teach", "/experiences/swipe", "/experiences/place", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
   "/more", "/state", "/development", "/settings/agent", "/eye",
 ];
 
@@ -155,39 +155,41 @@ const onScreen = (page, selector) => page.locator(selector).first().evaluate((el
   return el === hit || el.contains(hit);
 });
 
-const SWIPE_PICTURE = ".swipe-card img.studio-shot";
-const SWIPE_REASON = "#swipe-reason";
-const SWIPE_SAVE = ".swipe-card .studio-save-btn";
+const SWIPE_CARD = '.swipe-stack-card[data-state="top"]';
+const SWIPE_YES = ".swipe-stack-buttons .yes";
 
-async function openSwipeForm(page) {
-  await page.locator(SWIPE_PICTURE).waitFor();
+async function swipeReady(page) {
+  await page.locator(`${SWIPE_CARD} img`).waitFor();
   // The screen ignores answers in the first 400 ms a card is shown (SWIPE_SETTLE_MS).
-  await page.waitForTimeout(700);
-  await page.locator(".swipe-choices button", { hasText: "Something here" }).tap();
-  await page.locator(SWIPE_REASON).waitFor();
-  await page.locator(SWIPE_REASON).fill("the break retook the level");
-  // Give the screen its own chance to bring Save into view; the check itself never scrolls.
   await page.waitForTimeout(700);
 }
 
+const swipeAt = async (page, count) => {
+  const status = await page.locator(".swipe-status").innerText();
+  return new RegExp(`\\b${count} of`).test(status) ? null : `expected card ${count}: ${status}`;
+};
+
 export const SWIPE_JOURNEYS = [
   { slot: "08-swipe-ready", act: async ({ page }) => {
-    const status = await page.locator(".swipe-status").innerText();
-    const box = await page.locator(SWIPE_PICTURE).boundingBox();
-    return { failure: /Card 1 of/.test(status) ? null : `the trainer does not open on card 1: ${status}`, shown_width_px: Math.round(box.width) };
+    await swipeReady(page);
+    const box = await page.locator(`${SWIPE_CARD} img`).boundingBox();
+    return { failure: await swipeAt(page, 1), shown_width_px: Math.round(box.width) };
   } },
-  { slot: "09-swipe-save-on-screen", act: async ({ page }) => {
-    await openSwipeForm(page);
-    const box = await page.locator(SWIPE_SAVE).boundingBox();
-    const visible = await onScreen(page, SWIPE_SAVE);
-    return { save_bottom_px: Math.round(box.y + box.height), failure: visible ? null : `Save is not usable without scrolling: it ends at y ${Math.round(box.y + box.height)} of a ${PHONE.height} px screen (the bottom bar covers it or it sits below the fold)` };
+  { slot: "09-swipe-buttons-on-screen", act: async ({ page }) => {
+    await swipeReady(page);
+    const box = await page.locator(SWIPE_YES).boundingBox();
+    return { save_bottom_px: Math.round(box.y + box.height), failure: await onScreen(page, SWIPE_YES) ? null : `Yes is not usable without scrolling: it ends at y ${Math.round(box.y + box.height)} of a ${PHONE.height} px screen` };
   } },
-  { slot: "10-swipe-save-works", act: async ({ page }) => {
-    await openSwipeForm(page);
-    await page.locator(SWIPE_SAVE).tap();
-    await page.waitForTimeout(700);
-    const status = await page.locator(".swipe-status").innerText();
-    return { failure: /Card 2 of/.test(status) && /Saved/.test(status) ? null : `saving did not move to card 2: ${status}` };
+  { slot: "10-swipe-drag-answers", act: async ({ page, touch }) => {
+    await swipeReady(page);
+    await drag(page, touch, SWIPE_CARD, 30);
+    const early = await swipeAt(page, 1);
+    if (early) return { failure: `a small drag answered: ${early}` };
+    await drag(page, touch, SWIPE_CARD, 160);
+    const right = await swipeAt(page, 2);
+    if (right) return { failure: `a drag right did not answer: ${right}` };
+    await drag(page, touch, SWIPE_CARD, -160);
+    return { failure: await swipeAt(page, 3) };
   } },
 ];
 
@@ -241,7 +243,7 @@ async function main() {
     const planted = await plantedBadPageFails(browser);
     report("planted bad page is caught", planted ? [] : ["the checks missed a page with known faults"]);
 
-    for (const path of arg("only") === "eye" ? ["/eye"] : arg("only") === "swipe" ? ["/experiences/swipe"] : PAGES) {
+    for (const path of arg("only") === "eye" ? ["/eye"] : arg("only") === "swipe" ? ["/experiences/swipe", "/experiences/place"] : PAGES) {
       await phonePage(browser, { picture }, async ({ page, errors }) => {
         try {
           await page.goto(server.baseUrl + path, { waitUntil: "domcontentloaded", timeout: 60_000 });
@@ -288,7 +290,7 @@ async function main() {
           await use.page.waitForTimeout(400);
           const result = await act(use);
           if (result.shown_width_px) evidence.pictures.push({ file: "swipe trainer card", sha256: null, shown_width_px: result.shown_width_px });
-          if (result.save_bottom_px) evidence.pictures.push({ file: `swipe save ends at y ${result.save_bottom_px}`, sha256: null, shown_width_px: null });
+          if (result.save_bottom_px) evidence.pictures.push({ file: `swipe buttons end at y ${result.save_bottom_px}`, sha256: null, shown_width_px: null });
           await shoot(use.page, slot);
           const failures = [...(result.failure ? [result.failure] : []), ...pageFailures(await use.page.evaluate(measurePage), use.errors)];
           report(`swipe ${slot}`, failures);

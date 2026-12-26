@@ -107,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   // Swiping is one card at a time too: the chart gets the room, and nothing here needs an account.
-  if (pathname === "/experiences/swipe") {
+  if (pathname === "/experiences/swipe" || pathname === "/experiences/place") {
     return (
       <div className="shell shell-focus">
         <Link href="/experiences" className="shell-focus-back">← Experiences</Link>

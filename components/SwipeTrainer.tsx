@@ -13,6 +13,9 @@ import {
 import { SWIPE_DEMO_DECK } from "@/lib/swipe-trainer-demo";
 import { CALL_VERDICT_LABELS, PASS_REASONS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
 import { STOPS_VERDICT_LABELS, isStopsDeck, stopsReason } from "@/lib/swipe-stops";
+import { isYesNoDeck } from "@/lib/swipe-yesno";
+import type { SwipeDeckKind } from "@/lib/swipe/deck-read";
+import { SwipeStack } from "@/components/SwipeStack";
 import { SwipeCallForm } from "@/components/SwipeCallForm";
 import { openBrowserSwipeSource, type SwipeAnswerStore, type SwipeSource } from "@/lib/swipe-trainer-durable";
 import { createSwipeTrainerStore, useSwipeTrainer, type SwipeSaveResult } from "@/lib/swipe-trainer-store";
@@ -205,7 +208,7 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
   return (
     <div className="studio-page swipe-page">
       <header className="studio-hero">
-        <p className="studio-eyebrow">Swipe trainer · {real ? "real charts" : "made-up charts"}</p>
+        <p className="studio-eyebrow">{call ? "Place the trade" : "Swipe trainer"} · {real ? "real charts" : "made-up charts"}</p>
         <h1>{deck.question}</h1>
       </header>
       {unseeded && <p role="status" className="studio-note">There is no real deck for this sign-in, so these are made-up practice charts.</p>}
@@ -242,17 +245,27 @@ function SwipeDeckScreen({ deck, store, onReload, unseeded = false }: {
   );
 }
 
-export function SwipeTrainer() {
+/** `swipe` is yes or no, one flick a chart. `place` is where he sets entry, stop and target. */
+export function SwipeTrainer({ kind = "swipe" }: { kind?: SwipeDeckKind }) {
   const [source, setSource] = useState<SwipeSource | null>(null);
-  const load = useCallback(() => { void openBrowserSwipeSource().then(setSource); }, []);
+  const load = useCallback(() => { void openBrowserSwipeSource(kind).then(setSource); }, [kind]);
   useEffect(load, [load]);
   const reload = () => { setSource(null); load(); };
 
+  if (source?.kind === "real" && isYesNoDeck(source.deck)) return <SwipeStack deck={source.deck} store={source.store} onReload={reload} />;
   if (source?.kind === "real") return <SwipeDeckScreen deck={source.deck} store={source.store} onReload={reload} />;
-  if (source?.kind === "demo") return <SwipeDeckScreen deck={SWIPE_DEMO_DECK} store={demoStore} unseeded={source.signedIn} />;
+  if (source?.kind === "demo") {
+    if (kind === "swipe") return <SwipeStack deck={SWIPE_DEMO_DECK} store={demoStore} unseeded={source.signedIn} />;
+    return (
+      <div className="studio-page swipe-page">
+        <header className="studio-hero"><p className="studio-eyebrow">Place the trade</p><h1>No charts here yet</h1></header>
+        <p className="studio-note">{source.signedIn ? "A deck shows up here once one is loaded." : "Sign in to see your deck."}</p>
+      </div>
+    );
+  }
   return (
     <div className="studio-page swipe-page">
-      <header className="studio-hero"><p className="studio-eyebrow">Swipe trainer</p></header>
+      <header className="studio-hero"><p className="studio-eyebrow">{kind === "place" ? "Place the trade" : "Swipe"}</p></header>
       {source ? (
         <section className="studio-article swipe-card">
           <p role="alert" className="swipe-missing">Your deck could not be loaded. No answers were lost.</p>

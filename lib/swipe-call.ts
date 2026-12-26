@@ -2,6 +2,7 @@
 // A take is saved as `something_here` with the prices in `reason`, so no table or route changes.
 // The picture's price scale rides at the end of the card caption, written by the deck's builder after drawing.
 import type { SwipeVerdict } from "./swipe-trainer.ts";
+import { isYesNoDeck, parseYesNoReason } from "./swipe-yesno.ts";
 
 export const CALL_DECK_PREFIX = "calls-";
 export const CALL_TICK = 0.25;
@@ -15,6 +16,7 @@ export const isCallDeck = (deck: { deck_id: string }) => deck.deck_id.startsWith
 
 /** Which words an answer may carry: a keep or take needs some, a pass on a call deck may name a listed reason, nothing else has any. */
 export function swipeReasonAllowed(deck: { deck_id: string }, verdict: SwipeVerdict, reason: string): boolean {
+  if (isYesNoDeck(deck) && verdict !== "cant_tell") return parseYesNoReason(verdict, reason) !== null;
   if (verdict === "something_here") return reason !== "";
   return reason === "" || (verdict === "nothing_here" && isCallDeck(deck) && (PASS_REASONS as readonly string[]).includes(reason));
 }

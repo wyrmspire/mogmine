@@ -3,6 +3,7 @@
 // tables hold no outcome, and the known answers stay with the deck's maker until the answers are in.
 import { PLAN_ATTACHMENT_BUCKET, PLAN_ATTACHMENT_TABLE } from "../agent/plan-attachment-storage.ts";
 import type { SwipeJudgment, SwipeTrainerDeck } from "../swipe-trainer.ts";
+import { CALL_DECK_PREFIX } from "../swipe-call.ts";
 import type { SwipeDbError } from "./server.ts";
 
 /** Long enough to work through a deck without a picture link running out. */
@@ -35,6 +36,9 @@ export type SwipeDeckReadResult =
   | { ok: true; value: SwipeDeckRead | null }
   | { ok: false; message: string };
 
+/** "place": decks where he sets entry, stop and target. "swipe": every other deck. */
+export type SwipeDeckKind = "swipe" | "place";
+
 interface DeckRow { deck_id: string; deck_version: string; question: string; card_count: number }
 interface CardRow { card_id: string; caption: string; session_date: string | null; story: string | null; attachment_id: string; wide_attachment_id?: string | null }
 
@@ -46,13 +50,14 @@ const failed = (what: string, error?: { message?: string } | null): SwipeDeckRea
  * The seed script writes the deck row first and the cards last, so a deck with missing cards is a seed that stopped
  * halfway and is passed over.
  */
-export async function readSwipeDeck(db: SwipeReadDb, userId: string): Promise<SwipeDeckReadResult> {
+export async function readSwipeDeck(db: SwipeReadDb, userId: string, kind: SwipeDeckKind = "swipe"): Promise<SwipeDeckReadResult> {
   const decks = await db.from("mogmine_swipe_decks").select("deck_id,deck_version,question,card_count")
     .eq("user_id", userId).order("created_at", { ascending: false }).limit(MAX_DECKS);
   if (decks.error) return failed("Decks", decks.error);
 
   let pick: { row: DeckRow; cards: CardRow[]; judgments: Omit<SwipeJudgment, "id">[] } | null = null;
   for (const row of (decks.data ?? []) as DeckRow[]) {
+    if (row.deck_id.startsWith(CALL_DECK_PREFIX) !== (kind === "place")) continue;
     const mine = (table: string, columns: string) => db.from(table).select(columns)
       .eq("user_id", userId).eq("deck_id", row.deck_id).eq("deck_version", row.deck_version);
     const [cards, judgments] = await Promise.all([
