@@ -41,7 +41,7 @@ function walk(count: number, seed = 7): Candle[] {
 
 const BARS = JSON.parse(readFileSync(`${FIX}/bars20.json`, "utf8")) as Candle[];
 
-const BASE = { symbol: "mes", timeframe: "5m", from: "2026-11-23T14:30:00Z", to: "2026-11-23T16:10:00Z", width: 800, height: 420, layers: { candles: true } };
+const BASE = { symbol: "mes", timeframe: "5m", from: "2026-11-23T14:30:00Z", to: "2026-11-23T16:10:00Z", width: 800, height: 420, layers: { candles: true, standard: false } };
 function doc(layers: Record<string, unknown> = {}, extra: Record<string, unknown> = {}): ChartDocument {
   const parsed = parseChartDocument({ ...BASE, ...extra, layers: { ...BASE.layers, ...layers } });
   if (!parsed.ok) throw new Error(parsed.error);

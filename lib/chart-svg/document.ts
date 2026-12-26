@@ -105,6 +105,13 @@ export interface ChartDocument {
     settlement_half_width?: number;
     /** QQE/MomoTV oscillator pane under the price plot (fixed 0-100 scale, bands 33/50/67). */
     qqe?: boolean;
+    /** Indicator standard (MogSort ux/2026-12-25-indicator-standard.md, Chris 2026-12-25):
+     * the standard set is the DEFAULT. Absent = standard applies: parse fills vwap,
+     * vwap_bands, weekly_vwap, ema [20, 200], qqe and volume "overlay" for any key the
+     * document did not name. A named key (including false) is that layer's opt-out and is
+     * preserved as written. `standard: false` opts the whole picture out (non-trade
+     * pictures); the opt-out is carried on the parsed document, never silently dropped. */
+    standard?: boolean;
     ema?: number[];
     levels?: ChartLevelInput[];
     shelves?: ChartShelfInput[];
@@ -127,7 +134,7 @@ function truthOf(row: Rec, where: string): TruthClass | undefined | { error: str
   return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
 }
 /** Every layers.* field the validator accepts; OpenAPI parity test reads this (docs/42 gap 4). */
-export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "qqe", "ema", "levels", "shelves", "positions", "annotations"];
+export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "qqe", "ema", "levels", "shelves", "positions", "annotations", "standard"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
   const bad = Object.keys(obj).find((key) => !allowed.includes(key));
@@ -266,6 +273,10 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     if (!price(layersIn.settlement_half_width)) return fail("layers.settlement_half_width must be a positive number.");
     layers.settlement_half_width = layersIn.settlement_half_width;
   }
+  if (layersIn.standard !== undefined) {
+    if (typeof layersIn.standard !== "boolean") return fail("layers.standard must be true or false.");
+    layers.standard = layersIn.standard as boolean;
+  }
   if (layersIn.volume !== undefined) {
     if (layersIn.volume !== "overlay" && layersIn.volume !== "pane" && layersIn.volume !== false) return fail('layers.volume must be "overlay", "pane" or false.');
     layers.volume = layersIn.volume;
@@ -378,6 +389,16 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       if (truth && typeof truth !== "string") return fail(truth.error);
       layers.annotations.push({ at: new Date(at).toISOString(), price: row.price, text: t, ...(truth ? { truth } : {}) });
     }
+  }
+  // Indicator standard default (see layers.standard above): fill only keys the
+  // document did not name, so an explicit false stays an opt-out on the record.
+  if (layers.standard !== false) {
+    if (layers.vwap === undefined) layers.vwap = true;
+    if (layers.vwap_bands === undefined) layers.vwap_bands = true;
+    if (layers.weekly_vwap === undefined) layers.weekly_vwap = true;
+    if (layers.ema === undefined) layers.ema = [20, 200];
+    if (layers.qqe === undefined) layers.qqe = true;
+    if (layers.volume === undefined) layers.volume = "overlay";
   }
   const value: ChartDocument = {
     symbol, timeframe, from: new Date(from).toISOString(), to: new Date(to).toISOString(),

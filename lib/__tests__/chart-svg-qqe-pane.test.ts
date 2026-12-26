@@ -54,7 +54,7 @@ test("qqe pane says cant-tell instead of drawing lines when history is too short
 
 test("no qqe pane and no qqe manifest version when the layer is off", () => {
   const bars = series(240);
-  const d = doc({});
+  const d = doc({ qqe: false });
   const svg = renderChartSvg(d, bars);
   assert.doesNotMatch(svg, /qqe-pane/);
   const manifest = buildRenderManifest({ doc: d, bars, provider: "test", warmup: { bars: 0, complete: true } });
