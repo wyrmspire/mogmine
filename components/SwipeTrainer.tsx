@@ -11,7 +11,7 @@ import {
   type SwipePictureState, type SwipeTrainerCard, type SwipeTrainerDeck, type SwipeVerdict,
 } from "@/lib/swipe-trainer";
 import { SWIPE_DEMO_DECK } from "@/lib/swipe-trainer-demo";
-import { CALL_VERDICT_LABELS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
+import { CALL_VERDICT_LABELS, PASS_REASONS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
 import { STOPS_VERDICT_LABELS, isStopsDeck, stopsReason } from "@/lib/swipe-stops";
 import { SwipeCallForm } from "@/components/SwipeCallForm";
 import { openBrowserSwipeSource, type SwipeAnswerStore, type SwipeSource } from "@/lib/swipe-trainer-durable";
@@ -37,10 +37,13 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
   const [picture, setPicture] = useState<SwipePictureState>("loading");
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [passing, setPassing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [zoomedOut, setZoomedOut] = useState(false);
   const start = useRef<{ x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
+  const passAt = useRef(0);
   const reasonBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { shownAt.current = performance.now(); }, []);
   const submit = useRef<HTMLButtonElement>(null);
@@ -50,7 +53,23 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
     reasonBox.current?.focus({ preventScroll: true });
     submit.current?.scrollIntoView({ block: "nearest" });
   }, [reasonOpen]);
-  const { words: caption, scale } = readCallCaption(card.caption);
+  // A left swipe can open the reasons below the screen of a short phone.
+  const reasons = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (!passing) return; reasons.current?.focus({ preventScroll: true }); reasons.current?.scrollIntoView({ block: "nearest" }); }, [passing]);
+  const { words: caption, scale, wide } = readCallCaption(card.caption);
+  // Zooming needs the second picture and its price scale. Without both, the card is the one picture it always was.
+  const far = call && card.wide && wide ? { picture: card.wide, scale: wide } : null;
+  const shown = far && zoomedOut ? far.picture : card.picture;
+  const alt = `${caption}. ${card.story?.split("\n")[0] ?? ""}`;
+  // Beside the buttons, never over the chart: a tap near a button on the chart can land on the button.
+  const zoom = far && (
+    <button type="button" className="swipe-zoom" aria-pressed={zoomedOut}
+      onClick={() => setZoomedOut((now) => !now)}>
+      {zoomedOut ? "Zoom in" : "Zoom out"}
+    </button>
+  );
+  const farSrc = far?.picture.src;
+  useEffect(() => { if (farSrc) new Image().src = farSrc; }, [farSrc]);
 
   // Event times share the clock of performance.now().
   const settled = (state: SwipePictureState, at: number) => {
@@ -66,14 +85,15 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
     setSaving(false);
     if (result === "not_saved" || result === "invalid") setProblem("That answer was not saved, so this card is still open. Try again.");
   };
-  const choose = (verdict: SwipeVerdict) => {
+  const choose = (verdict: SwipeVerdict, at: number) => {
     if (saving) return;
     setProblem(null);
     if (verdict === "something_here" && stops) void save(verdict, stopsReason());
     else if (verdict === "something_here") setReasonOpen(true);
+    else if (verdict === "nothing_here" && call) { passAt.current = at; setPassing(true); }
     else void save(verdict);
   };
-  const tap = (verdict: SwipeVerdict, at: number) => { if (at - shownAt.current >= SWIPE_SETTLE_MS) choose(verdict); };
+  const tap = (verdict: SwipeVerdict, at: number) => { if (at - shownAt.current >= SWIPE_SETTLE_MS) choose(verdict, at); };
 
   return (
     <article className="studio-article swipe-card"
@@ -90,12 +110,12 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
         start.current = null;
         if (!from || !touch) return;
         const verdict = swipeTrainerVerdict(eyeSwipeDirection(touch.clientX - from.x, touch.clientY - from.y), {
-          picture, reasonOpen, zoom: window.visualViewport?.scale ?? 1, shownForMs: from.at - shownAt.current,
+          picture, reasonOpen: reasonOpen || passing, zoom: window.visualViewport?.scale ?? 1, shownForMs: from.at - shownAt.current,
         });
-        if (verdict) choose(verdict);
+        if (verdict) choose(verdict, event.timeStamp);
       }}>
       {reasonOpen && call && scale ? (
-        <SwipeCallForm scale={scale} src={card.picture.src} alt={`${caption}. ${card.story ?? ""}`} saving={saving}
+        <SwipeCallForm scale={far && zoomedOut ? far.scale : scale} src={shown.src} alt={alt} zoom={zoom} saving={saving}
           onSave={(words) => void save("something_here", words)} onBack={() => setReasonOpen(false)} />
       ) : picture === "failed" ? (
         <>
@@ -104,13 +124,14 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
         </>
       ) : (
         <picture>
-          {card.wide && <source media="(min-width: 760px)" srcSet={card.wide.src} width={card.wide.width} height={card.wide.height} />}
-          <img className="studio-shot" src={card.picture.src} width={card.picture.width} height={card.picture.height}
-            alt={`${caption}. ${card.story ?? ""}`} draggable={false}
+          {card.wide && !call && <source media="(min-width: 760px)" srcSet={card.wide.src} width={card.wide.width} height={card.wide.height} />}
+          <img className="studio-shot" src={shown.src} width={shown.width} height={shown.height}
+            alt={alt} draggable={false}
             onLoad={(event) => settled("ready", event.timeStamp)} onError={(event) => settled("failed", event.timeStamp)} />
         </picture>
       )}
-      <p className="studio-note">{card.story ?? caption}</p>
+      {/* A call card's note runs to a premarket plan, so it sits under the buttons and never pushes them off a phone. */}
+      {!call && <p className="studio-note">{card.story ?? caption}</p>}
       {reasonOpen && call && scale ? null : reasonOpen ? (
         <form className="studio-read" onSubmit={(event) => { event.preventDefault(); if (reason.trim()) void save("something_here", stops ? stopsReason(reason) : reason); }}>
           <label htmlFor="swipe-reason">{stops ? "Why tighten?" : "What do you see?"}</label>
@@ -119,8 +140,19 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
           <button ref={submit} type="submit" className="studio-save-btn" disabled={saving || !reason.trim()}>{saving ? "Saving…" : `Save: ${labels.something_here.toLowerCase()}`}</button>
           <button type="button" className="studio-quiet-btn" disabled={saving} onClick={() => setReasonOpen(false)}>Go back</button>
         </form>
+      ) : passing && picture !== "failed" ? (
+        <div ref={reasons} className="studio-decisions swipe-choices with-zoom" role="group" tabIndex={-1} aria-label="Why pass?">
+          {/* A double tap on Pass must not pick the reason that lands under it. */}
+          {PASS_REASONS.map((why) => (
+            <button key={why} type="button" disabled={saving}
+              onClick={(event) => { if (event.timeStamp - passAt.current >= SWIPE_SETTLE_MS) void save("nothing_here", why); }}>
+              {why[0].toUpperCase() + why.slice(1)}
+            </button>
+          ))}
+          <button type="button" disabled={saving} onClick={() => setPassing(false)}>Go back</button>
+        </div>
       ) : (
-        <div className="studio-decisions swipe-choices">
+        <div className={`studio-decisions swipe-choices${zoom ? " with-zoom" : ""}`}>
           {(["nothing_here", "something_here", "cant_tell"] as const).map((verdict) => (
             <button key={verdict} type="button" disabled={saving || !swipeVerdictAllowed(verdict, picture)} onClick={(event) => tap(verdict, event.timeStamp)}>
               {verdict === "nothing_here" && <span aria-hidden="true">← </span>}
@@ -128,11 +160,13 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
               {verdict === "something_here" && <span aria-hidden="true"> →</span>}
             </button>
           ))}
+          {zoom}
         </div>
       )}
       {stops && !reasonOpen && <button type="button" className="studio-quiet-btn" disabled={saving || !swipeVerdictAllowed("something_here", picture)}
         onClick={() => { setProblem(null); setReasonOpen(true); }}>Tighten and say why</button>}
       {problem && <p role="alert" className="swipe-problem">{problem}</p>}
+      {call && <p className="studio-note">{card.story ?? caption}</p>}
     </article>
   );
 }

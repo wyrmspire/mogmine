@@ -15,6 +15,11 @@ test("a 'something here' answer needs a reason, and only it may carry one", () =
   assert.equal(parseSwipeJudgmentInput({ ...good, verdict: "something_here" }).ok, false);
   assert.equal(parseSwipeJudgmentInput({ ...good, verdict: "something_here", reason: "Clean edge." }).ok, true);
   assert.equal(parseSwipeJudgmentInput({ ...good, reason: "why" }).ok, false);
+  const pass = { ...good, deck_id: "calls-v2", verdict: "nothing_here" };
+  for (const reason of ["", "nothing here", "not yet", "no room"]) assert.equal(parseSwipeJudgmentInput({ ...pass, reason }).ok, true, reason);
+  assert.equal(parseSwipeJudgmentInput({ ...pass, reason: "why" }).ok, false);
+  assert.equal(parseSwipeJudgmentInput({ ...pass, verdict: "cant_tell", reason: "not yet" }).ok, false);
+  assert.equal(parseSwipeJudgmentInput({ ...pass, deck_id: "moves-v1", reason: "not yet" }).ok, false);
 });
 
 test("demo wall: made-up deck and card ids are refused before any table access", () => {

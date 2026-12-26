@@ -1,6 +1,7 @@
 // Swipe trainer rules (Define: MogSort docs/research/2026-12-21-swipe-lab-ui-define.md).
 // Pure: no React, no storage. The deck and judgment shapes follow MogMech's swipe_deck.py;
 // lib/swipe-deck-import.ts reads files, so only its types may be used here.
+import { swipeReasonAllowed } from "./swipe-call.ts";
 import type { SwipeDeckImportCard } from "./swipe-deck-import.ts";
 import { EYE_SWIPE_MAX_ZOOM } from "./eye/swipe.ts";
 
@@ -64,7 +65,7 @@ export function sanitizeSwipeJudgment(raw: unknown, deck: SwipeTrainerDeck): Swi
   if (!deck.cards.some((card) => card.card_id === cardId)) return null;
   if (typeof obj.verdict !== "string" || !Object.hasOwn(SWIPE_VERDICT_LABELS, obj.verdict)) return null;
   const verdict = obj.verdict as SwipeVerdict;
-  if (verdict === "something_here" ? !reason : reason) return null;
+  if (!swipeReasonAllowed(deck, verdict, reason)) return null;
   if (reason.length > SWIPE_REASON_MAX || !Number.isFinite(judgedAt)) return null;
   return {
     id: swipeJudgmentId(deck, cardId, userId), user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version,

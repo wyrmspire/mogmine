@@ -4,6 +4,7 @@
 // access stays in this module, and SQLSTATEs map to HTTP statuses like
 // lib/eye/server.ts. A missing table (migration prepared, not applied) is
 // unavailable, never a partial write — the gate fails closed.
+import { swipeReasonAllowed } from "../swipe-call.ts";
 import { SWIPE_REASON_MAX } from "../swipe-trainer.ts";
 import type { SwipeVerdict } from "../swipe-trainer.ts";
 import { SWIPE_VERDICTS } from "../swipe-deck-import.ts";
@@ -103,7 +104,7 @@ export function parseSwipeJudgmentInput(raw: unknown): SwipeGateResult<SwipeJudg
   }
   const verdict = obj.verdict as SwipeVerdict;
   if (verdict === "something_here" && !reason) return fail(400, "invalid", "A 'something here' answer needs a reason.");
-  if (verdict !== "something_here" && reason) return fail(400, "invalid", "Only a 'something here' answer carries a reason.");
+  if (!swipeReasonAllowed({ deck_id }, verdict, reason)) return fail(400, "invalid", "Only a 'something here' answer carries a reason, or a pass on a call deck with one of its listed reasons.");
   if (reason.length > SWIPE_REASON_MAX) return fail(400, "invalid", `Reason is longer than ${SWIPE_REASON_MAX} characters.`);
   return { ok: true, status: 200, value: { deck_id, deck_version, card_id, verdict, reason } };
 }
