@@ -155,7 +155,7 @@ Composite values assume the proposed `--chart-bg #0B0E15`. Alpha values for fill
 | `--chip-ghost-bg` → `chipGhost` (new) | none | **`rgba(18,22,33,0.92)`** | Hindsight (MFE/MAE) chips; text `#C9CED8`. |
 | `--chart-entry-line` → `entryLine` (new) | `--text-primary #F4F5F7` | **`#C9CED8`**, 1 px solid | Bright but below white. |
 | `--chart-label-muted` → `labelMuted` (new) | `--text-muted` | **`#A3ABBD`** | R ruler and quiet labels, 8.38:1 on bg. |
-| `--indicator-vwap` → `vwap` | `#F472B6`, 1 px | **`#E879C6`**, **1.5 px** | 7.34:1. |
+| `--indicator-vwap` → `vwap` | `#F472B6`, 1 px | **`#4D8DFF`** (blue since 2026-12-25, Chris; was `#E879C6`), **1.5 px** | 7.34:1. |
 | Level pill background | surface @ 0.82 | **`#121621` @ 0.95** (LB-2) | Text 16.9:1 even over a candle. |
 | `--chart-font-mono` → `fontMono` (new) | `ui-monospace, …` | **value of `--font-mono`** (JetBrains Mono first) | Read once in `lib/theme.ts`. |
 | `--chart-font-sans` → `fontSans` (new) | none | **value of `--font-sans`** (Inter first) | Words in chips (`TP`, `SL`, `MFE`). |
@@ -254,7 +254,7 @@ export const chartTheme = {
     bracket: { width: 1, alpha: 0.7, cap: 6 },
     archived: { width: 1, dash: [3, 3], alpha: 0.45 },
     hatch: { width: 1, spacing: 5, alpha: 0.3, faintAlpha: 0.15 },
-    vwap: { color: "#E879C6", width: 1.5 },
+    vwap: { color: "#4D8DFF", width: 1.5 },
   },
   chip: {
     height: 16, exportHeight: 18, padX: 6, radius: 3, gap: 4, minWidthShield: 44,
@@ -294,7 +294,7 @@ CSS side (`app/globals.css` `:root`, about 20 lines):
   --chip-warn-bg: #8a5a12;
   --chart-entry-line: #c9ced8;
   --chart-label-muted: #a3abbd;
-  --indicator-vwap: #e879c6;
+  --indicator-vwap: #4d8dff;
 /* [data-palette="blue-orange"] adds: */
   --zone-reward: #4d8dff;
   --zone-risk: #f5873a;
@@ -328,7 +328,7 @@ CSS side (`app/globals.css` `:root`, about 20 lines):
 | **Grid** | Opaque `#171B26`, both directions | Horizontal `rgba(255,255,255,0.045)`, vertical 0.025 |
 | **Axis text** | Library default font, `#8E95A9` | JetBrains Mono 11 px, `#8B93A7` |
 | **Crosshair** | `#676F82`, label bg `#141824` | `rgba(163,171,189,0.55)` `[4, 4]`, label bg `#232838` |
-| **VWAP** | 1 px `#F472B6` | 1.5 px `#E879C6` |
+| **VWAP** | 1 px `#F472B6` | 1.5 px `#4D8DFF` |
 | **Level pills** | Square, 0.82 alpha | Radius 3, pad 6, 0.95 alpha (with `LB-A`) |
 | **Background** | `#090B11` | `#0B0E15` |
 | **Export PNG** | Upscaled at DPR 1 | Rendered at ≥ 2× (`UX-E4`) |

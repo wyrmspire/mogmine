@@ -84,13 +84,13 @@ test("VWAP bands render exactly once, with or without the VWAP line", () => {
   assert.ok(both.ok);
   if (!both.ok) return;
   const svgBoth = renderChartSvg(both.value, bars);
-  assert.equal(svgBoth.match(/class="vwap-band"/g)?.length, 4);
+  assert.equal(svgBoth.match(/class="vwap-band"/g)?.length, 2);
   assert.equal(svgBoth.match(/class="vwap"/g)?.length, 1);
   const bandsOnly = parseChartDocument({ ...base, layers: { candles: true, vwap_bands: true, vwap: false } });
   assert.ok(bandsOnly.ok);
   if (!bandsOnly.ok) return;
   const svgBands = renderChartSvg(bandsOnly.value, bars);
-  assert.equal(svgBands.match(/class="vwap-band"/g)?.length, 4);
+  assert.equal(svgBands.match(/class="vwap-band"/g)?.length, 2);
   assert.equal(svgBands.match(/class="vwap"/g)?.length ?? 0, 0);
 });
 

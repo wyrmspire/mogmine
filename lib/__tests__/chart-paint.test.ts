@@ -36,7 +36,7 @@ const CLASSIC_TOKENS: Record<string, string> = {
   "--chip-ghost-bg": "rgba(18,22,33,0.92)",
   "--chart-entry-line": "#c9ced8",
   "--chart-label-muted": "#c1c5d0",
-  "--indicator-vwap": "#e879c6",
+  "--indicator-vwap": "#4d8dff",
 };
 const BLUE_ORANGE_TOKENS: Record<string, string> = {
   "--zone-reward": "#4d8dff",
@@ -72,7 +72,7 @@ test("CHART_TOKENS defaults match 08-visual-quality for both palettes", () => {
   assert.equal(t.zone.archivedMaxAlpha, 0.08);
   assert.equal(t.zone.edgeActual, 0.9);
   assert.equal(t.zone.edgePlan, 0.55);
-  assert.deepEqual(t.line, { entry: "#C9CED8", labelMuted: "#C1C5D0", vwap: "#E879C6", vwapWidth: 1.5, bracketAlpha: 0.7 });
+  assert.deepEqual(t.line, { entry: "#C9CED8", labelMuted: "#C1C5D0", vwap: "#4D8DFF", vwapWidth: 1.5, bracketAlpha: 0.7 });
   assert.deepEqual(t.chip, {
     reward: "#0F7A5F", risk: "#B8323F", neutral: "#2A3142", warn: "#8A5A12", ghost: "rgba(18,22,33,0.92)",
     text: "#FFFFFF", neutralText: "#E9ECF2", ghostText: "#C9CED8", height: 16, padX: 6, radius: 3,

@@ -23,6 +23,8 @@ const regularHoursFormat = new Intl.DateTimeFormat("en-US", {
 });
 
 const REGULAR_HOURS_SYMBOLS = new Set(["MES", "MNQ"]);
+/** Whether the 08:30 open and 15:00 close (Central) mean anything for this symbol. */
+export const isRegularHoursSymbol = (symbol: string) => REGULAR_HOURS_SYMBOLS.has(symbol.trim().toUpperCase());
 
 function isRegularTradingInstant(instant: number) {
   const parts = Object.fromEntries(

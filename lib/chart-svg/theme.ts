@@ -31,7 +31,7 @@ export const DARK: SvgTheme = {
   // neutral tone: never guessed red or green.
   levels: { resistance: "#D96C64", support: "#5FA271", adr: "#9CA3AF", neutral: "#9CA3AF" },
   settlement: "#4FB3A9",
-  ema: ["#A78BFA", "#38BDF8", "#FBBF24", "#34D399", "#F472B6", "#94A3B8"],
+  ema: ["#A78BFA", "#FBBF24", "#38BDF8", "#34D399", "#F472B6", "#94A3B8"],
   font: FONT, mono: MONO,
 };
 
@@ -39,10 +39,10 @@ export const LIGHT: SvgTheme = {
   ...DARK,
   bg: "#FFFFFF", text: "#1B2030", muted: "#5B6475", gridColor: "#0B0E15", gridOpacity: 0.08, borderOpacity: 0.18,
   up: "#0E9F77", down: "#D6334A", upBorder: "#1B2030", downBorder: "#8A94A3",
-  reward: "#0E9F77", risk: "#D6334A", entry: "#3B4252", vwap: "#C026A3", shelf: "#B7791F", pillText: "#FFFFFF",
+  reward: "#0E9F77", risk: "#D6334A", entry: "#3B4252", vwap: "#1D4ED8", shelf: "#B7791F", pillText: "#FFFFFF",
   levels: { resistance: "#BC443B", support: "#2F7D4F", adr: "#6B7280", neutral: "#6B7280" },
   settlement: "#2A7F76",
-  ema: ["#6D28D9", "#0369A1", "#B45309", "#047857", "#BE185D", "#475569"],
+  ema: ["#6D28D9", "#B45309", "#0369A1", "#047857", "#BE185D", "#475569"],
 };
 
 export const themeFor = (name: "dark" | "light" | undefined): SvgTheme => (name === "light" ? LIGHT : DARK);
