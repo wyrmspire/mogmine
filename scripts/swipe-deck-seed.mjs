@@ -18,6 +18,15 @@
 //
 // Idempotent: attachment ids and row inserts are deterministic per
 // (deck_id, deck_version, card_id), and inserts use on-conflict-do-nothing.
+//
+// Pacing / repair (2026-12-25, from the calls-v1 seed incidents): the agent
+// API rate-limits (429) at roughly 100 fast cards, and a mid-loop crash can
+// leave a storage object uploaded but never confirmed, so the next run's
+// upload-begin fails 503 "already exists". The seed therefore paces agent
+// calls (SEED_DELAY_MS, default 1100 ms between cards), retries 429s with
+// exponential backoff (SEED_MAX_RETRIES, default 4), and treats an
+// already-exists upload-begin as a repair: skip the upload, confirm the
+// existing object directly.
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -94,6 +103,43 @@ export function deterministicUuid(key) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Milliseconds to wait between cards so the agent API is not rate-limited. Dial: SEED_DELAY_MS. */
+export function parseSeedDelayMs(raw, fallback = 1100) {
+  if (raw === undefined || raw === null || raw === "") return fallback;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) throw new Error(`SEED_DELAY_MS must be a non-negative number, got '${raw}'`);
+  return Math.floor(n);
+}
+
+/** Exponential backoff for a rate-limit retry: base, 2x, 4x, ... capped at 30s. */
+export function backoffMs(attempt, base = 1000) {
+  return Math.min(base * 2 ** attempt, 30000);
+}
+
+export function isRateLimitError(err) {
+  return /\(429\)|status[^0-9]*429|too many requests|rate.?limit/i.test(String(err?.message ?? err));
+}
+
+export function isAlreadyExistsError(err) {
+  const m = String(err?.message ?? err);
+  return /already exists/i.test(m) || (/\(503\)/.test(m) && /exist/i.test(m));
+}
+
+export const sleepMs = (ms) => (ms > 0 ? new Promise((r) => setTimeout(r, ms)) : Promise.resolve());
+
+/** Run fn, retrying rate-limit failures with backoff; any other error is final. */
+export async function withRateLimitRetry(fn, { retries = 4, sleep = sleepMs, onRetry = null } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fn(); }
+    catch (err) {
+      if (!isRateLimitError(err) || attempt >= retries) throw err;
+      const wait = backoffMs(attempt);
+      if (onRetry) onRetry(attempt, wait, err);
+      await sleep(wait);
+    }
+  }
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname);
 if (isMain) {
   const deckFile = process.argv[2];
@@ -112,12 +158,15 @@ if (isMain) {
     console.error("Set MOGMINE_API_BASE, MOGMINE_AGENT_TOKEN, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or pass --dry-run).");
     process.exit(2);
   }
-  const agentPost = async (route, body) => {
+  const seedDelayMs = parseSeedDelayMs(process.env.SEED_DELAY_MS);
+  const seedRetries = Math.max(0, Number(process.env.SEED_MAX_RETRIES ?? 4) || 0);
+  console.log(`Pacing: ${seedDelayMs} ms between cards, up to ${seedRetries} rate-limit retries per call.`);
+  const agentPost = async (route, body) => withRateLimitRetry(async () => {
     const res = await fetch(`${base}${route}`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
     const json = await res.json().catch(() => null);
     if (!res.ok || !json?.ok) throw new Error(`${route} failed (${res.status}): ${JSON.stringify(json)}`);
     return json.data;
-  };
+  }, { retries: seedRetries, onRetry: (a, wait) => console.log(`rate-limited on ${route}; retry ${a + 1} after ${wait} ms`) });
   const rest = async (table, rows) => {
     const res = await fetch(`${supabaseUrl}/rest/v1/${table}`, {
       method: "POST",
@@ -138,7 +187,16 @@ if (isMain) {
     const bytes = await readFile(card.picture_path);
     const id = deterministicUuid(`${deck.deck_id}:${deck.deck_version}:${card.card_id}:phone`);
     const common = { owner_type: "swipe_decks", owner_id: `${deck.deck_id}:${deck.deck_version}`, id, mime_type: "image/png", byte_size: bytes.length, captured_at: new Date().toISOString() };
-    const begun = await agentPost("/api/v1/attachments/upload", common);
+    let begun;
+    try {
+      begun = await agentPost("/api/v1/attachments/upload", common);
+    } catch (err) {
+      if (!isAlreadyExistsError(err)) throw err;
+      // Repair: a crashed earlier run uploaded the object but never
+      // confirmed it. Skip the upload and confirm what is already there.
+      console.log(`${card.card_id}: storage object already exists (crashed earlier run?); confirming directly.`);
+      begun = { status: "ready" };
+    }
     if (begun.status !== "ready") {
       const put = await fetch(`${supabaseUrl}/storage/v1/object/upload/sign/${begun.bucket}/${begun.path}?token=${begun.signed_token ?? begun.token ?? ""}`, { method: "PUT", headers: { "content-type": "image/png", "x-upsert": "false" }, body: bytes });
       if (!put.ok) throw new Error(`signed upload for ${card.picture_file} failed (${put.status})`);
@@ -151,6 +209,7 @@ if (isMain) {
       attachment_id: confirmed.attachment_id,
     });
     console.log(`${card.card_id} -> attachment ${confirmed.attachment_id}`);
+    await sleepMs(seedDelayMs);
   }
   await rest("mogmine_swipe_cards", cardRows);
   console.log(`Seeded deck ${deck.deck_id} version ${deck.deck_version} (${cardRows.length} cards). No judgments were recorded.`);
