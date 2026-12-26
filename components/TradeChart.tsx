@@ -442,7 +442,7 @@ export function TradeChart({ ref, trade, bars, timeframe, marks, levels = NO_LEV
       l.renderedVwapBands = p.vwapBands;
     }
     // IN-3: the 200 EMA is 1 px and dashed while approximate. Like VWAP, it never sets the price scale.
-    l.emaSeries.applyOptions({ color: t.ema200 ?? "#38bdf8", visible: p.ema.length > 0, lineStyle: p.emaApproximate ? l.lwc.LineStyle.Dashed : l.lwc.LineStyle.Solid });
+    l.emaSeries.applyOptions({ color: t.ema200 ?? "#fbbf24", visible: p.ema.length > 0, lineStyle: p.emaApproximate ? l.lwc.LineStyle.Dashed : l.lwc.LineStyle.Solid });
     if (l.renderedEma !== p.ema) {
       setProgrammaticRange(l, () => { l.emaSeries.setData(p.ema.map((point) => ({ time: toTime(point.time), value: point.value }))); });
       l.renderedEma = p.ema;

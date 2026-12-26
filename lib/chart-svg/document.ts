@@ -105,6 +105,8 @@ export interface ChartDocument {
     settlement_half_width?: number;
     /** QQE/MomoTV oscillator pane under the price plot (fixed 0-100 scale, bands 33/50/67). */
     qqe?: boolean;
+    /** Faint vertical lines at the 08:30 open, noon and 15:00 close (Central). Drawn unless this is false. */
+    session_marks?: boolean;
     /** Indicator standard (MogSort ux/2026-12-25-indicator-standard.md, Chris 2026-12-25):
      * the standard set is the DEFAULT. Absent = standard applies: parse fills vwap,
      * vwap_bands, weekly_vwap, ema [20, 200], qqe and volume "overlay" for any key the
@@ -134,7 +136,7 @@ function truthOf(row: Rec, where: string): TruthClass | undefined | { error: str
   return row.truth === "plan" || row.truth === "hypothetical" || row.truth === "annotation" ? row.truth : { error: `${where}.truth must be "plan", "hypothetical" or "annotation" ("verified" is set by the server).` };
 }
 /** Every layers.* field the validator accepts; OpenAPI parity test reads this (docs/42 gap 4). */
-export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "qqe", "ema", "levels", "shelves", "positions", "annotations", "standard"];
+export const CHART_LAYER_KEYS = ["candles", "volume", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "opening_range", "settlement_zone", "settlement_half_width", "qqe", "session_marks", "ema", "levels", "shelves", "positions", "annotations", "standard"];
 
 function unknownKey(obj: Rec, allowed: readonly string[], where: string): string | null {
   const bad = Object.keys(obj).find((key) => !allowed.includes(key));
@@ -260,7 +262,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
       levelKeys.push({ key: entry.key, ...extent });
     }
   }
-  for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone", "qqe"] as const) {
+  for (const key of ["candles", "vwap", "vwap_bands", "weekly_vwap", "overnight_vwap", "value_area", "settlement_zone", "qqe", "session_marks"] as const) {
     if (layersIn[key] === undefined) continue;
     if (typeof layersIn[key] !== "boolean") return fail(`layers.${key} must be true or false.`);
     layers[key] = layersIn[key] as boolean;
@@ -398,6 +400,7 @@ export function parseChartDocument(raw: unknown): ChartDocumentParse {
     if (layers.weekly_vwap === undefined) layers.weekly_vwap = true;
     if (layers.ema === undefined) layers.ema = [20, 200];
     if (layers.qqe === undefined) layers.qqe = true;
+    if (layers.session_marks === undefined) layers.session_marks = true;
     if (layers.volume === undefined) layers.volume = "overlay";
   }
   const value: ChartDocument = {

@@ -13,6 +13,7 @@ import { computeIndicators } from "./indicators.ts";
 import { QQE_MOMO_DEFAULT_SETTINGS } from "../qqe-momo.ts";
 import { emptyReport } from "./telemetry.ts";
 import type { RenderReport } from "./telemetry.ts";
+import { sessionMarks } from "./session-marks.ts";
 import { themeFor } from "./theme.ts";
 
 const GUTTER = 64;
@@ -209,25 +210,42 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   }
   body.push(`<g class="grid">${grid.join("")}</g>`);
 
-  // Time axis: label every Nth bar (>= 76 px apart), a faint separator and the date where the CT day changes.
+  // Time axis: the date where the CT day changes and the session marks first, then every Nth bar (>= 76 px apart)
+  // wherever a label still fits. A faint separator stands where the day changes.
   const every = Math.max(1, Math.ceil(76 / step));
   const axis: string[] = [];
-  let prevDay = "";
-  let lastLabelRight = -1e9; // right edge of the previous label, so wide date labels never overlap the next time
-  bars.forEach((b, i) => {
-    const p = ctParts(b.time);
-    const newDay = p.day !== prevDay;
-    if (newDay && prevDay) axis.push(`<line x1="${fx(xs[i] - step / 2)}" y1="${fx(top)}" x2="${fx(xs[i] - step / 2)}" y2="${fx(top + plotH)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.6}" stroke-dasharray="2 4"/>`);
-    const text = newDay ? `${p.md} ${p.hm}` : p.hm;
-    const width = text.length * 6.2; // 10px monospace
-    const anchorStart = xs[i] - width / 2 < left;
-    const x0 = anchorStart ? left : xs[i] - width / 2;
-    if ((i % every === 0 || newDay) && x0 >= lastLabelRight + 10 && x0 + width < right) {
-      axis.push(`<text x="${fx(anchorStart ? left : xs[i])}" y="${fx(top + plotH + 15)}" text-anchor="${anchorStart ? "start" : "middle"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(text)}</text>`);
-      lastLabelRight = x0 + width;
-    } else if (i % every === 0 || newDay) report.dropped.push({ label: text, reason: "overlap" });
-    prevDay = p.day;
+  const placed: Array<{ l: number; r: number; mark: boolean }> = [];
+  const axisLabel = (x: number, text: string, word = "") => {
+    const width = text.length * 6.2 + (word ? word.length * 6.2 + 5 : 0); // 10px monospace
+    let x0 = Math.max(left, Math.min(x - width / 2, word ? right - width : Infinity));
+    const hits = () => placed.filter((p) => x0 < p.r + 10 && x0 + width + 10 > p.l);
+    // A named mark beside the date label steps right of it, up to 40 px from its line, instead of losing its name.
+    if (word && hits().length) x0 = Math.max(...hits().map((p) => p.r)) + 10;
+    const hit = hits();
+    if (hit.length || (word ? x0 + width > right || x0 > x + 40 : x0 + width >= right)) {
+      // A plain tick giving way to a named one loses nothing, so it is not reported as a dropped drawing.
+      if (!word && !hit.some((p) => p.mark)) report.dropped.push({ label: text, reason: "overlap" });
+      // No room on the axis for a named mark: its word goes to the top of its line, so no mark is left unnamed.
+      if (word) axis.push(`<text class="session-mark-word" x="${fx(x + 3)}" y="${fx(top + 8)}" font-size="8" fill="${t.muted}">${word}</text>`);
+      return;
+    }
+    placed.push({ l: x0, r: x0 + width, mark: word !== "" });
+    const centred = Math.abs(x0 + width / 2 - x) < 0.01;
+    axis.push(`<text x="${fx(centred ? x : x0)}" y="${fx(top + plotH + 15)}" text-anchor="${centred ? "middle" : "start"}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(text)}${word ? `<tspan dx="5" fill="${t.text}">${word}</tspan>` : ""}</text>`);
+  };
+  const sessionMarks$ = layers.standard === false || layers.session_marks === false ? [] : sessionMarks(symbol, bars, xs, step, TIMEFRAME_MINUTES[doc.timeframe] * 60_000);
+  const days = bars.map((b) => ctParts(b.time));
+  const newDay = days.map((p, i) => i === 0 || p.day !== days[i - 1].day);
+  days.forEach((p, i) => {
+    if (!newDay[i]) return;
+    if (i > 0) axis.push(`<line x1="${fx(xs[i] - step / 2)}" y1="${fx(top)}" x2="${fx(xs[i] - step / 2)}" y2="${fx(top + plotH)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.6}" stroke-dasharray="2 4"/>`);
+    axisLabel(xs[i], `${p.md} ${p.hm}`, sessionMarks$.find((m) => m.time === bars[i].time)?.word);
   });
+  for (const m of sessionMarks$) {
+    axis.push(`<line class="session-mark" data-mark="${m.word}" x1="${fx(m.x)}" y1="${fx(top)}" x2="${fx(m.x)}" y2="${fx(top + plotH)}" stroke="${t.muted}" stroke-opacity="0.24"/>`);
+    if (!bars.some((b, i) => newDay[i] && b.time === m.time)) axisLabel(m.x, m.hm, m.word);
+  }
+  days.forEach((p, i) => { if (i % every === 0 && !newDay[i]) axisLabel(xs[i], p.hm); });
   body.push(`<g class="time-axis">${axis.join("")}</g>`);
 
   if (volumeMode) {
@@ -268,8 +286,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     requireFullSessionVwap: options.requireFullSessionVwap,
     source1m: options.source1m,
   });
+  // Session VWAP is three solid lines: the middle and one band each side (indicator standard).
   if (layers.vwap_bands && series.vwapBands) {
-    for (const [key, opacity] of [["upper1", "0.65"], ["lower1", "0.65"], ["upper2", "0.3"], ["lower2", "0.3"]] as const) {
+    for (const [key, opacity] of [["upper1", "0.6"], ["lower1", "0.6"]] as const) {
       clipped.push(`<path class="vwap-band" d="${linePath(xs, series.vwapBands.map((point) => point?.[key] ?? null), y)}" fill="none" stroke="${t.vwap}" stroke-width="0.75" stroke-opacity="${opacity}"/>`);
     }
   }
@@ -307,7 +326,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const hasPoint = points.some((p) => p !== null);
     if (hasPoint) {
       qqeParts.push(`<path class="qqe-trail" d="${linePath(xs, points.map((p) => p?.fastAtrRsiTl ?? null), qqeY)}" fill="none" stroke="${t.shelf}" stroke-width="1.25" stroke-linejoin="round"/>`);
-      qqeParts.push(`<path class="qqe-rsi" d="${linePath(xs, points.map((p) => p?.rsiMa ?? null), qqeY)}" fill="none" stroke="${t.ema[1 % t.ema.length]}" stroke-width="1.25" stroke-linejoin="round"/>`);
+      qqeParts.push(`<path class="qqe-rsi" d="${linePath(xs, points.map((p) => p?.rsiMa ?? null), qqeY)}" fill="none" stroke="${t.ema[2 % t.ema.length]}" stroke-width="1.25" stroke-linejoin="round"/>`);
     } else {
       qqeParts.push(`<text x="${fx(left + 2)}" y="${fx(qqeTop + qqePaneH / 2 + 3)}" font-size="8" fill="${t.muted}">QQE cant-tell: needs ${series.qqeCoverage?.barsRequired ?? 102} bars of history</text>`);
     }

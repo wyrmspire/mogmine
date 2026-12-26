@@ -16,7 +16,7 @@ export const CHART_TOKENS = {
     nearFactor: 0.55, farFactor: 0.85, planFactor: 0.4, cancelledFactor: 0.15, archivedMaxAlpha: 0.08,
     edgeActual: 0.9, edgePlan: 0.55,
   },
-  line: { entry: "#C9CED8", labelMuted: "#C1C5D0", vwap: "#E879C6", vwapWidth: 1.5, bracketAlpha: 0.7 },
+  line: { entry: "#C9CED8", labelMuted: "#C1C5D0", vwap: "#4D8DFF", vwapWidth: 1.5, bracketAlpha: 0.7 },
   chip: {
     reward: "#0F7A5F", risk: "#B8323F", neutral: "#2A3142", warn: "#8A5A12", ghost: "rgba(18,22,33,0.92)",
     text: "#FFFFFF", neutralText: "#E9ECF2", ghostText: "#C9CED8", height: 16, padX: 6, radius: 3,
