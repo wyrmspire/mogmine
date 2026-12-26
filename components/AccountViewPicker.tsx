@@ -9,7 +9,7 @@ import { getPrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { resolveWorkspaceViews } from "@/lib/prefs-sanitize";
 import { DEFAULT_WORKSPACE_WRITE_TARGETS, resolveActiveWriteAccount } from "@/lib/workspace-state";
 
-/** Which accounts' trades this screen shows. Only on the screens that use it (Today, Trades, Review), never in the top bar. */
+/** Which accounts' trades this screen shows. Only on the screens that use it (Today, Trades, Review, Playbooks), never in the top bar. */
 export function AccountViewPicker() {
   const store = useAccounts();
   const prefs = usePrefs();
@@ -23,8 +23,6 @@ export function AccountViewPicker() {
   const preset = workspace === "trading" ? "real" : "practice";
   const presetLabel = workspace === "trading" ? "All trading accounts" : "All practice campaigns";
   const view = resolveWorkspaceViews(prefs)[workspace];
-  // One account and nothing filtered: there is no choice to make.
-  if (accounts.length < 2 && view === preset) return null;
   const resolved = resolveAccountViewDetailed(view, allAccounts);
   const label = view === preset ? presetLabel : resolved.allCleared ? "No accounts selected" : accountViewLabel(view, allAccounts);
   const includesOtherWorkspace = view === "all" || (typeof view === "string" && view !== preset)
@@ -34,6 +32,8 @@ export function AccountViewPicker() {
   const writeTargets = prefs.writeAccountByWorkspace ?? DEFAULT_WORKSPACE_WRITE_TARGETS;
   const writeAccount = resolveActiveWriteAccount(workspace, writeTargets, allAccounts);
   const unavailableTarget = Boolean(writeTargets[workspace] && !writeAccount);
+  // One account and nothing filtered or missing: there is no choice to make.
+  if (accounts.length < 2 && view === preset && !unavailableTarget) return null;
 
   function changeView(next: AccountView) {
     const current = getPrefs();

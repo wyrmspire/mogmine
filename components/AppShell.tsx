@@ -111,6 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return (
       <div className="shell shell-focus">
         <Link href="/experiences" className="shell-focus-back">← Experiences</Link>
+        {!online && <div className="banner warn" role="status">You are offline. New answers will not save until you are back.</div>}
         <main id="main-content" tabIndex={-1}>{children}</main>
       </div>
     );
