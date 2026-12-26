@@ -7,7 +7,17 @@ export const CALL_DECK_PREFIX = "calls-";
 export const CALL_TICK = 0.25;
 export const CALL_VERDICT_LABELS: Record<SwipeVerdict, string> = { something_here: "Take", nothing_here: "Pass", cant_tell: "Can't tell" };
 
+/** Why he passed, in one tap. Saved as the pass's `reason`. */
+export const PASS_REASONS = ["nothing here", "not yet", "no room"] as const;
+export type PassReason = (typeof PASS_REASONS)[number];
+
 export const isCallDeck = (deck: { deck_id: string }) => deck.deck_id.startsWith(CALL_DECK_PREFIX);
+
+/** Which words an answer may carry: a keep or take needs some, a pass on a call deck may name a listed reason, nothing else has any. */
+export function swipeReasonAllowed(deck: { deck_id: string }, verdict: SwipeVerdict, reason: string): boolean {
+  if (verdict === "something_here") return reason !== "";
+  return reason === "" || (verdict === "nothing_here" && isCallDeck(deck) && (PASS_REASONS as readonly string[]).includes(reason));
+}
 
 /** `top` and `bottom` are the price area's edges as shares of the picture's height; `high` and `low` the prices there. */
 export interface CallScale { top: number; bottom: number; high: number; low: number; last: number }

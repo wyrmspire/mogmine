@@ -11,7 +11,7 @@ import {
   type SwipePictureState, type SwipeTrainerCard, type SwipeTrainerDeck, type SwipeVerdict,
 } from "@/lib/swipe-trainer";
 import { SWIPE_DEMO_DECK } from "@/lib/swipe-trainer-demo";
-import { CALL_VERDICT_LABELS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
+import { CALL_VERDICT_LABELS, PASS_REASONS, isCallDeck, readCallCaption } from "@/lib/swipe-call";
 import { SwipeCallForm } from "@/components/SwipeCallForm";
 import { openBrowserSwipeSource, type SwipeAnswerStore, type SwipeSource } from "@/lib/swipe-trainer-durable";
 import { createSwipeTrainerStore, useSwipeTrainer, type SwipeSaveResult } from "@/lib/swipe-trainer-store";
@@ -31,11 +31,13 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
   const [picture, setPicture] = useState<SwipePictureState>("loading");
   const [reasonOpen, setReasonOpen] = useState(false);
   const [reason, setReason] = useState("");
+  const [passing, setPassing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [zoomedOut, setZoomedOut] = useState(false);
   const start = useRef<{ x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
+  const passAt = useRef(0);
   const reasonBox = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { shownAt.current = performance.now(); }, []);
   const submit = useRef<HTMLButtonElement>(null);
@@ -45,6 +47,9 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
     reasonBox.current?.focus({ preventScroll: true });
     submit.current?.scrollIntoView({ block: "nearest" });
   }, [reasonOpen]);
+  // A left swipe can open the reasons below the screen of a short phone.
+  const reasons = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (passing) reasons.current?.scrollIntoView({ block: "nearest" }); }, [passing]);
   const labels = call ? CALL_VERDICT_LABELS : SWIPE_VERDICT_LABELS;
   const { words: caption, scale, wide } = readCallCaption(card.caption);
   // Zooming needs the second picture and its price scale. Without both, the card is the one picture it always was.
@@ -75,13 +80,14 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
     setSaving(false);
     if (result === "not_saved" || result === "invalid") setProblem("That answer was not saved, so this card is still open. Try again.");
   };
-  const choose = (verdict: SwipeVerdict) => {
+  const choose = (verdict: SwipeVerdict, at: number) => {
     if (saving) return;
     setProblem(null);
     if (verdict === "something_here") setReasonOpen(true);
+    else if (verdict === "nothing_here" && call) { passAt.current = at; setPassing(true); }
     else void save(verdict);
   };
-  const tap = (verdict: SwipeVerdict, at: number) => { if (at - shownAt.current >= SWIPE_SETTLE_MS) choose(verdict); };
+  const tap = (verdict: SwipeVerdict, at: number) => { if (at - shownAt.current >= SWIPE_SETTLE_MS) choose(verdict, at); };
 
   return (
     <article className="studio-article swipe-card"
@@ -98,9 +104,9 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
         start.current = null;
         if (!from || !touch) return;
         const verdict = swipeTrainerVerdict(eyeSwipeDirection(touch.clientX - from.x, touch.clientY - from.y), {
-          picture, reasonOpen, zoom: window.visualViewport?.scale ?? 1, shownForMs: from.at - shownAt.current,
+          picture, reasonOpen: reasonOpen || passing, zoom: window.visualViewport?.scale ?? 1, shownForMs: from.at - shownAt.current,
         });
-        if (verdict) choose(verdict);
+        if (verdict) choose(verdict, event.timeStamp);
       }}>
       {reasonOpen && call && scale ? (
         <SwipeCallForm scale={far && zoomedOut ? far.scale : scale} src={shown.src} alt={alt} zoom={zoom} saving={saving}
@@ -128,6 +134,17 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
           <button ref={submit} type="submit" className="studio-save-btn" disabled={saving || !reason.trim()}>{saving ? "Saving…" : "Save: something here"}</button>
           <button type="button" className="studio-quiet-btn" disabled={saving} onClick={() => setReasonOpen(false)}>Go back</button>
         </form>
+      ) : passing ? (
+        <div ref={reasons} className="studio-decisions swipe-choices with-zoom" role="group" aria-label="Why pass?">
+          {/* A double tap on Pass must not pick the reason that lands under it. */}
+          {PASS_REASONS.map((why) => (
+            <button key={why} type="button" disabled={saving}
+              onClick={(event) => { if (event.timeStamp - passAt.current >= SWIPE_SETTLE_MS) void save("nothing_here", why); }}>
+              {why[0].toUpperCase() + why.slice(1)}
+            </button>
+          ))}
+          <button type="button" disabled={saving} onClick={() => setPassing(false)}>Go back</button>
+        </div>
       ) : (
         <div className={`studio-decisions swipe-choices${zoom ? " with-zoom" : ""}`}>
           {(["nothing_here", "something_here", "cant_tell"] as const).map((verdict) => (
