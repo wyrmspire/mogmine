@@ -89,7 +89,7 @@ export function levelColorSlot(role: LevelRole, names: string): LevelColorSlot {
 }
 
 const SETTLEMENT_NAME = /\b(settle|settlement)\b(?!\s*\(?proxy)/i;
-const SETTLEMENT_STAND_IN = /\b(pdc|settlement proxy)\b/i;
+const SETTLEMENT_STAND_IN = /\b(pdc|settlement\s*\(?proxy)\b/i;
 
 export interface OffScaleSettlement { price: number; direction: "above" | "below"; approximate: boolean }
 

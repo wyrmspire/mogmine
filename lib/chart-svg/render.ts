@@ -201,6 +201,10 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
         badgeRects.push(drawn.rect);
       });
   }
+  // Where the settlement arrow stands: just outside the price scale, clear of price tags stacked past its edge.
+  const arrowY = !levels.settlement ? null : levels.settlement.direction === "above"
+    ? Math.min(top, ...levels.pillYs.map((py) => py - 7)) - 11
+    : Math.max(candleBottom, ...levels.pillYs.map((py) => py + 7)) + 3;
   const step$ = niceStep(hi - lo, Math.max(3, Math.floor((candleBottom - top) / 56)));
   const grid: string[] = [];
   for (let p = Math.ceil(lo / step$) * step$; p <= hi; p += step$) {
@@ -268,7 +272,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (volumeMode === "pane") {
       body.push(`<line x1="${fx(left)}" y1="${fx(volPaneTop - 3)}" x2="${fx(right)}" y2="${fx(volPaneTop - 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
       // Scale: the tallest bar's volume, top right of the pane.
-      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10 + (levels.settlement?.direction === "below" && !qqePaneH ? 8 : 0))}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}${(options.volumeScale ?? "sqrt") === "sqrt" ? " √" : ""}</text>`);
+      body.push(`<text x="${fx(right + 8)}" y="${fx(levels.settlement?.direction === "below" && !qqePaneH ? Math.max(volPaneTop + 10, arrowY! + 18) : volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}${(options.volumeScale ?? "sqrt") === "sqrt" ? " √" : ""}</text>`);
     }
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }
@@ -323,6 +327,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     qqeParts.push(`<line x1="${fx(left)}" y1="${fx(priceBottom + 3)}" x2="${fx(right)}" y2="${fx(priceBottom + 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
     for (const band of [QQE_MOMO_DEFAULT_SETTINGS.oversoldBand, QQE_MOMO_DEFAULT_SETTINGS.midBand, QQE_MOMO_DEFAULT_SETTINGS.overboughtBand]) {
       qqeParts.push(`<line x1="${fx(left)}" y1="${fx(qqeY(band))}" x2="${fx(right)}" y2="${fx(qqeY(band))}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 2}" stroke-dasharray="2 3"/>`);
+      // The arrow keeps its place; the band under it keeps its line and gives up its number.
+      if (levels.settlement?.direction === "below" && qqeY(band) + 4 > arrowY! && qqeY(band) - 4 < arrowY! + 9) { report.dropped.push({ label: String(band), reason: "overlap" }); continue; }
       qqeParts.push(`<text x="${fx(right + 8)}" y="${fx(qqeY(band) + 3)}" font-size="8" font-family="${t.mono}" fill="${t.muted}">${band}</text>`);
     }
     const points = series.qqe ?? [];
@@ -346,12 +352,12 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     body.push(`<g class="decision-marker" data-decision-at="${esc(doc.decision_at)}"><line x1="${fx(dx)}" y1="${fx(top)}" x2="${fx(dx)}" y2="${fx(priceBottom)}" stroke="${t.muted}" stroke-width="1" stroke-dasharray="4 3" stroke-opacity="0.8"/><text x="${fx(dx - 4)}" y="${fx(priceBottom - 4)}" text-anchor="end" font-size="8" fill="${t.muted}">decision</text></g>`);
   }
   body.push(levels.svg);
-  if (levels.settlement) {
+  if (levels.settlement && arrowY !== null) {
     // Settlement off the scale: a small arrow and its price just outside the top or bottom of the price scale, in
-    // settlement's own colour. Hollow when only PDC stands in for it. Clear of a price tag pushed past the bottom.
+    // settlement's own colour. Hollow when only PDC stands in for it.
     const { price, direction, approximate } = levels.settlement;
     const up = direction === "above";
-    const ay = up ? top - 11 : Math.max(candleBottom, ...levels.pillYs.map((py) => py + 7)) + 3;
+    const ay = arrowY;
     const ax = right + 9;
     const tip = up ? `M${fx(ax - 4)} ${fx(ay + 8)}L${fx(ax)} ${fx(ay)}L${fx(ax + 4)} ${fx(ay + 8)}Z` : `M${fx(ax - 4)} ${fx(ay)}L${fx(ax)} ${fx(ay + 8)}L${fx(ax + 4)} ${fx(ay)}Z`;
     body.push(`<g class="settlement-arrow ${direction}"><title>${approximate ? "Prior close (settlement not known)" : "Settlement"} ${esc(formatPrice(price, symbol))}</title><path d="${tip}" fill="${approximate ? "none" : t.settlement}" stroke="${t.settlement}" stroke-width="1"/><text x="${fx(ax + 7)}" y="${fx(ay + 7.5)}" font-size="9" font-family="${t.mono}" fill="${t.settlement}">${esc(formatPrice(price, symbol))}</text></g>`);

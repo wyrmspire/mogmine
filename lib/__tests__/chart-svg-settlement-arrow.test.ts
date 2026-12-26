@@ -45,10 +45,25 @@ test("PDC stands in hollow and keeps its name; a made-up settlement does not cou
   assert.equal(arrow(draw([level("Settlement", 7100, { truth: "hypothetical" })])), null);
 });
 
+test("a made-up level at the same price does not hide the real settlement", () => {
+  assert.equal(arrow(draw([level("Settlement", 7100), level("Idea", 7100, { truth: "hypothetical" })]))?.[0], "above");
+});
+
+test("price tags stacked past the bottom push the arrow clear, and no axis word sits on it", () => {
+  const svg = draw([...Array.from({ length: 8 }, (_, i) => level(`L${i}`, 6978.25 + i * 0.5)), level("Settlement", 6900)], { volume: "pane" });
+  const top = Number(svg.match(/settlement-arrow below"><title>[^<]*<\/title><path d="M[\d.]+ ([\d.]+)/)![1]);
+  const pills = [...svg.matchAll(/<rect x="318" y="([\d.]+)" width="60" height="14"/g)].map((m) => Number(m[1]) + 14);
+  assert.equal(pills.length, 8);
+  assert.ok(Math.max(...pills) < top, `tags end at ${Math.max(...pills)}, arrow starts at ${top}`);
+  const words = [...svg.matchAll(/<text x="324" y="([\d.]+)" font-size="(\d+)"/g)].map((m) => [Number(m[1]) - Number(m[2]) * 0.8, Number(m[1])]);
+  assert.ok(words.length > 0);
+  for (const [a, b] of words) assert.ok(b < top || a > top + 8, `axis word ${a}-${b} on the arrow at ${top}`);
+});
+
 test("the shared choice: real settlement first, edges count as on the chart, 3 PM close is not settlement", () => {
   const at = (names: string, price: number) => ({ names, price });
   assert.deepEqual(offScaleSettlement([at("PDC", 50), at("Settlement", 120)], 90, 110), { price: 120, direction: "above", approximate: false });
   assert.equal(offScaleSettlement([at("Settlement", 110)], 90, 110), null);
   assert.equal(offScaleSettlement([at("3 PM close", 120)], 90, 110), null);
-  assert.equal(offScaleSettlement([at("PDC (proxy)", 80)], 90, 110)?.approximate, true);
+  for (const name of ["PDC (proxy)", "Settlement (proxy)", "Settlement proxy"]) assert.equal(offScaleSettlement([at(name, 80)], 90, 110)?.approximate, true);
 });

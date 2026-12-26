@@ -274,7 +274,9 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   // one distance-ordered stack per side under the shared cap (see BadgeCandidate).
   // Settlement gets its own arrow on the price scale (render.ts), outside the badge cap, so a crowded side can
   // never drop it. Hypothetical and annotation levels are not the settlement.
-  const settlement = c.scale ? offScaleSettlement(live.filter((l) => l.truth !== "hypothetical" && l.truth !== "annotation"), c.scale.low, c.scale.high) : null;
+  // Read before merging: a made-up level at the same price must not hide the real one.
+  const known = levels.filter((l) => l.truth !== "hypothetical" && l.truth !== "annotation" && extentLive(l.from === undefined ? undefined : Date.parse(l.from), l.to === undefined ? undefined : Date.parse(l.to), c));
+  const settlement = c.scale ? offScaleSettlement(known.map((l) => ({ price: l.price, names: l.label })), c.scale.low, c.scale.high) : null;
   const onScaleArrow = (l: MergedLevel) => settlement !== null && !settlement.approximate && l.price === settlement.price && !l.names.includes(" / ");
   const badgeCandidates: BadgeCandidate[] = off.filter((l) => !onScaleArrow(l)).map((l) => {
     const direction = c.y(l.price) < c.top ? "above" as const : "below" as const;
