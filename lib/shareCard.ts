@@ -320,7 +320,7 @@ export const DEFAULT_CARD_THEME: ChartTheme = {
   levelNeutral: "#6B7280",
   levelSettlement: "#4FB3A9",
   levelLabelText: "#F3F4F6",
-  vwap: "#F472B6",
+  vwap: CHART_TOKENS.line.vwap,
   crosshairLabel: CHART_TOKENS.surface.crosshairLabel,
   zoneReward: CHART_TOKENS.zone.reward,
   zoneRisk: CHART_TOKENS.zone.risk,

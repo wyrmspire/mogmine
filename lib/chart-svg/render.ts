@@ -99,7 +99,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   const paneH = volPaneH + qqePaneH + (volPaneH && qqePaneH ? 6 : 0);
   const priceBottom = top + plotH - (paneH ? paneH + 6 : 0);
   const overlayH = volumeMode === "overlay" ? (priceBottom - top) * 0.18 : 0;
-  const candleBottom = priceBottom - overlayH;
+  // Volume overlay draws behind the candles in the bottom band of the main plot (settled standard);
+  // it must not reserve a separate strip below the price scale.
+  const candleBottom = priceBottom;
 
   const n = bars.length;
   const step = (right - left) / Math.max(1, n + Math.max(0, options.futureSlots ?? 0));
