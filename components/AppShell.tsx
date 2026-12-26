@@ -11,7 +11,6 @@ import { SignOutButton } from "./SignOutButton";
 import { hydratePrefs, setPrefs, usePrefs } from "@/lib/prefs";
 import { hydrateWeekReviews } from "@/lib/week-reviews-store";
 import { sumAttentionCounts } from "@/lib/attention-counts";
-import { AccountViewPicker } from "./AccountViewPicker";
 import { useAttentionCounts } from "./useAttentionCounts";
 import { WorkspaceBar } from "./WorkspaceBar";
 import { hydratePracticeSessions } from "@/lib/practice-sessions-store";
@@ -107,6 +106,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // Swiping is one card at a time too: the chart gets the room, and nothing here needs an account.
+  if (pathname === "/experiences/swipe") {
+    return (
+      <div className="shell shell-focus">
+        <Link href="/experiences" className="shell-focus-back">← Experiences</Link>
+        <main id="main-content" tabIndex={-1}>{children}</main>
+      </div>
+    );
+  }
+
   return (
     <div className="shell">
       <a href="#main-content" className="skip-link">Skip to main content</a>
@@ -114,7 +123,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Link href="/" className="brand" aria-label="MogMine, Home" style={{ flexShrink: 0 }}><span className="brand-gem" aria-hidden="true">M</span><span>MOGMINE</span></Link>
         <span className="topbar-spacer" />
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0, flexShrink: 1 }}>
-          <AccountViewPicker />
           <span className="save-status" data-state={save.state} role="status" title={save.title} style={{ minWidth: 0, overflow: "hidden" }}>
             <i aria-hidden="true" style={{ flexShrink: 0 }} />
             <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{save.text}</span>
