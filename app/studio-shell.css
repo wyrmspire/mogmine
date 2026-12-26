@@ -148,5 +148,5 @@ body{background:var(--studio-canvas)}
 .swipe-call-parts small{display:block;font-size:12px;opacity:.75}
 .swipe-call-words{font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:transparent;color:inherit}
 .swipe-card .studio-save-btn{scroll-margin-bottom:96px}
-.swipe-choices[role=group]{scroll-margin-bottom:96px}
+.swipe-choices[role=group]{scroll-margin-bottom:96px;outline:0}
 .swipe-status{scroll-margin-top:calc(var(--pinned-top) + 4px)}

@@ -49,7 +49,7 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
   }, [reasonOpen]);
   // A left swipe can open the reasons below the screen of a short phone.
   const reasons = useRef<HTMLDivElement>(null);
-  useEffect(() => { if (passing) reasons.current?.scrollIntoView({ block: "nearest" }); }, [passing]);
+  useEffect(() => { if (!passing) return; reasons.current?.focus({ preventScroll: true }); reasons.current?.scrollIntoView({ block: "nearest" }); }, [passing]);
   const labels = call ? CALL_VERDICT_LABELS : SWIPE_VERDICT_LABELS;
   const { words: caption, scale, wide } = readCallCaption(card.caption);
   // Zooming needs the second picture and its price scale. Without both, the card is the one picture it always was.
@@ -134,8 +134,8 @@ function SwipeCard({ card, call, onAnswer, onReload }: {
           <button ref={submit} type="submit" className="studio-save-btn" disabled={saving || !reason.trim()}>{saving ? "Saving…" : "Save: something here"}</button>
           <button type="button" className="studio-quiet-btn" disabled={saving} onClick={() => setReasonOpen(false)}>Go back</button>
         </form>
-      ) : passing ? (
-        <div ref={reasons} className="studio-decisions swipe-choices with-zoom" role="group" aria-label="Why pass?">
+      ) : passing && picture !== "failed" ? (
+        <div ref={reasons} className="studio-decisions swipe-choices with-zoom" role="group" tabIndex={-1} aria-label="Why pass?">
           {/* A double tap on Pass must not pick the reason that lands under it. */}
           {PASS_REASONS.map((why) => (
             <button key={why} type="button" disabled={saving}
