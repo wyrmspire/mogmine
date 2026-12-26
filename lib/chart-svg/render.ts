@@ -62,6 +62,8 @@ export interface RenderOptions {
   /** Optional 1m source bars for exact timeframe-invariant VWAP projection. */
   source1m?: readonly Candle[];
   /** "sqrt" keeps quiet bars visible beside a loud open; the pane's scale label then carries a √. */
+  /** Volume bar heights: "sqrt" (default) compresses the opening spike so
+   * pre-open and regular-hours bars are both readable; "linear" is opt-in. */
   volumeScale?: "linear" | "sqrt";
   /** Level roles that get a price tag; the rest keep line and name. Absent: all of them. */
   pillRoles?: readonly LevelRole[];
@@ -236,7 +238,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     const bw = candleBodyWidth(step);
     const rects = bars.map((b, i) => {
       const share = b.volume / maxV;
-      const h = Math.max(1, (options.volumeScale === "sqrt" ? Math.sqrt(share) : share) * hMax);
+      const h = Math.max(1, ((options.volumeScale ?? "sqrt") === "sqrt" ? Math.sqrt(share) : share) * hMax);
       const forming = doc.forming_bar_elapsed_minutes !== undefined && i === bars.length - 1;
       return forming
         ? `<rect class="forming-volume" x="${fx(xs[i] - bw / 2)}" y="${fx(baseY + (volumeMode === "pane" ? volPaneTop - priceBottom + volPaneH : 0) - h)}" width="${fx(bw)}" height="${fx(h)}" fill="none" stroke="${b.close >= b.open ? t.up : t.down}" stroke-dasharray="3 2"/>`
@@ -245,7 +247,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (volumeMode === "pane") {
       body.push(`<line x1="${fx(left)}" y1="${fx(volPaneTop - 3)}" x2="${fx(right)}" y2="${fx(volPaneTop - 3)}" stroke="${t.gridColor}" stroke-opacity="${t.gridOpacity * 1.5}"/>`);
       // Scale: the tallest bar's volume, top right of the pane.
-      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}${options.volumeScale === "sqrt" ? " √" : ""}</text>`);
+      body.push(`<text x="${fx(right + 8)}" y="${fx(volPaneTop + 10)}" font-size="10" font-family="${t.mono}" fill="${t.muted}">${esc(formatVolume(maxV))}${(options.volumeScale ?? "sqrt") === "sqrt" ? " √" : ""}</text>`);
     }
     body.push(`<g class="volume" clip-path="url(#mm-all)">${rects.join("")}</g>`);
   }

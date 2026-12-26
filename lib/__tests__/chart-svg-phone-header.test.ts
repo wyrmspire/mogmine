@@ -22,7 +22,7 @@ test("a full legend sits under the symbol on a phone card", () => {
 test("square-root volume keeps quiet bars readable and says so", () => {
   const heights = (svg: string) => [...svg.match(/<g class="volume"[^>]*>(.*?)<\/g>/)![1].matchAll(/height="([\d.]+)"/g)].map((m) => Number(m[1]));
   const layers: ChartDocument["layers"] = { candles: true, volume: "pane" };
-  const linear = heights(renderChartSvg(doc(layers), bars));
+  const linear = heights(renderChartSvg(doc(layers), bars, { volumeScale: "linear" }));
   const svg = renderChartSvg(doc(layers), bars, { volumeScale: "sqrt" });
   assert.ok(heights(svg)[1] > 5 * linear[1], `${heights(svg)[1]} against ${linear[1]}`);
   assert.match(svg, />40\.0K √<|>40K √</);
