@@ -99,6 +99,8 @@ body{background:var(--studio-canvas)}
 .swipe-card textarea{font-size:16px}
 .swipe-choices button{text-transform:none}
 .swipe-choices button:last-child{grid-column:1/-1;color:var(--studio-muted)}
+.swipe-choices.with-zoom button:last-child{grid-column:auto;color:#eef2f8}
+.swipe-choices.with-zoom button:nth-child(3){color:var(--studio-muted)}
 .swipe-choices button:disabled{opacity:.35;cursor:default}
 .swipe-missing{margin:0;padding:48px 16px;border:1px dashed var(--studio-hairline);border-radius:8px;text-align:center;line-height:1.5}
 .swipe-problem{margin:0;color:var(--studio-coral);font-weight:700}
@@ -132,8 +134,9 @@ body{background:var(--studio-canvas)}
 .swipe-call-chart{position:relative;cursor:crosshair;scroll-margin-top:calc(var(--pinned-top) + 4px);touch-action:manipulation}
 /* Stop, target and Save stay on screen on a short phone, over the volume and QQE panels, never the prices. */
 .swipe-call-actions{position:sticky;bottom:calc(var(--dock-h) + env(safe-area-inset-bottom));z-index:6;display:grid;gap:6px;padding:4px 0;background:var(--studio-header)}
-.swipe-shot{position:relative}
-.swipe-zoom{position:absolute;top:2px;left:50%;transform:translateX(-50%);min-height:44px;padding:0 14px;border:0;border-radius:10px;background:rgba(40,48,64,.92);color:#eef2f8;font-size:14px;cursor:pointer}
+.swipe-zoom{min-height:44px;padding:0 14px;border:0;border-radius:10px;background:rgba(255,255,255,.1);color:#eef2f8;font-size:14px;cursor:pointer;white-space:nowrap}
+.swipe-call-save{display:flex;gap:8px}
+.swipe-call-save .studio-save-btn{flex:1}
 .swipe-card .studio-note{white-space:pre-line}
 .swipe-call-chart img{display:block;width:100%}
 .swipe-call-line{position:absolute;left:0;right:0;height:0;border-top:2px solid;pointer-events:none}

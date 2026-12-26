@@ -52,7 +52,6 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
             </span>
           );
         })}
-        {zoom}
       </div>
       <div className="swipe-call-actions">
         <div className="swipe-call-parts">
@@ -65,7 +64,10 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
           <button type="button" aria-label="One tick up" disabled={call[active] === null} onClick={() => nudge(1)}>+</button>
         </div>
         <p className="studio-note" role="status">{problem ?? (call.stop! < call.entry ? "Long. Save when it looks right." : "Short. Save when it looks right.")}</p>
-        <button type="submit" className="studio-save-btn" disabled={saving || problem !== null}>{saving ? "Saving…" : "Save: take"}</button>
+        <div className="swipe-call-save">
+          <button type="submit" className="studio-save-btn" disabled={saving || problem !== null}>{saving ? "Saving…" : "Save: take"}</button>
+          {zoom}
+        </div>
       </div>
       <input className="swipe-call-words" aria-label="Why (optional)" placeholder="Why (optional)" value={words} maxLength={SWIPE_REASON_MAX - 100} onChange={(event) => setWords(event.target.value)} />
       <button type="button" className="studio-quiet-btn" disabled={saving} onClick={onBack}>Go back</button>
