@@ -12,11 +12,17 @@ const doc = (layers: ChartDocument["layers"]): ChartDocument => ({
 });
 const textY = (svg: string, word: string) => Number(new RegExp(`y="(\\d+)"[^>]*>${word}<`).exec(svg)?.[1]);
 
-test("a full legend sits under the symbol on a phone card", () => {
+test("no legend: a full indicator set draws no colour key and the header stays one row", () => {
+  // Settled indicator standard (Chris, 2026-12-25): "i dont need a legend. The lines are the legend."
   const svg = renderChartSvg(doc({ candles: true, vwap: true, ema: [20, 200], qqe: true }), bars, { compactHeader: true });
   assert.equal(textY(svg, "MES · 5m"), 17);
-  assert.equal(textY(svg, "VWAP"), 33);
-  assert.equal(textY(renderChartSvg(doc({ candles: true, vwap: true }), bars, { compactHeader: true }), "VWAP"), 17);
+  assert.doesNotMatch(svg, />VWAP</);
+  assert.doesNotMatch(svg, />EMA 20</);
+  assert.doesNotMatch(svg, />EMA 200</);
+  // The subtitle is the only 10.5px header text left; every legend entry used that size.
+  assert.equal((svg.match(/font-size="10\.5"/g) ?? []).length, 1);
+  const titled = renderChartSvg({ ...doc({ candles: true, vwap: true, ema: [20, 200], qqe: true }), title: "Card" }, bars, { compactHeader: true });
+  assert.equal((titled.match(/font-size="10\.5"/g) ?? []).length, 1);
 });
 
 test("square-root volume keeps quiet bars readable and says so", () => {
