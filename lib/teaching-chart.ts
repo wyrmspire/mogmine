@@ -50,6 +50,8 @@ export interface LessonPictureArgs {
   anchorLetter: AnchorLetter;
   dials: LessonDials;
   revealed: boolean;
+  /** Candles, volume, VWAP and the prior level only: nothing that names the setup, its side or its plan. */
+  blind?: boolean;
   width: number;
   height: number;
 }
@@ -58,7 +60,7 @@ export interface LessonPictureArgs {
  *  future bars are simply not in the picture and their slots stay empty;
  *  the plan (entry, stop, target) is drawn from the decision line because
  *  a plan is not an outcome. */
-export function lessonPicture({ side, anchorLetter, dials, revealed, width, height }: LessonPictureArgs): string {
+export function lessonPicture({ side, anchorLetter, dials, revealed, blind = false, width, height }: LessonPictureArgs): string {
   const read = evaluateLesson(side, anchorLetter, dials, revealed);
   const bars = lessonBars(side, revealed);
   const doc: ChartDocument = {
@@ -68,14 +70,14 @@ export function lessonPicture({ side, anchorLetter, dials, revealed, width, heig
     layers: {
       candles: true, volume: "overlay", vwap: true, vwap_bands: true,
       levels: [
-        { price: read.level, label: read.levelLabel, role: side === "short" ? "resistance" : "support" },
-        { price: read.obstacle, label: "First obstacle", role: "neutral", truth: "plan" },
+        { price: read.level, label: read.levelLabel, role: blind ? "neutral" : side === "short" ? "resistance" : "support" },
+        ...(blind ? [] : [{ price: read.obstacle, label: "First obstacle", role: "neutral" as const, truth: "plan" as const }]),
       ],
-      positions: [{
+      positions: blind ? [] : [{
         side, entry: read.ref, entry_at: iso(LESSON_DECISION_MS),
         stop: read.stop, target: read.target, truth: "plan",
       }],
-      annotations: ANCHORS.map((a) => ({
+      annotations: blind ? [] : ANCHORS.map((a) => ({
         at: iso(barAt(a.barIndex)), price: lessonPrice(side, a.price),
         text: a.letter === anchorLetter ? `${a.letter} stop anchor` : a.letter,
         truth: "annotation" as const,
@@ -85,7 +87,8 @@ export function lessonPicture({ side, anchorLetter, dials, revealed, width, heig
   return renderChartSvg(doc, bars, {
     compactHeader: true,
     futureSlots: revealed ? 0 : FUTURE_BARS,
-    scalePrices: [read.level, read.obstacle, read.stop, read.target],
+    // Even the price range would hint at where the plan points.
+    scalePrices: blind ? [read.level] : [read.level, read.obstacle, read.stop, read.target],
   })
     // The renderer describes its candles as archived. These are not.
     .replace(/<desc>[\s\S]*?<\/desc>/, "<desc>Synthetic teaching specimen - not market data, not a trade.</desc>");

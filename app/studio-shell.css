@@ -53,6 +53,7 @@ body{background:var(--studio-canvas)}
 /* Review: article + rail */
 .studio-review-grid2{display:grid;gap:18px;align-items:start}
 .studio-chart,.studio-shot{width:100%;height:auto;display:block;background:var(--studio-paper)}
+.studio-canvas svg{display:block;width:100%;height:auto}
 .studio-chart-label{fill:var(--studio-faint);font-size:13px;font-weight:700}
 .studio-chart-axis{fill:var(--studio-muted);font-size:14px;font-family:Consolas,ui-monospace,monospace}
 .studio-anchor-grid{display:grid;gap:16px;border-top:1px solid var(--studio-hairline);padding-top:16px;margin-top:6px}
