@@ -8,13 +8,16 @@ export { positionLabelRects } from "./layout.ts";
 import { levelColor } from "./theme.ts";
 import type { SvgTheme } from "./theme.ts";
 import type { DroppedLabel, OffScaleLevel } from "./telemetry.ts";
-import type { LevelRole } from "../chart-levels.ts";
+import { offScaleSettlement } from "../chart-levels.ts";
+import type { LevelRole, OffScaleSettlement } from "../chart-levels.ts";
 import { computeSessionIndicators } from "../session-indicators.ts";
 import { equityIndexSessionBounds } from "../session.ts";
 import { TIMEFRAME_MINUTES } from "../trades.ts";
 import type { Candle } from "../trades.ts";
 
 export interface LayerCtx {
+  /** The prices at the bottom and top of the scale: what decides whether settlement needs its off-scale arrow. */
+  scale?: { low: number; high: number };
   /** Level roles that get a price tag on the axis. Absent: all of them. */
   pillRoles?: readonly LevelRole[];
   t: SvgTheme;
@@ -257,7 +260,7 @@ function badgeDraw(c: LayerCtx, direction: "above" | "below", shown: string, col
  * carries the rays (lines, painted under the candles); svg carries the names and pills
  * (marks, painted after the candles). Off-scale levels return as badgeCandidates, which
  * render.ts stacks together with the shelf badges (see BadgeCandidate). */
-export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[]; badgeCandidates: BadgeCandidate[] } {
+export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { linesSvg: string; svg: string; pillYs: number[]; displaced: number; offScale: OffScaleLevel[]; dropped: DroppedLabel[]; labelRects: ZoneRect[]; badgeCandidates: BadgeCandidate[]; settlement: OffScaleSettlement | null } {
   const { t } = c;
   const merged = mergeLevels(levels, c.symbol);
   // Time-boxed levels whose extent misses the window are not drawn and not badged: they are not
@@ -269,7 +272,13 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   const dropped: DroppedLabel[] = [];
   // Off-scale levels become badge candidates; render.ts stacks them with the shelf badges in
   // one distance-ordered stack per side under the shared cap (see BadgeCandidate).
-  const badgeCandidates: BadgeCandidate[] = off.map((l) => {
+  // Settlement gets its own arrow on the price scale (render.ts), outside the badge cap, so a crowded side can
+  // never drop it. Hypothetical and annotation levels are not the settlement.
+  // Read before merging: a made-up level at the same price must not hide the real one.
+  const known = levels.filter((l) => l.truth !== "hypothetical" && l.truth !== "annotation" && extentLive(l.from === undefined ? undefined : Date.parse(l.from), l.to === undefined ? undefined : Date.parse(l.to), c));
+  const settlement = c.scale ? offScaleSettlement(known.map((l) => ({ price: l.price, names: l.label })), c.scale.low, c.scale.high) : null;
+  const onScaleArrow = (l: MergedLevel) => settlement !== null && !settlement.approximate && l.price === settlement.price && !l.names.includes(" / ");
+  const badgeCandidates: BadgeCandidate[] = off.filter((l) => !onScaleArrow(l)).map((l) => {
     const direction = c.y(l.price) < c.top ? "above" as const : "below" as const;
     const color = l.truth === "annotation" ? t.muted : levelColor(t, l.role, l.names);
     const shown = `${levelName(l)} ${formatPrice(l.price, c.symbol)}`;
@@ -322,7 +331,7 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   return {
     linesSvg: rays.length ? `<g class="level-lines" clip-path="url(#mm-plot)">${rays.join("")}</g>` : "",
     svg: rays.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}</g>` : "",
-    pillYs: ys, displaced, offScale, dropped, labelRects, badgeCandidates,
+    pillYs: ys, displaced, offScale, dropped, labelRects, badgeCandidates, settlement,
   };
 }
 

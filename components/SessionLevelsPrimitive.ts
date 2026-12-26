@@ -13,6 +13,7 @@ import { layoutPills } from "../lib/label-stack.ts";
 import { hitLevel, selectAxisTagGroups } from "../lib/level-hit-test.ts";
 import type { LevelHit } from "../lib/level-hit-test.ts";
 import { formatPrice } from "../lib/format.ts";
+import { offScaleSettlement } from "../lib/chart-levels.ts";
 import type { LevelLine, LevelPill } from "@/lib/chart-levels";
 import { chartLevelColor } from "../lib/theme.ts";
 import type { ChartTheme } from "@/lib/theme";
@@ -69,9 +70,15 @@ export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
     { zOrder: () => "bottom", renderer: () => ({ draw: (target) => this.draw(target, "labels") }) },
   ];
 
+  private readonly axisViews: readonly IPrimitivePaneView[] = [
+    { zOrder: () => "top", renderer: () => ({ draw: (target) => this.drawSettlementArrow(target) }) },
+  ];
+
   attached(param: SeriesAttachedParameter<Time>) { this.attachment = param; }
   detached() { this.attachment = undefined; }
   paneViews() { return this.views; }
+  /** Painted over the price scale itself, outside the candles. */
+  priceAxisPaneViews() { return this.axisViews; }
   /** Never widen the price scale for a level: distant levels must not compress the trade (docs/12 §5). */
   autoscaleInfo() { return null; }
 
@@ -150,6 +157,39 @@ export class SessionLevelsPrimitive implements ISeriesPrimitive<Time> {
       if (x != null) x0 = Math.max(0, Math.min(paneWidth, x));
     }
     return x1 <= x0 ? null : { x0, x1 };
+  }
+
+  /** Settlement beyond the price scale: a small arrow and its price at the scale's top or bottom, as the drawn
+   * pictures show it (lib/chart-svg/render.ts). Hollow when only PDC stands in. Follows every pan and zoom. */
+  private drawSettlementArrow(target: CanvasRenderingTarget2D) {
+    const { attachment, theme } = this;
+    if (!attachment || !theme || !this.lines.length) return;
+    target.useMediaCoordinateSpace(({ context: ctx, mediaSize: axis }) => {
+      const high = attachment.series.coordinateToPrice(0);
+      const low = attachment.series.coordinateToPrice(axis.height);
+      if (high == null || low == null) return;
+      const settlement = offScaleSettlement(this.lines, low, high);
+      if (!settlement) return;
+      const up = settlement.direction === "above";
+      const y = up ? 3 : axis.height - 11;
+      ctx.save();
+      ctx.fillStyle = theme.chartBg;
+      ctx.fillRect(1, up ? 0 : axis.height - 14, axis.width - 1, 14);
+      ctx.fillStyle = ctx.strokeStyle = chartLevelColor(theme, "neutral", "Settlement");
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(4, up ? y + 8 : y);
+      ctx.lineTo(8, up ? y : y + 8);
+      ctx.lineTo(12, up ? y + 8 : y);
+      ctx.closePath();
+      ctx.stroke();
+      if (!settlement.approximate) ctx.fill();
+      ctx.font = "500 9px ui-monospace, SFMono-Regular, Menlo, monospace";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(formatPrice(settlement.price, this.symbol), 15, y + 4.5);
+      ctx.restore();
+    });
   }
 
   private draw(target: CanvasRenderingTarget2D, layer: "rays" | "labels") {
