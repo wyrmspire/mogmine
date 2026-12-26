@@ -55,7 +55,7 @@ export interface RenderOptions {
   futureSlots?: number;
   /** Extra prices the scale must cover without drawing them, for example drag handles drawn by an overlay. */
   scalePrices?: readonly number[];
-  /** Short header (symbol, timeframe, forming bar) so a phone-width chart's header never runs into its legend. */
+  /** Short header (symbol, timeframe, forming bar) for phone-width charts. */
   compactHeader?: boolean;
   /** Require full session history from Globex open before drawing VWAP; otherwise surface cant-tell. */
   requireFullSessionVwap?: boolean;
@@ -84,9 +84,9 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     ...(p.stop_moves ?? []).map((m) => m.price), ...(p.partial_exits ?? []).map((m) => m.price)])]
     .filter((v): v is number => typeof v === "number");
 
-  // A phone card with three or more legend entries puts them on their own line, clear of the symbol.
-  const legendRows = options.compactHeader && !doc.title && (layers.vwap || layers.vwap_bands ? 1 : 0) + (layers.ema?.length ?? 0) + (layers.qqe ? 1 : 0) > 2 ? 2 : 1;
-  const top = doc.title || legendRows === 2 ? 40 : 26;
+  // No legend (settled indicator standard, Chris 2026-12-25: "i dont need a legend. The lines are
+  // the legend."): the header is the title row plus one subtitle row, nothing else.
+  const top = doc.title ? 40 : 26;
   const bottomAxis = 22;
   const left = PAD_LEFT;
   const right = W - GUTTER;
@@ -260,7 +260,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   if (indicators.openingRange) report.openingRange = indicators.openingRange;
   if (layers.positions?.length) clipped.push(positionZonesLayer(ctx, layers.positions));
   if (levels.linesSvg) clipped.push(levels.linesSvg);
-  const legend: Array<[string, string, string]> = [];
+  const cantTell: string[] = [];
   const warm = [...(options.warmup ?? [])].sort((a, b) => a.time - b.time);
   const series = computeIndicators(warm, bars, layers, hasRealVolume(bars), doc.timeframe, {
     requireFullSessionVwap: options.requireFullSessionVwap,
@@ -276,7 +276,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (!vwapCantTell) {
       clipped.push(`<path class="vwap" d="${linePath(xs, series.vwap, y)}" fill="none" stroke="${t.vwap}" stroke-width="1.5" stroke-linejoin="round"/>`);
     }
-    legend.push([vwapCantTell ? "VWAP (cant-tell)" : "VWAP", t.vwap, ""]);
+    if (vwapCantTell) cantTell.push("VWAP (cant-tell)");
   }
   (layers.ema ?? []).forEach((period, k) => {
     const color = t.ema[k % t.ema.length];
@@ -284,7 +284,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     clipped.push(`<path class="ema" d="${linePath(xs, series.ema[k].values, y)}" fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`);
     const cov = series.emaCoverage[k];
     const emaCantTell = options.requireFullSessionVwap && cov?.status === "cant-tell";
-    legend.push([emaCantTell ? `EMA ${period} (cant-tell ${cov.barsAvailable}/${cov.barsRequired})` : `EMA ${period}`, color, dash]);
+    if (emaCantTell) cantTell.push(`EMA ${period} (cant-tell ${cov.barsAvailable}/${cov.barsRequired})`);
   });
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
@@ -306,10 +306,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (hasPoint) {
       qqeParts.push(`<path class="qqe-trail" d="${linePath(xs, points.map((p) => p?.fastAtrRsiTl ?? null), qqeY)}" fill="none" stroke="${t.shelf}" stroke-width="1.25" stroke-linejoin="round"/>`);
       qqeParts.push(`<path class="qqe-rsi" d="${linePath(xs, points.map((p) => p?.rsiMa ?? null), qqeY)}" fill="none" stroke="${t.ema[1 % t.ema.length]}" stroke-width="1.25" stroke-linejoin="round"/>`);
-      legend.push(["QQE", t.ema[1 % t.ema.length], ""]);
     } else {
       qqeParts.push(`<text x="${fx(left + 2)}" y="${fx(qqeTop + qqePaneH / 2 + 3)}" font-size="8" fill="${t.muted}">QQE cant-tell: needs ${series.qqeCoverage?.barsRequired ?? 102} bars of history</text>`);
-      legend.push(["QQE (cant-tell)", t.ema[1 % t.ema.length], ""]);
     }
     qqeParts.push(`<text x="${fx(left + 2)}" y="${fx(qqeTop + 9)}" font-size="8" fill="${t.muted}">QQE</text>`);
     body.push(`<g class="qqe-pane">${qqeParts.join("")}</g>`);
@@ -333,28 +331,23 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     body.push(notes.svg);
   }
 
-  // Header: title, then symbol/timeframe/window in CT, then the legend.
+  // Header: title, then symbol/timeframe/window in CT. No legend (standard above); the subtitle
+  // compacts only when the full text would not fit the plot width on its own.
   const first = bars[0];
   const last = bars[n - 1];
   const formingNote = doc.forming_bar_elapsed_minutes !== undefined ? ` · forming ${doc.forming_bar_elapsed_minutes}m/${doc.timeframe}` : "";
   const fullSub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).md} ${ctParts(first.time).hm} – ${ctParts(last.time).md} ${ctParts(last.time).hm} CT · ${n} bars${formingNote}` : `${symbol} · ${doc.timeframe} · no bars`;
-  // Phone-width cards (docs/42 gap 5 render→look): the full subtitle ran under the legend and the
-  // two texts collided. Estimate both widths (10.5px font ≈ 6.05px/char; legend entries are laid
-  // out below at name*6.4+30) and drop the repeated date + bar count before letting them overlap.
-  const legendW = legend.reduce((s, [name]) => s + name.length * 6.4 + 30, 0);
   const compactSub = n ? `${symbol} · ${doc.timeframe} · ${ctParts(first.time).hm}–${ctParts(last.time).hm} CT${formingNote}` : fullSub;
   const drillSub = `${symbol} · ${doc.timeframe}${formingNote ? ` · ${doc.forming_bar_elapsed_minutes} min in` : ""}`;
-  const sub = options.compactHeader && n ? drillSub : left + 2 + fullSub.length * 6.05 + 12 <= right - legendW ? fullSub : compactSub;
+  const sub = options.compactHeader && n ? drillSub : left + 2 + fullSub.length * 6.05 + 12 <= right ? fullSub : compactSub;
   const head = [
     doc.title ? `<text x="${fx(left + 2)}" y="18" font-size="14" font-weight="700" fill="${t.text}">${esc(doc.title)}</text>` : "",
     `<text x="${fx(left + 2)}" y="${doc.title ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(sub)}</text>`,
   ];
-  let lx = right;
-  for (const [name, color, dash] of [...legend].reverse()) {
-    const wText = name.length * 6.4;
-    lx -= wText + (options.compactHeader ? 40 : 30);
-    head.push(`<line x1="${fx(lx)}" y1="${doc.title || legendRows === 2 ? 29 : 13}" x2="${fx(lx + 18)}" y2="${doc.title || legendRows === 2 ? 29 : 13}" stroke="${color}" stroke-width="2"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`
-      + `<text x="${fx(lx + 23)}" y="${doc.title || legendRows === 2 ? 33 : 17}" font-size="10.5" fill="${t.muted}">${esc(name)}</text>`);
+  // Cant-tell is not a legend: nothing is drawn for these series, so the absence is named in the
+  // plot corner (the QQE pane precedent), never as a colour key for a drawn line.
+  if (cantTell.length) {
+    body.push(`<g class="cant-tell">${cantTell.map((note, i) => `<text x="${fx(left + 2)}" y="${fx(top + 11 + i * 11)}" font-size="8" fill="${t.muted}">${esc(note)}</text>`).join("")}</g>`);
   }
   const label = `${doc.title ? `${doc.title}. ` : ""}${symbol} ${doc.timeframe} chart, ${n} bars`;
   return [
