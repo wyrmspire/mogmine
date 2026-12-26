@@ -101,6 +101,8 @@ body{background:var(--studio-canvas)}
 .swipe-choices button:last-child{grid-column:1/-1;color:var(--studio-muted)}
 .swipe-choices.with-zoom button:last-child{grid-column:auto;color:#eef2f8}
 .swipe-choices.with-zoom button:nth-child(3){color:var(--studio-muted)}
+.swipe-choices.with-zoom[role=group] button:nth-child(3){color:#eef2f8}
+.swipe-choices.with-zoom[role=group] button:last-child{color:var(--studio-muted)}
 .swipe-choices button:disabled{opacity:.35;cursor:default}
 .swipe-missing{margin:0;padding:48px 16px;border:1px dashed var(--studio-hairline);border-radius:8px;text-align:center;line-height:1.5}
 .swipe-problem{margin:0;color:var(--studio-coral);font-weight:700}
@@ -146,4 +148,5 @@ body{background:var(--studio-canvas)}
 .swipe-call-parts small{display:block;font-size:12px;opacity:.75}
 .swipe-call-words{font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:transparent;color:inherit}
 .swipe-card .studio-save-btn{scroll-margin-bottom:96px}
+.swipe-choices[role=group]{scroll-margin-bottom:96px;outline:0}
 .swipe-status{scroll-margin-top:calc(var(--pinned-top) + 4px)}

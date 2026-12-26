@@ -54,6 +54,8 @@ test("a keep needs a reason in words; the other answers carry none", () => {
   assert.equal(sanitizeSwipeJudgment(raw({ verdict: "something_here", reason: "  \n " }), deck), null);
   assert.equal(sanitizeSwipeJudgment(raw({ verdict: "something_here", reason: " swept the low " }), deck)?.reason, "swept the low");
   assert.equal(sanitizeSwipeJudgment(raw({ reason: "words" }), deck), null);
+  assert.equal(sanitizeSwipeJudgment(raw({ reason: "not yet" }), deck), null);
+  assert.equal(sanitizeSwipeJudgment(raw({ deck_id: "calls-v2", reason: "not yet" }), { ...deck, deck_id: "calls-v2" })?.reason, "not yet");
   assert.equal(sanitizeSwipeJudgment(raw({ verdict: "cant_tell" }), deck)?.verdict, "cant_tell");
   assert.equal(sanitizeSwipeJudgment(raw({ verdict: "something_here", reason: "x".repeat(SWIPE_REASON_MAX + 1) }), deck), null);
 });
