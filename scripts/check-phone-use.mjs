@@ -3,7 +3,7 @@
 // Every page: loads, no page error, nothing past the right edge, typed text at least 16 px.
 // EYE: focus, short screen, swipe, submit and a failed save. It cannot show a real iPhone's keyboard or zoom.
 //
-//   node scripts/check-phone-use.mjs [--out <dir>] [--picture <png>] [--only eye] [--base-url <url>]
+//   node scripts/check-phone-use.mjs [--out <dir>] [--picture <png>] [--only eye|swipe] [--base-url <url>]
 //
 // Without --base-url it starts its own dev server on the made-up database and stops it afterwards.
 
@@ -19,7 +19,7 @@ const MIN_TEXT_PX = 16;
 const PORT = 3979;
 export const PAGES = [
   "/", "/today", "/feed", "/review", "/tune", "/practice", "/practice/review", "/strategy-lab", "/scenario", "/drills",
-  "/challenges", "/experiences", "/experiences/teach", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
+  "/challenges", "/experiences", "/experiences/teach", "/experiences/swipe", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
   "/more", "/state", "/development", "/settings/agent", "/eye",
 ];
 
@@ -147,6 +147,50 @@ export const EYE_JOURNEYS = [
   } },
 ];
 
+/** True when the element is on screen as it stands. No scrolling first: scrolling would hide the fault this checks for. */
+const onScreen = (page, selector) => page.locator(selector).first().evaluate((el) => {
+  const box = el.getBoundingClientRect();
+  if (box.width < 1 || box.height < 1 || box.top < 0 || box.bottom > innerHeight) return false;
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return el === hit || el.contains(hit);
+});
+
+const SWIPE_PICTURE = ".swipe-card img.studio-shot";
+const SWIPE_REASON = "#swipe-reason";
+const SWIPE_SAVE = ".swipe-card .studio-save-btn";
+
+async function openSwipeForm(page) {
+  await page.locator(SWIPE_PICTURE).waitFor();
+  // The screen ignores answers in the first 400 ms a card is shown (SWIPE_SETTLE_MS).
+  await page.waitForTimeout(700);
+  await page.locator(".swipe-choices button", { hasText: "Something here" }).tap();
+  await page.locator(SWIPE_REASON).waitFor();
+  await page.locator(SWIPE_REASON).fill("the break retook the level");
+  // Give the screen its own chance to bring Save into view; the check itself never scrolls.
+  await page.waitForTimeout(700);
+}
+
+export const SWIPE_JOURNEYS = [
+  { slot: "08-swipe-ready", act: async ({ page }) => {
+    const status = await page.locator(".swipe-status").innerText();
+    const box = await page.locator(SWIPE_PICTURE).boundingBox();
+    return { failure: /Card 1 of/.test(status) ? null : `the trainer does not open on card 1: ${status}`, shown_width_px: Math.round(box.width) };
+  } },
+  { slot: "09-swipe-save-on-screen", act: async ({ page }) => {
+    await openSwipeForm(page);
+    const box = await page.locator(SWIPE_SAVE).boundingBox();
+    const visible = await onScreen(page, SWIPE_SAVE);
+    return { save_bottom_px: Math.round(box.y + box.height), failure: visible ? null : `Save is not usable without scrolling: it ends at y ${Math.round(box.y + box.height)} of a ${PHONE.height} px screen (the bottom bar covers it or it sits below the fold)` };
+  } },
+  { slot: "10-swipe-save-works", act: async ({ page }) => {
+    await openSwipeForm(page);
+    await page.locator(SWIPE_SAVE).tap();
+    await page.waitForTimeout(700);
+    const status = await page.locator(".swipe-status").innerText();
+    return { failure: /Card 2 of/.test(status) && /Saved/.test(status) ? null : `saving did not move to card 2: ${status}` };
+  } },
+];
+
 async function startServer() {
   const child = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "-p", String(PORT), "-H", "127.0.0.1"], {
     env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: FIXTURE_DB, NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture" }, stdio: "ignore", detached: process.platform !== "win32",
@@ -180,7 +224,7 @@ async function main() {
 
   const sha256 = (bytes) => createHash("sha256").update(bytes).digest("hex");
   const evidence = {
-    surface: "eye", version,
+    surface: arg("only") === "swipe" ? "swipe" : "eye", version,
     target: "fixture", rig: null, pages: {}, failures: [], saves_captured: 0, unintended_saves: 0, pictures: [], shots: [],
     unverified: ["iphone-focus-zoom", "iphone-keyboard", "real-thumb-reach"], saw: "", exceptions: [], verdict: "",
   };
@@ -197,7 +241,7 @@ async function main() {
     const planted = await plantedBadPageFails(browser);
     report("planted bad page is caught", planted ? [] : ["the checks missed a page with known faults"]);
 
-    for (const path of arg("only") === "eye" ? ["/eye"] : PAGES) {
+    for (const path of arg("only") === "eye" ? ["/eye"] : arg("only") === "swipe" ? ["/experiences/swipe"] : PAGES) {
       await phonePage(browser, { picture }, async ({ page, errors }) => {
         try {
           await page.goto(server.baseUrl + path, { waitUntil: "domcontentloaded", timeout: 60_000 });
@@ -213,7 +257,7 @@ async function main() {
       });
     }
 
-    for (const { slot, act, options } of EYE_JOURNEYS) {
+    for (const { slot, act, options } of arg("only") === "swipe" ? [] : EYE_JOURNEYS) {
       await phonePage(browser, { picture, ...options }, async (use) => {
         try {
           await use.page.goto(`${server.baseUrl}/eye`, { waitUntil: "domcontentloaded" });
@@ -233,6 +277,23 @@ async function main() {
           }
         } catch (error) {
           report(`eye ${slot}`, [`could not finish: ${error.message.split("\n")[0]}`]);
+        }
+      });
+    }
+    for (const { slot, act } of arg("only") === "eye" ? [] : SWIPE_JOURNEYS) {
+      await phonePage(browser, { picture }, async (use) => {
+        try {
+          await use.page.goto(`${server.baseUrl}/experiences/swipe`, { waitUntil: "domcontentloaded" });
+          await use.page.locator(".swipe-status").waitFor({ timeout: 30_000 });
+          await use.page.waitForTimeout(400);
+          const result = await act(use);
+          if (result.shown_width_px) evidence.pictures.push({ file: "swipe trainer card", sha256: null, shown_width_px: result.shown_width_px });
+          if (result.save_bottom_px) evidence.pictures.push({ file: `swipe save ends at y ${result.save_bottom_px}`, sha256: null, shown_width_px: null });
+          await shoot(use.page, slot);
+          const failures = [...(result.failure ? [result.failure] : []), ...pageFailures(await use.page.evaluate(measurePage), use.errors)];
+          report(`swipe ${slot}`, failures);
+        } catch (error) {
+          report(`swipe ${slot}`, [`could not finish: ${error.message.split("\n")[0]}`]);
         }
       });
     }
