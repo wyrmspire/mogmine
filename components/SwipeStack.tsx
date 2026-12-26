@@ -23,12 +23,14 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
   /** Swiped, save not back yet. */
   const [sent, setSent] = useState<ReadonlySet<string>>(new Set());
   const [leaving, setLeaving] = useState<{ card: SwipeTrainerCard; to: SwipeVerdict } | null>(null);
-  const [last, setLast] = useState<{ id: string; verdict: SwipeVerdict } | null>(null);
+  const [last, setLast] = useState<{ id: string; order: number } | null>(null);
+  const [undoing, setUndoing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<Readonly<Record<string, "ready" | "failed">>>({});
   const [dx, setDx] = useState(0);
   const drag = useRef<{ id: number; x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
+  const swipes = useRef(0);
 
   const answered = new Set(judgments.map((judgment) => judgment.card_id));
   const open = deck.cards.filter((card) => !answered.has(card.card_id) && !sent.has(card.card_id));
@@ -40,26 +42,31 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
   // The clock starts when this chart is on top and can be seen.
   const topId = top?.card_id;
   useEffect(() => { shownAt.current = performance.now(); }, [topId, picture]);
+  // A chart whose save failed can come back while the next one is being dragged. That drag belongs to neither.
+  useEffect(() => { drag.current = null; setDx(0); }, [topId]);
 
   const answer = useCallback(async (card: SwipeTrainerCard, verdict: SwipeVerdict, at: number) => {
     const timed = verdict === "something_here" || (verdict === "nothing_here" && isYesNoDeck(deck));
     const reason = timed ? yesNoReason(verdict === "something_here" ? verdict : "nothing_here", at - shownAt.current) : "";
+    const order = ++swipes.current;
     setProblem(null);
     setDx(0);
     setLeaving({ card, to: verdict });
     setSent((now) => new Set(now).add(card.card_id));
     const result = await store.answer({ card_id: card.card_id, verdict, reason });
     setSent((now) => { const rest = new Set(now); rest.delete(card.card_id); return rest; });
-    if (result === "saved") setLast({ id: card.card_id, verdict });
-    else if (result !== "already_answered") { setLeaving(null); setProblem("That one did not save, so it is back. Swipe it again."); }
+    // Saves can come back out of order. Undo is for the newest swipe.
+    if (result === "saved") setLast((now) => (now && now.order > order ? now : { id: card.card_id, order }));
+    else if (result !== "already_answered") { setLeaving((now) => (now?.card === card ? null : now)); setProblem("That one did not save, so it is back. Swipe it again."); }
   }, [deck, store]);
 
   const choose = useCallback((verdict: SwipeVerdict, at: number) => {
+    if (undoing) return false;
     // A double tap must not answer a chart nobody has seen, and a chart that cannot be seen has no yes or no.
     if (!top || at - shownAt.current < SWIPE_SETTLE_MS || (verdict !== "cant_tell" && picture !== "ready")) return false;
     void answer(top, verdict, at);
     return true;
-  }, [answer, picture, top]);
+  }, [answer, picture, top, undoing]);
 
   useEffect(() => {
     if (!leaving) return;
@@ -78,9 +85,11 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
   }, [choose]);
 
   const undo = async () => {
-    if (!last) return;
+    if (!last || undoing || sent.size > 0) return;
+    setUndoing(true);
     if (await store.undo(last.id)) { setLast(null); setLeaving(null); setProblem(null); }
     else setProblem("That answer was not taken back. Try again.");
+    setUndoing(false);
   };
 
   const down = (event: ReactPointerEvent) => {
@@ -121,6 +130,7 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
         </section>
       ) : (
         <>
+          {!top && !leaving && <p className="studio-note" role="status">Saving the last one…</p>}
           <div className="swipe-stack">
             {shown.map((card, i) => {
               const gone = card === leaving?.card;
@@ -147,7 +157,7 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
             <button type="button" className="yes" disabled={picture !== "ready"} onClick={(event) => choose("something_here", event.timeStamp)}>✓ {YESNO_VERDICT_LABELS.something_here}</button>
           </div>
           <div className="swipe-stack-minor">
-            <button type="button" disabled={!last} onClick={() => void undo()}>Undo</button>
+            <button type="button" disabled={!last || undoing || sent.size > 0} onClick={() => void undo()}>Undo</button>
             {picture === "failed" && onReload && <button type="button" onClick={onReload}>Load it again</button>}
             <button type="button" disabled={!top} onClick={(event) => choose("cant_tell", event.timeStamp)}>{YESNO_VERDICT_LABELS.cant_tell}</button>
           </div>

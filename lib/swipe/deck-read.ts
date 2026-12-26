@@ -9,6 +9,8 @@ import type { SwipeDbError } from "./server.ts";
 /** Long enough to work through a deck without a picture link running out. */
 export const SWIPE_PICTURE_URL_TTL_SECONDS = 3600;
 const MAX_DECKS = 20;
+/** Read before the kind is known, so many decks of one kind cannot hide the other. */
+const DECK_ROWS = 500;
 
 export interface SwipeReadQuery extends PromiseLike<{ data: unknown; error: SwipeDbError | null }> {
   eq(column: string, value: string): SwipeReadQuery;
@@ -52,12 +54,12 @@ const failed = (what: string, error?: { message?: string } | null): SwipeDeckRea
  */
 export async function readSwipeDeck(db: SwipeReadDb, userId: string, kind: SwipeDeckKind = "swipe"): Promise<SwipeDeckReadResult> {
   const decks = await db.from("mogmine_swipe_decks").select("deck_id,deck_version,question,card_count")
-    .eq("user_id", userId).order("created_at", { ascending: false }).limit(MAX_DECKS);
+    .eq("user_id", userId).order("created_at", { ascending: false }).limit(DECK_ROWS);
   if (decks.error) return failed("Decks", decks.error);
 
   let pick: { row: DeckRow; cards: CardRow[]; judgments: Omit<SwipeJudgment, "id">[] } | null = null;
-  for (const row of (decks.data ?? []) as DeckRow[]) {
-    if (row.deck_id.startsWith(CALL_DECK_PREFIX) !== (kind === "place")) continue;
+  const ofKind = ((decks.data ?? []) as DeckRow[]).filter((row) => row.deck_id.startsWith(CALL_DECK_PREFIX) === (kind === "place"));
+  for (const row of ofKind.slice(0, MAX_DECKS)) {
     const mine = (table: string, columns: string) => db.from(table).select(columns)
       .eq("user_id", userId).eq("deck_id", row.deck_id).eq("deck_version", row.deck_version);
     const [cards, judgments] = await Promise.all([

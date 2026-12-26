@@ -94,4 +94,7 @@ test("the swiper and the place-the-trade page each get their own kind of deck", 
   assert.equal(swipe.ok && swipe.value?.deck.deck_id, "yesno-v1");
   const place = await readSwipeDeck(db, "me", "place");
   assert.equal(place.ok && place.value?.deck.deck_id, "calls-v2");
+  const many = [...Array.from({ length: 30 }, (_, i) => ({ id: `yesno-v${i}`, cards: 1 })), { id: "calls-v1", cards: 1 }];
+  const hidden = await readSwipeDeck(fakeDb(seeded(many)), "me", "place");
+  assert.equal(hidden.ok && hidden.value?.deck.deck_id, "calls-v1", "newer decks of the other kind do not hide it");
 });
