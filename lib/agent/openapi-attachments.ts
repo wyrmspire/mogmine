@@ -6,7 +6,7 @@ const json = (schema: Record<string, unknown>) => ({ "application/json": { schem
 const errors = (statuses: readonly number[]) => Object.fromEntries(statuses.map((status) => [String(status), {
   description: "The request could not be completed.", content: json(error),
 }]));
-const ownerType = { type: "string", enum: ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks"] };
+const ownerType = { type: "string", enum: ["plans", "journal_entries", "daily_reviews", "week_reviews", "goals", "memories", "playbooks", "eye_items", "swipe_decks"] };
 
 export const ATTACHMENTS_OPENAPI_PATHS: Record<string, unknown> = {
   "/attachments/read": {
@@ -39,7 +39,7 @@ export const ATTACHMENTS_OPENAPI_PATHS: Record<string, unknown> = {
           },
         }),
       },
-      responses: { "200": { description: "{ bucket, path, token, expires_in, status: \"pending\" }, or { attachment_id, status: \"ready\", already_confirmed: true } on retry of a confirmed capture.", content: json(ok) }, ...errors([401, 403, 404, 409, 422, 429, 500, 503]) },
+      responses: { "200": { description: "{ bucket, path, token, upload_url, expires_in, status: \"pending\" }: PUT the image to upload_url. Or { attachment_id, status: \"ready\", already_confirmed: true } on retry of a confirmed capture.", content: json(ok) }, ...errors([401, 403, 404, 409, 422, 429, 500, 503]) },
     },
   },
   "/attachments/confirm": {
