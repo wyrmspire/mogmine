@@ -36,7 +36,7 @@ export function FeedScreen() {
   const online = useOnline();
   const searchParams = useSearchParams();
   const filters = parseFilters(searchParams);
-  // Which accounts: the header's account view (one, several, all real or all), not a Feed-only tab.
+  // Which accounts: the account view (one, several, all real or all), not a Feed-only tab.
   const view = prefs.accountView ?? "real";
   const viewKind = resolveAccountView(view, accounts.accounts).kind;
 
