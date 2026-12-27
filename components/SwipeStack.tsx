@@ -37,6 +37,7 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
     const view = window.visualViewport;
     if (!view) return;
     const check = () => setZoomed(view.scale > EYE_SWIPE_MAX_ZOOM);
+    check();
     view.addEventListener("resize", check);
     return () => view.removeEventListener("resize", check);
   }, []);
