@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseChartDocument } from "../chart-svg/document.ts";
+import { rasterizeChartSvg } from "../chart-svg/rasterize.ts";
 import { renderChartSvg } from "../chart-svg/render.ts";
 import { keyedLevelsFromPayload, levelsFromPayload } from "../chart-svg/resolve.ts";
 import { clusterShelves } from "../chart-svg/cluster.ts";
@@ -75,6 +76,17 @@ test("weekly VWAP: dashed hairline + wVWAP label, distinct from session VWAP", (
   assert.match(svg, /class="weekly-vwap-band"[^>]*stroke-dasharray="6 3" stroke-opacity="0.4" data-band="upper1"/);
   assert.match(svg, /class="weekly-vwap-band"[^>]*stroke-dasharray="6 3" stroke-opacity="0.4" data-band="lower1"/);
   assert.match(svg, /class="vwap"[^>]*stroke-width="1\.5"/);
+});
+
+test("averages far off the scale: the picture still rasterizes, with one crop around the plot", async () => {
+  // A quiet window after a big move: the week's average sits hundreds of points above the scale.
+  const first = Date.parse(BASE.from);
+  const warmup = Array.from({ length: 12 }, (_, i) => ({ ...BARS[0], time: first - (12 - i) * 300_000, open: 7000, high: 7001, low: 6999, close: 7000, volume: 1_000_000 }));
+  const svg = renderChartSvg(doc({}, { weekly_vwap: true, levels: [{ price: BARS[0].close, label: "Settlement", role: "neutral" }] }), BARS, { warmup });
+  const plot = svg.slice(svg.indexOf('<g class="plot"'), svg.indexOf('<g class="levels"'));
+  assert.match(plot, /class="weekly-vwap"[\s\S]*class="level-lines"/);
+  assert.equal(plot.match(/clip-path=/g)?.length, 1, "a crop nested in the plot crop makes the rasterizer panic");
+  assert.ok((await rasterizeChartSvg(svg)).length > 1000);
 });
 
 test("drag handles: scale round-trip, tick snap, hit test, crossed geometry reported not clamped", () => {
