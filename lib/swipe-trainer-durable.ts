@@ -1,5 +1,6 @@
 // The swipe trainer's store for a real deck: answers go to the owner's durable store, one request per answer.
 // The made-up deck keeps its device-only store (lib/swipe-trainer-store.ts).
+import type { SwipeDeckKind } from "./swipe/deck-read.ts";
 import { chooseAdapter } from "./persistence/select.ts";
 import { sanitizeSwipeJudgment, sanitizeSwipeJudgments } from "./swipe-trainer.ts";
 import type { SwipeJudgment, SwipeTrainerDeck, SwipeVerdict } from "./swipe-trainer.ts";
@@ -20,9 +21,10 @@ export interface SwipeAnswerStore {
 
 interface Loaded { deck: SwipeTrainerDeck; judgments: unknown }
 
+const deckPath = (kind: SwipeDeckKind) => (kind === "place" ? "/api/v1/swipe/deck?kind=place" : "/api/v1/swipe/deck");
 const loaded = (body: unknown): Loaded | null => (body as { data?: Loaded | null } | null)?.data ?? null;
 
-export function createDurableSwipeStore(deck: SwipeTrainerDeck, saved: unknown, userId: string, send: SwipeSend): SwipeAnswerStore {
+export function createDurableSwipeStore(deck: SwipeTrainerDeck, saved: unknown, userId: string, send: SwipeSend, kind: SwipeDeckKind = "swipe"): SwipeAnswerStore {
   let state: SwipeTrainerState = { hydrated: true, judgments: sanitizeSwipeJudgments(saved, deck) };
   const listeners = new Set<() => void>();
   const set = (judgments: readonly SwipeJudgment[]) => {
@@ -48,7 +50,7 @@ export function createDurableSwipeStore(deck: SwipeTrainerDeck, saved: unknown, 
         }
         if (sent.status !== 409) return "not_saved";
         // Answered already, on another device or by a request whose reply was lost. Show the answer that was kept.
-        const again = await send("GET", "/api/v1/swipe/deck");
+        const again = await send("GET", deckPath(kind));
         const now = again.status === 200 ? loaded(again.body) : null;
         if (now?.deck.deck_id === deck_id && now.deck.deck_version === deck_version) {
           set(sanitizeSwipeJudgments(now.judgments, deck));
@@ -79,20 +81,20 @@ export type SwipeSource =
   /** Signed in, but the deck could not be read. Never swapped for the made-up deck, which would look like the real one. */
   | { kind: "error" };
 
-export async function openSwipeSource(userId: string | null, send: SwipeSend): Promise<SwipeSource> {
+export async function openSwipeSource(userId: string | null, send: SwipeSend, kind: SwipeDeckKind = "swipe"): Promise<SwipeSource> {
   if (!userId) return { kind: "demo", signedIn: false };
   try {
-    const got = await send("GET", "/api/v1/swipe/deck");
+    const got = await send("GET", deckPath(kind));
     if (got.status !== 200) return { kind: "error" };
     const found = loaded(got.body);
-    return found ? { kind: "real", deck: found.deck, store: createDurableSwipeStore(found.deck, found.judgments, userId, send) } : { kind: "demo", signedIn: true };
+    return found ? { kind: "real", deck: found.deck, store: createDurableSwipeStore(found.deck, found.judgments, userId, send, kind) } : { kind: "demo", signedIn: true };
   } catch {
     return { kind: "error" };
   }
 }
 
 /** The signed-in browser's source. The session is read again for each request, so a long sitting keeps a fresh token. */
-export async function openBrowserSwipeSource(): Promise<SwipeSource> {
+export async function openBrowserSwipeSource(kind: SwipeDeckKind = "swipe"): Promise<SwipeSource> {
   if (chooseAdapter(process.env.NEXT_PUBLIC_PERSISTENCE_ADAPTER) !== "supabase") return { kind: "demo", signedIn: false };
   try {
     const { getBrowserSupabaseClient } = await import("./persistence/supabase-client.ts");
@@ -104,7 +106,7 @@ export async function openBrowserSwipeSource(): Promise<SwipeSource> {
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
       return { status: res.status, body: await res.json().catch(() => null) };
-    });
+    }, kind);
   } catch {
     return { kind: "error" };
   }
