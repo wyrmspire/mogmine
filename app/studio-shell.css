@@ -160,7 +160,7 @@ html:has(.swipe-stack-page){overflow:hidden;overscroll-behavior:none}
 .shell-focus:has(.swipe-stack-page){position:fixed;inset:0 0 auto;height:100svh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:env(safe-area-inset-bottom);background:var(--studio-canvas)}
 .shell-focus:has(.swipe-stack-page) .shell-focus-back{display:none}
 .shell-focus:has(.swipe-stack-page) main{flex:1;min-height:0}
-.swipe-stack-page{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;color:#eef2f8;font-size:14px;touch-action:none}
+.swipe-stack-page{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;color:#eef2f8;font-size:14px;touch-action:pinch-zoom}
 .swipe-stack-page[data-zoomed]{touch-action:auto}
 .swipe-stack-head{flex:none;display:flex;align-items:center;gap:4px;min-height:48px;padding-right:12px}
 .swipe-stack-head a{flex:none;display:grid;place-items:center;width:44px;height:48px;color:var(--studio-muted);font-size:22px;text-decoration:none}
