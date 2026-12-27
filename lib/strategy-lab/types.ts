@@ -267,8 +267,14 @@ export interface OverlayRow {
   fits: boolean;
   realResultR: number | null;
   simulated: Outcome | null;
-  conditions: readonly { path: string; passed: boolean; actual: Value }[];
+  conditions: readonly {
+    path: string; passed: boolean; actual: Value;
+    /** Present only when the condition's skill could not produce the value (finding 2-2). actual stays as before. */
+    unavailable?: { reason: SkipReason | "missing-output"; detail: string };
+  }[];
   features: Record<string, Value>;
+  /** Slice features whose skill could not produce a value, keyed like features. Absent when every feature was read. */
+  unavailableFeatures?: Record<string, { reason: SkipReason | "missing-output"; detail: string }>;
 }
 
 export interface Distribution {

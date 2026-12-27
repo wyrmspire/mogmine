@@ -15,7 +15,7 @@ import { createLevelIndex, levelBookAt, withLevels } from "./levels.ts";
 import { formatEtMinute, inEtWindow, majorOfVersion, outputSpecOf } from "./recipe.ts";
 import { getSkill, SKILLS, type SkillRegistry } from "./registry.ts";
 import { decisionMinute } from "./skills/clock.ts";
-import { MES_SPEC, readOutput } from "./runner.ts";
+import { MES_SPEC, readOutputWithReason, type OutputUnavailable } from "./runner.ts";
 import { vwapLevelsAt } from "./vwap.ts";
 import type {
   BarSeries, Condition, Outcome, OverlayRow, Recipe, RunResult, SkillContext, Value,
@@ -155,19 +155,27 @@ function rowAt(
   const isLong = trade.direction === "LONG";
   const sideOk = isLong === (recipe.side === "long");
 
+  const unavailableFeatures: Record<string, OutputUnavailable> = {};
   const conditions: OverlayRow["conditions"] = [
     { path: "window", passed: inWindow, actual: `${formatEtMinute(minute)} ${weekday}` },
     { path: "side", passed: sideOk, actual: trade.direction },
-    ...leaves.map((leaf) => ({
-      path: leaf.path,
-      passed: evaluateCondition(leaf.condition, ctx, registry).passed,
-      actual: readOutput({ skill: leaf.condition.skill, params: leaf.condition.params, out: leaf.condition.out }, ctx, registry),
-    })),
+    ...leaves.map((leaf) => {
+      const read = readOutputWithReason({ skill: leaf.condition.skill, params: leaf.condition.params, out: leaf.condition.out }, ctx, registry);
+      return {
+        path: leaf.path,
+        passed: evaluateCondition(leaf.condition, ctx, registry).passed,
+        actual: read.value,
+        ...(read.unavailable ? { unavailable: read.unavailable } : {}),
+      };
+    }),
   ];
 
   const features: Record<string, Value> = {};
   for (const ref of recipe.sliceBy) {
-    features[featureKey(ref, majorOf(ref.skill, registry))] = readOutput(ref, ctx, registry);
+    const key = featureKey(ref, majorOf(ref.skill, registry));
+    const read = readOutputWithReason(ref, ctx, registry);
+    features[key] = read.value;
+    if (read.unavailable) unavailableFeatures[key] = read.unavailable;
   }
 
   const pnlUsd = tradePnl(trade);
@@ -179,6 +187,7 @@ function rowAt(
     simulated: simulated.get(i) ?? null,
     conditions,
     features,
+    ...(Object.keys(unavailableFeatures).length ? { unavailableFeatures } : {}),
   };
 }
 
