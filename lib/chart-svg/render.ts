@@ -317,6 +317,8 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
     if (emaCantTell) cantTell.push(`EMA ${period} (cant-tell ${cov.barsAvailable}/${cov.barsRequired})`);
   });
   if (showCandles && n) clipped.push(candlesLayer(bars, xs, step, y, t, doc.forming_bar_elapsed_minutes));
+  // This is the only crop: a second one nested inside it crashes the PNG rasterizer when a line (a weekly
+  // VWAP or a long EMA after a big move) runs far off the picture.
   body.push(`<g class="plot" clip-path="url(#mm-plot)">${clipped.join("")}</g>`);
   if (layers.qqe && qqePaneH > 0) {
     // QQE/MomoTV pane (Session 3 candidate): fixed 0-100 oscillator scale under the price plot,

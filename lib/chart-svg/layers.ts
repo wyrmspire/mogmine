@@ -329,7 +329,7 @@ export function levelsLayer(c: LayerCtx, levels: readonly ChartLevelInput[]): { 
   });
   const displaced = ys.filter((yy, i) => Math.abs(yy - c.y(tagged[i].price)) > 1).length + nameDisplaced;
   return {
-    linesSvg: rays.length ? `<g class="level-lines" clip-path="url(#mm-plot)">${rays.join("")}</g>` : "",
+    linesSvg: rays.length ? `<g class="level-lines">${rays.join("")}</g>` : "",
     svg: rays.length ? `<g class="levels">${names.length ? `<g clip-path="url(#mm-plot)">${names.join("")}</g>` : ""}${pills.join("")}</g>` : "",
     pillYs: ys, displaced, offScale, dropped, labelRects, badgeCandidates, settlement,
   };
@@ -403,7 +403,7 @@ export function shelvesLayer(c: LayerCtx, shelves: readonly ChartShelfInput[]): 
     );
   }
   return {
-    washSvg: bands.length ? `<g class="shelves" clip-path="url(#mm-plot)">${bands.join("")}</g>` : "",
+    washSvg: bands.length ? `<g class="shelves">${bands.join("")}</g>` : "",
     badgeCandidates,
     offScale, dropped,
   };
