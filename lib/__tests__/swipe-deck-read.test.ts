@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readSwipeDeck } from "../swipe/deck-read.ts";
+import { SET_ASIDE_DECKS, readSwipeDeck } from "../swipe/deck-read.ts";
 import type { SwipeReadDb, SwipeReadQuery } from "../swipe/deck-read.ts";
 
 type Row = Record<string, unknown>;
@@ -89,12 +89,19 @@ test("a zoomed-out picture comes with its card, and a missing one fails the read
 });
 
 test("the swiper and the place-the-trade page each get their own kind of deck", async () => {
-  const db = fakeDb(seeded([{ id: "calls-v2", cards: 1 }, { id: "yesno-v1", cards: 1 }, { id: "stops-v1", cards: 1 }]));
+  const db = fakeDb(seeded([{ id: "calls-v2", cards: 1 }, { id: "yesno-v9", cards: 1 }, { id: "stops-v1", cards: 1 }]));
   const swipe = await readSwipeDeck(db, "me");
-  assert.equal(swipe.ok && swipe.value?.deck.deck_id, "yesno-v1");
+  assert.equal(swipe.ok && swipe.value?.deck.deck_id, "yesno-v9");
   const place = await readSwipeDeck(db, "me", "place");
   assert.equal(place.ok && place.value?.deck.deck_id, "calls-v2");
   const many = [...Array.from({ length: 30 }, (_, i) => ({ id: `yesno-v${i}`, cards: 1 })), { id: "calls-v1", cards: 1 }];
   const hidden = await readSwipeDeck(fakeDb(seeded(many)), "me", "place");
   assert.equal(hidden.ok && hidden.value?.deck.deck_id, "calls-v1", "newer decks of the other kind do not hide it");
+});
+
+test("a deck set aside for a bad question is never offered, even unfinished and newest", async () => {
+  for (const id of SET_ASIDE_DECKS) {
+    const read = await readSwipeDeck(fakeDb(seeded([{ id, cards: 2 }, { id: "yesno-next", cards: 2 }])), "me");
+    assert.equal(read.ok && read.value?.deck.deck_id, "yesno-next");
+  }
 });

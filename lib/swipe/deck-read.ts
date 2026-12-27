@@ -41,6 +41,12 @@ export type SwipeDeckReadResult =
 /** "place": decks where he sets entry, stop and target. "swipe": every other deck. */
 export type SwipeDeckKind = "swipe" | "place";
 
+/**
+ * Decks whose question he could not answer as asked (Chris, 2026-12-27: long or short, and about to break or already
+ * broken?). They stay in the database with any answers; the swiper does not offer them. A better deck replaces each.
+ */
+export const SET_ASIDE_DECKS: ReadonlySet<string> = new Set(["yesno-v1", "yesno-4b0b8723", "yesno-dd99ffee"]);
+
 interface DeckRow { deck_id: string; deck_version: string; question: string; card_count: number }
 interface CardRow { card_id: string; caption: string; session_date: string | null; story: string | null; attachment_id: string; wide_attachment_id?: string | null }
 
@@ -58,7 +64,7 @@ export async function readSwipeDeck(db: SwipeReadDb, userId: string, kind: Swipe
   if (decks.error) return failed("Decks", decks.error);
 
   let pick: { row: DeckRow; cards: CardRow[]; judgments: Omit<SwipeJudgment, "id">[] } | null = null;
-  const ofKind = ((decks.data ?? []) as DeckRow[]).filter((row) => row.deck_id.startsWith(CALL_DECK_PREFIX) === (kind === "place"));
+  const ofKind = ((decks.data ?? []) as DeckRow[]).filter((row) => !SET_ASIDE_DECKS.has(row.deck_id) && row.deck_id.startsWith(CALL_DECK_PREFIX) === (kind === "place"));
   for (const row of ofKind.slice(0, MAX_DECKS)) {
     const mine = (table: string, columns: string) => db.from(table).select(columns)
       .eq("user_id", userId).eq("deck_id", row.deck_id).eq("deck_version", row.deck_version);
