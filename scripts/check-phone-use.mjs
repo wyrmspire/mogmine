@@ -165,7 +165,7 @@ async function swipeReady(page) {
 }
 
 const swipeAt = async (page, count) => {
-  const status = await page.locator(".swipe-status").innerText();
+  const status = await page.locator(".swipe-stack-head").innerText();
   return new RegExp(`\\b${count} of`).test(status) ? null : `expected card ${count}: ${status}`;
 };
 
@@ -190,6 +190,27 @@ export const SWIPE_JOURNEYS = [
     if (right) return { failure: `a drag right did not answer: ${right}` };
     await drag(page, touch, SWIPE_CARD, -160);
     return { failure: await swipeAt(page, 3) };
+  } },
+  { slot: "11-swipe-drift-on-short-screen", act: async ({ page, touch }) => {
+    // Safari with its bars showing. The thumb starts up or down, then goes sideways, as a real one does.
+    await page.setViewportSize({ width: PHONE.width, height: 664 });
+    const spots = [];
+    for (const [card, dx, dy] of [[1, 150, 60], [2, -150, 60], [3, 150, -60], [4, -150, -60]]) {
+      await swipeReady(page);
+      const box = await page.locator(`${SWIPE_CARD} img`).boundingBox();
+      spots.push([box.x, box.y, box.width, box.height].map(Math.round).join(","));
+      const x = 195, y = Math.round(box.y + box.height / 2);
+      const send = (type, points) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+      await send("touchStart", [{ x, y }]);
+      for (let i = 1; i <= 5; i += 1) await send("touchMove", [{ x: x + i, y: y + (dy * i) / 5 }]);
+      for (let i = 1; i <= 8; i += 1) await send("touchMove", [{ x: x + (dx * i) / 8, y: y + dy }]);
+      await send("touchEnd", []);
+      await page.waitForTimeout(300);
+      const missed = await swipeAt(page, card + 1);
+      if (missed) return { failure: `a drifting swipe was lost: ${missed}` };
+    }
+    const scrolled = await page.evaluate(() => scrollY);
+    return { shown_width_px: Number(spots[0].split(",")[2]), failure: new Set(spots).size > 1 ? `the chart moved between cards: ${spots.join(" / ")}` : scrolled ? `the page scrolled ${scrolled} px` : null };
   } },
 ];
 
@@ -286,7 +307,7 @@ async function main() {
       await phonePage(browser, { picture }, async (use) => {
         try {
           await use.page.goto(`${server.baseUrl}/experiences/swipe`, { waitUntil: "domcontentloaded" });
-          await use.page.locator(".swipe-status").waitFor({ timeout: 30_000 });
+          await use.page.locator(".swipe-stack-head").waitFor({ timeout: 30_000 });
           await use.page.waitForTimeout(400);
           const result = await act(use);
           if (result.shown_width_px) evidence.pictures.push({ file: "swipe trainer card", sha256: null, shown_width_px: result.shown_width_px });

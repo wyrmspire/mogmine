@@ -155,22 +155,46 @@ body{background:var(--studio-canvas)}
 .shell-focus{--pinned-top:env(safe-area-inset-top);padding:env(safe-area-inset-top) 0 calc(env(safe-area-inset-bottom) + 12px)}
 .shell-focus-back{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;color:var(--text-muted);font-size:.8125rem}
 /* Yes/no swiper: the chart is the card. */
-.swipe-stack-page .swipe-status{justify-content:space-between}
-.swipe-stack-page .swipe-status h1{font-size:20px;margin:0}
-.swipe-stack{display:grid;width:min(100%,460px,calc((100dvh - 240px)*.731));margin:0 auto;touch-action:pan-y pinch-zoom}
-.swipe-stack-card{grid-area:1/1;position:relative;border-radius:14px;overflow:hidden;background:#0b0e14;border:1px solid var(--studio-hairline);transition:transform .24s ease-out;user-select:none;-webkit-user-select:none}
-.swipe-stack-card[data-state=top]{cursor:grab}
+/* The swiper is pinned to the screen and never scrolls: a thumb that drifts up or down is still a swipe, and every chart sits in the same place. */
+html:has(.swipe-stack-page){overflow:hidden;overscroll-behavior:none}
+.shell-focus:has(.swipe-stack-page){position:fixed;inset:0 0 auto;height:100svh;min-height:0;display:flex;flex-direction:column;overflow:hidden;padding-bottom:env(safe-area-inset-bottom);background:var(--studio-canvas)}
+.shell-focus:has(.swipe-stack-page) .shell-focus-back{display:none}
+.shell-focus:has(.swipe-stack-page) main{flex:1;min-height:0}
+.swipe-stack-page{position:relative;height:100%;display:flex;flex-direction:column;overflow:hidden;color:#eef2f8;font-size:14px;touch-action:pinch-zoom}
+.swipe-stack-page[data-zoomed]{touch-action:auto}
+.swipe-stack-head{flex:none;display:flex;align-items:center;gap:4px;min-height:48px;padding-right:12px}
+.swipe-stack-head a{flex:none;display:grid;place-items:center;width:44px;height:48px;color:var(--studio-muted);font-size:22px;text-decoration:none}
+.swipe-stack-head h1{flex:1;margin:0;font-size:17px;line-height:1.25}
+.swipe-stack-head .studio-count{flex:none}
+.swipe-stack-page>.studio-note{flex:none;margin:0;padding:0 12px 6px}
+.swipe-stack-page>.swipe-card{margin:0 12px}
+/* Over the chart, so the chart does not move when it shows. */
+.swipe-stack-page>.swipe-problem{position:absolute;top:52px;left:12px;right:12px;z-index:9;padding:10px 14px;border-radius:10px;background:#2a1418}
+.swipe-stack-page:has(>.swipe-card)>.swipe-problem{position:static;margin:0 12px 12px}
+.swipe-stack{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);cursor:grab;user-select:none;-webkit-user-select:none}
+.swipe-stack-card{grid-area:1/1;position:relative;min-height:0;background:var(--studio-canvas);transition:transform .24s ease-out}
 .swipe-stack-card[data-state=gone]{pointer-events:none}
-.swipe-stack-card img{display:block;width:100%;height:auto;-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+.swipe-stack-card img{display:block;width:100%;height:100%;object-fit:contain;-webkit-user-drag:none;-webkit-touch-callout:none;pointer-events:none}
+.swipe-stack-card .swipe-missing{display:grid;gap:12px;justify-items:center;margin:12px}
 .swipe-stamp{position:absolute;top:52px;padding:4px 14px;border:4px solid;border-radius:10px;font-size:34px;letter-spacing:.06em;background:rgba(11,14,20,.75)}
 .swipe-stamp[data-side=yes]{left:20px;color:#26c281;transform:rotate(-14deg)}
 .swipe-stamp[data-side=no]{right:20px;color:#f0616d;transform:rotate(14deg)}
-.swipe-stack-buttons{display:grid;grid-template-columns:1fr 1fr;gap:12px;width:min(100%,460px);margin:0 auto}
-.swipe-stack-buttons button{min-height:60px;border:2px solid;border-radius:30px;background:transparent;font-size:18px;font-weight:800;cursor:pointer}
+.swipe-stack-buttons{flex:none;display:grid;grid-template-columns:56px 1fr 1fr 56px;gap:8px;width:min(100%,560px);margin:0 auto;padding:6px 8px 8px}
+.swipe-stack-buttons button{min-height:52px;border:2px solid;border-radius:26px;background:transparent;font-size:18px;font-weight:800;cursor:pointer;touch-action:manipulation}
 .swipe-stack-buttons .no{color:#f0616d}
 .swipe-stack-buttons .yes{color:#26c281}
+.swipe-stack-buttons .minor{padding:0;border:0;color:var(--studio-muted);font-size:13px;font-weight:600}
 .swipe-stack-buttons button:disabled{opacity:.35}
-.swipe-stack-minor{display:flex;justify-content:space-between;width:min(100%,460px);margin:0 auto}
-.swipe-stack-minor button{min-height:44px;padding:0 14px;border:0;background:transparent;color:var(--studio-muted);font-size:14px}
-.swipe-stack-minor button:disabled{opacity:.35}
+/* A phone with Safari's page zoom turned down (Chris's shows 50%) is laid out 800 px wide or more: size the words and buttons by the screen, not in px. */
+@media(pointer:coarse) and (orientation:portrait) and (min-width:560px){
+.swipe-stack-page>.swipe-problem{top:11vw;font-size:3.2vw}
+.swipe-stack-head{min-height:10vw;gap:1vw;padding-right:3vw}
+.swipe-stack-head a{width:10vw;height:10vw;font-size:5vw}
+.swipe-stack-head h1{font-size:3.9vw}
+.swipe-stack-head .studio-count{font-size:3vw}
+.swipe-stack-buttons{grid-template-columns:14vw 1fr 1fr 14vw;gap:2vw;width:100%;padding:1.5vw 2vw 2vw}
+.swipe-stack-buttons button{min-height:12vw;border-radius:6vw;font-size:4.2vw}
+.swipe-stack-buttons .minor{font-size:3vw}
+.swipe-stamp{top:12vw;font-size:8vw}
+}
 @media(prefers-reduced-motion:reduce){.swipe-stack-card{transition:none}}
