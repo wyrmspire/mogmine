@@ -20,6 +20,13 @@ import {
   type LessonSide,
   type SkillStep,
 } from "@/lib/teaching-lesson";
+import type { Timeframe } from "@/lib/trades";
+import {
+  LESSON_VIEW_TIMEFRAMES,
+  lessonCloseOnView,
+  lessonSeparateComparison,
+  type CloseComparison,
+} from "@/lib/lesson-close-identity";
 import { lessonPicture } from "@/lib/teaching-chart";
 
 type Answer = "wait" | "long" | "short" | "pass";
@@ -33,10 +40,13 @@ export function TeachingLesson() {
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [words, setWords] = useState("");
   const [revealed, setRevealed] = useState(false);
+  // Finding 4-4: switching the view never changes which close is being tested.
+  const [timeframe, setTimeframe] = useState<Timeframe>("5m");
+  const [comparison, setComparison] = useState<CloseComparison | null>(null);
   // Mobile is a design, not a shrink: phone geometry, no sideways scroll.
   const svg = useMemo(
-    () => lessonPicture({ side, anchorLetter, dials, revealed, width: mobile ? 400 : 1200, height: mobile ? 640 : 700 }),
-    [side, anchorLetter, dials, revealed, mobile],
+    () => lessonPicture({ side, anchorLetter, dials, revealed, width: mobile ? 400 : 1200, height: mobile ? 640 : 700, timeframe }),
+    [side, anchorLetter, dials, revealed, mobile, timeframe],
   );
 
   useEffect(() => {
@@ -48,12 +58,14 @@ export function TeachingLesson() {
   }, []);
 
   const read = useMemo(() => evaluateLesson(side, anchorLetter, dials, revealed), [side, anchorLetter, dials, revealed]);
+  const closeView = useMemo(() => lessonCloseOnView(side, timeframe), [side, timeframe]);
   const sheet = read.chain.find((s) => s.step === step) ?? read.chain[2];
 
   const reset = (nextSide: LessonSide) => {
     setSide(nextSide);
     setAnswer(null);
     setRevealed(false);
+    setComparison(null);
   };
 
   const download = (name: string, blob: Blob) => {
@@ -105,6 +117,15 @@ export function TeachingLesson() {
               aria-label={`Synthetic MES 5 minute teaching specimen drawn by the shared chart renderer: sweep and reclaim ${side}, ${read.levelLabel} level, anchors A B C, decision line, ${revealed ? "revealed future" : "hidden future"}, plan stop and first obstacle`}
               dangerouslySetInnerHTML={{ __html: svg }} />
             <p className="studio-honesty">{side === "short" ? "PDL 5942.00" : "PDH 6042.00"} is off the picture.</p>
+            <p className="teach-close-identity" aria-live="polite" data-shows-original={closeView.shown ? "yes" : "no"}>{closeView.note}</p>
+            {comparison && comparison.view === timeframe && (
+              <p className="teach-close-comparison" aria-live="polite">{comparison.note}</p>
+            )}
+            {timeframe !== "5m" && !(comparison && comparison.view === timeframe) && (
+              <button type="button" className="studio-quiet-btn" onClick={() => setComparison(lessonSeparateComparison(side, timeframe))}>
+                Judge this {timeframe} view&apos;s own close instead (separate comparison)
+              </button>
+            )}
           </section>
           <section className="studio-anchor-grid" aria-label="Anchor readouts">
             {ANCHORS.map((a) => {
@@ -140,6 +161,12 @@ export function TeachingLesson() {
               <select value={side} onChange={(e) => reset(e.target.value as LessonSide)} aria-label="Side">
                 <option value="short">Prior high short</option>
                 <option value="long">Prior low long</option>
+              </select>
+            </label>
+            <label>
+              <span>View timeframe</span>
+              <select value={timeframe} onChange={(e) => { setTimeframe(e.target.value as Timeframe); setComparison(null); }} aria-label="View timeframe">
+                {LESSON_VIEW_TIMEFRAMES.map((tf) => <option key={tf} value={tf}>{tf}</option>)}
               </select>
             </label>
             <label>
