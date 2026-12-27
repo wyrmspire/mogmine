@@ -31,6 +31,15 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
   const drag = useRef<{ id: number; x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
   const swipes = useRef(0);
+  /** Pinched in: one finger pans the chart instead of swiping it. */
+  const [zoomed, setZoomed] = useState(false);
+  useEffect(() => {
+    const view = window.visualViewport;
+    if (!view) return;
+    const check = () => setZoomed(view.scale > EYE_SWIPE_MAX_ZOOM);
+    view.addEventListener("resize", check);
+    return () => view.removeEventListener("resize", check);
+  }, []);
 
   const answered = new Set(judgments.map((judgment) => judgment.card_id));
   const open = deck.cards.filter((card) => !answered.has(card.card_id) && !sent.has(card.card_id));
@@ -114,8 +123,9 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
   const shown = [leaving?.card, top, under].filter((card, i, all): card is SwipeTrainerCard => !!card && all.indexOf(card) === i);
 
   return (
-    <div className="studio-page swipe-page swipe-stack-page">
-      <div className="swipe-status" role="status">
+    <div className="swipe-stack-page" data-zoomed={zoomed || undefined}>
+      <div className="swipe-stack-head" role="status">
+        <Link href="/experiences" aria-label="Back to Experiences">←</Link>
         <h1>{deck.question}</h1>
         {hydrated && <span className="studio-count">{top ? `${done + 1} of ${deck.cards.length}` : ""}</span>}
       </div>
@@ -131,7 +141,8 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
       ) : (
         <>
           {!top && !leaving && <p className="studio-note" role="status">Saving the last one…</p>}
-          <div className="swipe-stack">
+          {/* The whole area takes the swipe, so a thumb that starts beside the chart still counts. */}
+          <div className="swipe-stack" {...(top ? { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel } : {})}>
             {shown.map((card, i) => {
               const gone = card === leaving?.card;
               const active = card === top && !gone;
@@ -139,9 +150,8 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
               const words = `${readCallCaption(card.caption).words}`;
               return (
                 <div key={card.card_id} className="swipe-stack-card" data-state={gone ? "gone" : active ? "top" : "under"} aria-hidden={!active}
-                  style={{ zIndex: shown.length - i, transform: `translateX(${shift}) rotate(${gone ? 0 : active ? dx / 24 : 0}deg)`, transition: active && dx !== 0 ? "none" : undefined }}
-                  {...(active ? { onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel } : {})}>
-                  {loaded[card.card_id] === "failed" ? <p className="swipe-missing">This chart did not load. Choose Can&apos;t tell to move on.</p> : (
+                  style={{ zIndex: shown.length - i, transform: `translateX(${shift}) rotate(${gone ? 0 : active ? dx / 24 : 0}deg)`, transition: active && dx !== 0 ? "none" : undefined }}>
+                  {loaded[card.card_id] === "failed" ? <div className="swipe-missing"><p>This chart did not load. Choose Can&apos;t tell to move on.</p>{active && onReload && <button type="button" className="studio-quiet-btn" onPointerDown={(event) => event.stopPropagation()} onClick={onReload}>Load it again</button>}</div> : (
                     <img src={card.picture.src} width={card.picture.width} height={card.picture.height} alt={active ? words : ""} draggable={false}
                       ref={(image) => { if (image?.complete && image.naturalWidth > 0 && !loaded[card.card_id]) setLoaded((now) => ({ ...now, [card.card_id]: "ready" })); }}
                       onLoad={() => setLoaded((now) => ({ ...now, [card.card_id]: "ready" }))}
@@ -153,13 +163,10 @@ export function SwipeStack({ deck, store, onReload, unseeded = false }: {
             })}
           </div>
           <div className="swipe-stack-buttons">
+            <button type="button" className="minor" disabled={!last || undoing || sent.size > 0} onClick={() => void undo()}>Undo</button>
             <button type="button" className="no" disabled={picture !== "ready"} onClick={(event) => choose("nothing_here", event.timeStamp)}>✕ {YESNO_VERDICT_LABELS.nothing_here}</button>
             <button type="button" className="yes" disabled={picture !== "ready"} onClick={(event) => choose("something_here", event.timeStamp)}>✓ {YESNO_VERDICT_LABELS.something_here}</button>
-          </div>
-          <div className="swipe-stack-minor">
-            <button type="button" disabled={!last || undoing || sent.size > 0} onClick={() => void undo()}>Undo</button>
-            {picture === "failed" && onReload && <button type="button" onClick={onReload}>Load it again</button>}
-            <button type="button" disabled={!top} onClick={(event) => choose("cant_tell", event.timeStamp)}>{YESNO_VERDICT_LABELS.cant_tell}</button>
+            <button type="button" className="minor" disabled={!top} onClick={(event) => choose("cant_tell", event.timeStamp)}>{YESNO_VERDICT_LABELS.cant_tell}</button>
           </div>
         </>
       )}
