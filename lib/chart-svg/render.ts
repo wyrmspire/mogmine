@@ -56,6 +56,8 @@ export interface RenderOptions {
   futureSlots?: number;
   /** Extra prices the scale must cover without drawing them, for example drag handles drawn by an overlay. */
   scalePrices?: readonly number[];
+  /** How far a level may stretch the scale, as a share of the candles' range. 0 keeps the candles full size: a level past the edge becomes an arrow or edge badge. */
+  levelStretch?: number;
   /** Short header (symbol, timeframe, forming bar) for phone-width charts. */
   compactHeader?: boolean;
   /** Require full session history from Globex open before drawing VWAP; otherwise surface cant-tell. */
@@ -119,7 +121,7 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
   // edge farther than the cap keeps its badge / clamped rendering, exactly as before.
   const baseLo = lo;
   const baseHi = hi;
-  const reach = (baseHi - baseLo) * LEVEL_STRETCH_CAP;
+  const reach = (baseHi - baseLo) * (options.levelStretch ?? LEVEL_STRETCH_CAP);
   // A time-boxed drawing (Wave 25 F1) whose extent misses the window draws nothing, so it must not
   // stretch the domain toward itself either.
   const winFrom = Date.parse(doc.from);
