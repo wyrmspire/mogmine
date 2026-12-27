@@ -36,6 +36,34 @@ export const CONVERGENCE_OPENAPI_PATHS: Record<string, unknown> = {
       ],
     },
   },
+  "/swipe/decks": {
+    post: {
+      operationId: "loadSwipeDeck", summary: "Load one swipe deck, in two calls with the same body", "x-mogmine-scope": "write",
+      description: "First call without attachments: registers the deck and returns its deck_version. Then upload each picture through /attachments/upload and /attachments/confirm with owner_type swipe_decks and owner_id \"<deck_id>:<deck_version>\". Second call with attachments: stores every card at once and returns status ready. Safe to repeat. A loaded deck never changes; any edit makes a new version. Fields that would give an answer away are refused.",
+      requestBody: {
+        required: true,
+        content: json({
+          type: "object", required: ["deck_id", "deck_kind", "question", "verdicts", "reason_required_on", "cards"],
+          properties: {
+            deck_id: { type: "string", maxLength: 120 }, deck_kind: { type: "string", enum: ["swipe"] }, question: { type: "string", maxLength: 1000 },
+            deck_version: { type: "string", pattern: "^[0-9a-f]{64}$", description: "Optional. Refused if it does not match the cards." },
+            verdicts: { type: "array", items: { type: "string" }, description: "Exactly something_here, nothing_here, cant_tell." },
+            reason_required_on: { type: "string", enum: ["something_here"] },
+            cards: { type: "array", minItems: 1, maxItems: 500, items: {
+              type: "object", required: ["card_id", "caption", "picture_file", "picture_sha256", "picture_byte_size"],
+              properties: {
+                card_id: { type: "string", maxLength: 120 }, caption: { type: "string", maxLength: 500 }, story: { type: "string", maxLength: 2000, nullable: true },
+                session_date: { type: "string", format: "date", nullable: true }, picture_file: { type: "string", maxLength: 255 },
+                picture_sha256: { type: "string" }, picture_byte_size: { type: "integer", minimum: 1, maximum: 5 * 1024 * 1024 }, wide_picture_sha256: { type: "string" },
+              },
+            } },
+            attachments: { type: "object", description: "card_id to { attachment_id, wide_attachment_id }.", additionalProperties: { type: "object" } },
+          },
+        }),
+      },
+      responses: { "200": { description: "{ deck_id, deck_version, card_count, status: \"registered\" or \"ready\" }.", content: json(ok) }, ...errors([401, 403, 404, 409, 422, 429, 500, 503]) },
+    },
+  },
   "/plan-attachments/read": {
     get: {
       ...readOperation("getPlanAttachment", "Authorize a short-lived read of one private plan attachment", [404]),

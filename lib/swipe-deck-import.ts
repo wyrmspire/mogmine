@@ -26,7 +26,7 @@ const FORBIDDEN_STORY_PHRASES = [
   "then it dropped", "then it ran", "after that it",
 ];
 
-function checkNoLeaks(obj: unknown, where: string): void {
+export function checkNoLeaks(obj: unknown, where: string): void {
   if (obj !== null && typeof obj === "object") {
     if (Array.isArray(obj)) {
       for (const v of obj) checkNoLeaks(v, where);
@@ -41,7 +41,7 @@ function checkNoLeaks(obj: unknown, where: string): void {
   }
 }
 
-function checkStory(card: Record<string, unknown>): void {
+export function checkStory(card: Record<string, unknown>): void {
   if (!("story" in card)) return;
   const story = card.story;
   if (typeof story !== "string" || !story.trim()) {

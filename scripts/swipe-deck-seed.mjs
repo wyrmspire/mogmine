@@ -1,23 +1,19 @@
 #!/usr/bin/env node
 // Swipe trainer deck seed (MogSort proposals/2026-12-25-trainer-durable-store-design.md):
-// insert the deck row first (the attachment pipeline's swipe_decks owner
-// check requires the mogmine_swipe_decks row to exist), upload one real
-// deck's pictures through the docs/35 attachment pipeline
-// (owner_type "swipe_decks"), then insert the immutable card rows
-// the durable-store migration creates. Run AFTER the migration is applied
-// targeted-only and the PR is deployed. Never run against a made-up deck:
-// the demo wall below refuses demo/made-up/practice/fake/sample deck ids
-// and demo card ids, matching the schema checks.
+// register the deck, upload its pictures through the attachment pipeline
+// (owner_type "swipe_decks"), then store every card at once. All of it goes
+// through the agent API with one MogMine key that has write scope: no
+// database key is needed. Never run against a made-up deck: demo/made-up/
+// practice/fake/sample deck ids and demo card ids are refused.
 //
 // Usage:
 //   node scripts/swipe-deck-seed.mjs <deck.json> --dry-run   # validate + print the plan only
-//   MOGMINE_API_BASE=https://<the deployed app> \
-//   MOGMINE_AGENT_TOKEN=<token> SUPABASE_URL=https://<project>.supabase.co \
-//   SUPABASE_SERVICE_ROLE_KEY=<server-only key> \
-//   node scripts/swipe-deck-seed.mjs <deck.json>
+//   MOGMINE_AGENT_TOKEN=<key> node scripts/swipe-deck-seed.mjs <deck.json>
+// Without MOGMINE_AGENT_TOKEN the key is read from ~/.config/mogmine/agent_key.
+// MOGMINE_API_BASE defaults to the live app.
 //
-// Idempotent: attachment ids and row inserts are deterministic per
-// (deck_id, deck_version, card_id), and inserts use on-conflict-do-nothing.
+// Safe to run again: attachment ids are deterministic per (deck_id,
+// deck_version, card_id), and a deck that is already loaded is left alone.
 //
 // Pacing / repair (2026-12-25, from the calls-v1 seed incidents): the agent
 // API rate-limits (429) at roughly 100 fast cards, and a mid-loop crash can
@@ -29,6 +25,7 @@
 // existing object directly.
 import { createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 
 const DEMO_DECK = /^(demo|made[-_]?up|practice|fake|sample)([-_:]|$)/i;
@@ -157,12 +154,9 @@ if (isMain) {
   }
   if (dryRun) { console.log("Dry run: nothing uploaded, nothing inserted."); process.exit(0); }
 
-  const base = process.env.MOGMINE_API_BASE, token = process.env.MOGMINE_AGENT_TOKEN;
-  const supabaseUrl = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!base || !token || !supabaseUrl || !serviceKey) {
-    console.error("Set MOGMINE_API_BASE, MOGMINE_AGENT_TOKEN, SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or pass --dry-run).");
-    process.exit(2);
-  }
+  const base = process.env.MOGMINE_API_BASE || "https://mogmine.vercel.app";
+  const token = process.env.MOGMINE_AGENT_TOKEN || (await readFile(path.join(homedir(), ".config/mogmine/agent_key"), "utf8").catch(() => "")).trim();
+  if (!token) { console.error("Set MOGMINE_AGENT_TOKEN, or save the key in ~/.config/mogmine/agent_key (or pass --dry-run)."); process.exit(2); }
   const seedDelayMs = parseSeedDelayMs(process.env.SEED_DELAY_MS);
   const seedRetries = Math.max(0, Number(process.env.SEED_MAX_RETRIES ?? 4) || 0);
   console.log(`Pacing: ${seedDelayMs} ms between cards, up to ${seedRetries} rate-limit retries per call.`);
@@ -172,20 +166,9 @@ if (isMain) {
     if (!res.ok || !json?.ok) throw new Error(`${route} failed (${res.status}): ${JSON.stringify(json)}`);
     return json.data;
   }, { retries: seedRetries, onRetry: (a, wait) => console.log(`rate-limited on ${route}; retry ${a + 1} after ${wait} ms`) });
-  const rest = async (table, rows) => {
-    const res = await fetch(`${supabaseUrl}/rest/v1/${table}`, {
-      method: "POST",
-      headers: { apikey: serviceKey, authorization: `Bearer ${serviceKey}`, "content-type": "application/json", prefer: "resolution=ignore-duplicates" },
-      body: JSON.stringify(rows),
-    });
-    if (!res.ok) throw new Error(`insert into ${table} failed (${res.status}): ${await res.text()}`);
-  };
-  // The deck row needs the owner's user id: read it from the first card's
-  // attachment owner check is not enough, so the operator passes it.
-  const userId = process.env.MOGMINE_OWNER_USER_ID;
-  if (!userId) { console.error("Set MOGMINE_OWNER_USER_ID to the deck owner's auth user id."); process.exit(2); }
-
-  await rest("mogmine_swipe_decks", [{ user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, deck_kind: deck.deck_kind, question: deck.question, verdicts: deck.verdicts, reason_required_on: deck.reason_required_on, card_count: deck.cards.length }]);
+  const body = { ...deck, cards: deck.cards.map((card) => ({ ...card, picture_path: undefined, wide_picture_path: undefined })) }; // file paths stay on this machine
+  const registered = await agentPost("/api/v1/swipe/decks", body);
+  if (registered.status === "ready") { console.log("This deck is already loaded. Nothing changed."); process.exit(0); }
 
   const upload = async (card, file, slot) => {
     const bytes = await readFile(file);
@@ -202,29 +185,24 @@ if (isMain) {
       begun = { status: "ready" };
     }
     if (begun.status !== "ready") {
-      const put = await fetch(`${supabaseUrl}/storage/v1/object/upload/sign/${begun.bucket}/${begun.path}?token=${begun.signed_token ?? begun.token ?? ""}`, { method: "PUT", headers: { "content-type": "image/png", "x-upsert": "false" }, body: bytes });
+      const put = await fetch(begun.upload_url, { method: "PUT", headers: { "content-type": "image/png", "x-upsert": "false" }, body: bytes });
       if (!put.ok) throw new Error(`signed upload for ${path.basename(file)} failed (${put.status})`);
     }
     return (await agentPost("/api/v1/attachments/confirm", { ...common, label: card.caption })).attachment_id;
   };
 
-  const cardRows = [];
-  for (const [i, card] of deck.cards.entries()) {
+  const attachments = {};
+  for (const card of deck.cards) {
     const attachmentId = await upload(card, card.picture_path, "phone");
     let wideId = null;
     if (card.wide_picture_path) {
       await sleepMs(seedDelayMs);
       wideId = await upload(card, card.wide_picture_path, "wide");
     }
-    cardRows.push({
-      user_id: userId, deck_id: deck.deck_id, deck_version: deck.deck_version, card_id: card.card_id,
-      card_order: i, caption: card.caption, session_date: card.session_date, story: card.story,
-      picture_file: card.picture_file, picture_sha256: card.picture_sha256, picture_byte_size: card.picture_byte_size,
-      attachment_id: attachmentId, wide_attachment_id: wideId,
-    });
+    attachments[card.card_id] = { attachment_id: attachmentId, wide_attachment_id: wideId };
     console.log(`${card.card_id} -> attachment ${attachmentId}${wideId ? ` and ${wideId}` : ""}`);
     await sleepMs(seedDelayMs);
   }
-  await rest("mogmine_swipe_cards", cardRows);
-  console.log(`Seeded deck ${deck.deck_id} version ${deck.deck_version} (${cardRows.length} cards). No judgments were recorded.`);
+  await agentPost("/api/v1/swipe/decks", { ...body, attachments });
+  console.log(`Loaded deck ${deck.deck_id} version ${deck.deck_version} (${deck.cards.length} cards). No judgments were recorded.`);
 }

@@ -37,5 +37,5 @@ export async function POST(request: Request) {
     return failResponse(503, "unavailable", signed.error?.message ?? "Could not authorize upload.");
   }
   await recordAgentUse(deps, auth.ctx, { method: "POST", path: "/api/v1/attachments/upload", status: 200, outcome: "ok", recordType: "plan_attachment", recordId: str("id") });
-  return json(agentOk({ bucket: PLAN_ATTACHMENT_BUCKET, path: begun.storage_path, token: signed.data.token, expires_in: PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS, status: begun.status }));
+  return json(agentOk({ bucket: PLAN_ATTACHMENT_BUCKET, path: begun.storage_path, token: signed.data.token, upload_url: signed.data.signedUrl, expires_in: PLAN_ATTACHMENT_UPLOAD_TTL_SECONDS, status: begun.status }));
 }
