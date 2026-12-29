@@ -77,3 +77,10 @@ test("session VWAP is blue and three solid lines; EMA 200 is not a second blue",
   assert.equal(DARK.vwap, "#4D8DFF");
   assert.equal(DARK.ema[1], "#FBBF24");
 });
+
+test("a word at the top of its line goes under an off-scale level name in the same corner", () => {
+  const word = (levels: unknown[]) => Number(/class="session-mark-word"[^>]*y="([\d.]+)"[^>]*>noon</.exec(draw("2026-12-16T17:50:00Z", 36, { layers: { levels } }))?.[1]); // 11:50 on
+  const alone = word([]);
+  const far = word([{ price: 7900, label: "ORL", role: "neutral" }]);
+  assert.ok(alone > 0 && far >= alone + 12, `${alone} then ${far}`);
+});
