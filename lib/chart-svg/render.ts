@@ -235,7 +235,11 @@ export function renderChartSvg(doc: ChartDocument, candles: readonly Candle[], o
       // A plain tick giving way to a named one loses nothing, so it is not reported as a dropped drawing.
       if (!word && !hit.some((p) => p.mark)) report.dropped.push({ label: text, reason: "overlap" });
       // No room on the axis for a named mark: its word goes to the top of its line, so no mark is left unnamed.
-      if (word) axis.push(`<text class="session-mark-word" x="${fx(x + 3)}" y="${fx(top + 8)}" font-size="8" fill="${t.muted}">${word}</text>`);
+      // Off-scale level names stand in the same corner, so it goes under any it would print over.
+      if (word) {
+        const over = badgeRects.filter((b) => b.yTop < top + plotH / 2 && b.x0 < x + 3 + word.length * 5 && b.x1 > x);
+        axis.push(`<text class="session-mark-word" x="${fx(x + 3)}" y="${fx(Math.max(top, ...over.map((b) => b.yBot)) + 8)}" font-size="8" fill="${t.muted}">${word}</text>`);
+      }
       return;
     }
     placed.push({ l: x0, r: x0 + width, mark: word !== "" });
