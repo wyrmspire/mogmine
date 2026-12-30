@@ -1,7 +1,7 @@
 "use client";
-// The take half of a call deck: tap the chart for the stop and the target, adjust by a tick, save.
+// The take half of a call deck: Long or Short fills in a 10 point stop and a 1.5R target, or tap the chart for them. Adjust by a tick, save.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CALL_TICK, callProblem, callReason, isPriceTap, lineAt, priceAt, type Call, type CallPart, type CallScale } from "@/lib/swipe-call";
+import { CALL_TICK, callProblem, callReason, callSummary, isPriceTap, lineAt, movePart, priceAt, startCall, type CallDraft, type CallPart, type CallScale } from "@/lib/swipe-call";
 import { SWIPE_REASON_MAX } from "@/lib/swipe-trainer";
 
 const PARTS: readonly { part: CallPart; label: string; color: string }[] = [
@@ -21,14 +21,16 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
   onSave: (reason: string) => void;
   onBack: () => void;
 }) {
-  const [call, setCall] = useState<Call>({ entry: scale.last, stop: null, target: null });
+  const [draft, setDraft] = useState<CallDraft>({ call: { entry: scale.last, stop: null, target: null }, own: { stop: false, target: false } });
+  const call = draft.call;
   const [active, setActive] = useState<CallPart>("stop");
   const [words, setWords] = useState("");
   const problem = callProblem(call);
   const chart = useRef<HTMLDivElement>(null);
   // Once, when the take opens: the whole chart and the Save button fit below its top edge.
   useEffect(() => { chart.current?.scrollIntoView({ block: "start" }); }, []);
-  const set = (part: CallPart, price: number) => setCall((now) => ({ ...now, [part]: price }));
+  const side = call.stop === null || call.stop === call.entry ? null : call.stop < call.entry ? "long" : "short";
+  const set = (part: CallPart, price: number) => setDraft((now) => movePart(now, part, price));
   const tapChart = (share: number) => {
     if (!isPriceTap(scale, share)) return;
     set(active, priceAt(scale, share));
@@ -63,7 +65,14 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
           <button type="button" aria-label="One tick down" disabled={call[active] === null} onClick={() => nudge(-1)}>−</button>
           <button type="button" aria-label="One tick up" disabled={call[active] === null} onClick={() => nudge(1)}>+</button>
         </div>
-        <p className="studio-note" role="status">{problem ?? (call.stop! < call.entry ? "Long. Save when it looks right." : "Short. Save when it looks right.")}</p>
+        <div className="swipe-call-side">
+          <p className="studio-note" role="status">{problem ?? callSummary(call)}</p>
+          {(["long", "short"] as const).map((way) => (
+            <button key={way} type="button" aria-pressed={side === way} onClick={() => { setDraft((now) => startCall(now.call.entry, way)); setActive("stop"); }}>
+              {way === "long" ? "Long" : "Short"}
+            </button>
+          ))}
+        </div>
         <div className="swipe-call-save">
           <button type="submit" className="studio-save-btn" disabled={saving || problem !== null}>{saving ? "Saving…" : "Save: take"}</button>
           {zoom}

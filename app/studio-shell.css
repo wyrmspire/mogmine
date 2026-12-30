@@ -147,6 +147,10 @@ body{background:var(--studio-canvas)}
 .swipe-call-parts{display:grid;grid-template-columns:1fr 1fr 1fr 48px 48px;gap:6px}
 .swipe-call-parts button{min-height:48px;border:2px solid transparent;border-radius:10px;background:rgba(255,255,255,.06);color:inherit}
 .swipe-call-parts small{display:block;font-size:12px;opacity:.75}
+.swipe-call-side{display:flex;align-items:center;gap:6px}
+.swipe-call-side .studio-note{flex:1}
+.swipe-call-side button{min-height:44px;min-width:68px;padding:0 12px;border:2px solid transparent;border-radius:10px;background:rgba(255,255,255,.06);color:inherit;font-weight:700}
+.swipe-call-side button[aria-pressed=true]{border-color:#eef2f8}
 .swipe-call-words{font-size:16px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid rgba(255,255,255,.15);background:transparent;color:inherit}
 .swipe-card .studio-save-btn{scroll-margin-bottom:96px}
 .swipe-choices[role=group]{scroll-margin-bottom:96px;outline:0}
@@ -216,6 +220,8 @@ html:has(.swipe-stack-page){overflow:hidden;overscroll-behavior:none}
 .swipe-page .swipe-call-parts{grid-template-columns:1fr 1fr 1fr 12.3vw 12.3vw;gap:1.5vw}
 .swipe-page .swipe-call-parts button{min-height:12.3vw;border-width:.5vw;border-radius:2.6vw;font-size:3.9vw}
 .swipe-page .swipe-call-parts small{font-size:3.1vw}
+.swipe-page .swipe-call-side{gap:1.5vw}
+.swipe-page .swipe-call-side button{min-height:11.3vw;min-width:17.4vw;padding:0 3vw;border-width:.5vw;border-radius:2.6vw;font-size:3.9vw}
 .swipe-page .swipe-call-line{border-top-width:.5vw}
 .swipe-page .swipe-call-line b{left:1vw;top:-2.4vw;padding:0 1.3vw;border-radius:1vw;font-size:2.9vw;line-height:4.2vw}
 }
