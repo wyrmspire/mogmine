@@ -34,7 +34,7 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
   const tapChart = (share: number) => {
     if (!isPriceTap(scale, share)) return;
     set(active, priceAt(scale, share));
-    if (active === "stop" && call.target === null) setActive("target");
+    if (active === "stop" && !draft.own.target) setActive("target");
   };
   const nudge = (ticks: number) => { const price = call[active]; if (price !== null) set(active, price + ticks * CALL_TICK); };
 
