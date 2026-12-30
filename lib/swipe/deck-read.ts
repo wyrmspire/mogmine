@@ -3,7 +3,8 @@
 // tables hold no outcome, and the known answers stay with the deck's maker until the answers are in.
 import { PLAN_ATTACHMENT_BUCKET, PLAN_ATTACHMENT_TABLE } from "../agent/plan-attachment-storage.ts";
 import type { SwipeJudgment, SwipeTrainerDeck } from "../swipe-trainer.ts";
-import { CALL_DECK_PREFIX } from "../swipe-call.ts";
+import { isManageDeck } from "../manage-trade.ts";
+import { isCallDeck } from "../swipe-call.ts";
 import type { SwipeDbError } from "./server.ts";
 
 /** Long enough to work through a deck without a picture link running out. */
@@ -38,8 +39,11 @@ export type SwipeDeckReadResult =
   | { ok: true; value: SwipeDeckRead | null }
   | { ok: false; message: string };
 
-/** "place": decks where he sets entry, stop and target. "swipe": every other deck. */
-export type SwipeDeckKind = "swipe" | "place";
+/** "place": decks where he sets entry, stop and target. "manage": decks where he then runs the trade. "swipe": every other deck. */
+export type SwipeDeckKind = "swipe" | "place" | "manage";
+const kindOf = (deck: { deck_id: string }): SwipeDeckKind => (isCallDeck(deck) ? "place" : isManageDeck(deck) ? "manage" : "swipe");
+/** The kind a link asks for. Anything unknown is the yes/no kind. */
+export const readDeckKind = (raw: string | null): SwipeDeckKind => (raw === "place" || raw === "manage" ? raw : "swipe");
 
 /**
  * Decks whose question he could not answer as asked (Chris, 2026-12-27: long or short, and about to break or already
@@ -68,7 +72,7 @@ export async function readSwipeDeck(db: SwipeReadDb, userId: string, kind: Swipe
   if (decks.error) return failed("Decks", decks.error);
 
   let pick: { row: DeckRow; cards: CardRow[]; judgments: Omit<SwipeJudgment, "id">[] } | null = null;
-  const ofKind = ((decks.data ?? []) as DeckRow[]).filter((row) => !SET_ASIDE_DECKS.has(row.deck_id) && row.deck_id.startsWith(CALL_DECK_PREFIX) === (kind === "place"));
+  const ofKind = ((decks.data ?? []) as DeckRow[]).filter((row) => !SET_ASIDE_DECKS.has(row.deck_id) && kindOf(row) === kind);
   for (const row of ofKind.slice(0, MAX_DECKS)) {
     const mine = (table: string, columns: string) => db.from(table).select(columns)
       .eq("user_id", userId).eq("deck_id", row.deck_id).eq("deck_version", row.deck_version);

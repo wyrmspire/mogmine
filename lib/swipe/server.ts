@@ -4,7 +4,7 @@
 // access stays in this module, and SQLSTATEs map to HTTP statuses like
 // lib/eye/server.ts. A missing table (migration prepared, not applied) is
 // unavailable, never a partial write — the gate fails closed.
-import { swipeReasonAllowed } from "../swipe-call.ts";
+import { swipeReasonAllowed } from "../swipe-reason.ts";
 import { SWIPE_REASON_MAX } from "../swipe-trainer.ts";
 import type { SwipeVerdict } from "../swipe-trainer.ts";
 import { SWIPE_VERDICTS } from "../swipe-deck-import.ts";

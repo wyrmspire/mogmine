@@ -21,7 +21,7 @@ export interface SwipeAnswerStore {
 
 interface Loaded { deck: SwipeTrainerDeck; judgments: unknown }
 
-const deckPath = (kind: SwipeDeckKind) => (kind === "place" ? "/api/v1/swipe/deck?kind=place" : "/api/v1/swipe/deck");
+const deckPath = (kind: SwipeDeckKind) => (kind === "swipe" ? "/api/v1/swipe/deck" : `/api/v1/swipe/deck?kind=${kind}`);
 const loaded = (body: unknown): Loaded | null => (body as { data?: Loaded | null } | null)?.data ?? null;
 
 export function createDurableSwipeStore(deck: SwipeTrainerDeck, saved: unknown, userId: string, send: SwipeSend, kind: SwipeDeckKind = "swipe"): SwipeAnswerStore {
