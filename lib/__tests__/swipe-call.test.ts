@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { callProblem, callReason, isCallDeck, isPriceTap, lineAt, parseCallReason, priceAt, readCallCaption, shareOf } from "../swipe-call.ts";
+import { callProblem, callReason, callSummary, isCallDeck, isPriceTap, lineAt, movePart, parseCallReason, priceAt, readCallCaption, shareOf, startCall } from "../swipe-call.ts";
 
 const caption = "MES 5-minute candles up to 09:40 Central. [scale 0.05 0.65 7600.00 7540.00 7570.25]";
 
@@ -50,4 +50,31 @@ test("a price off the picture waits at its edge with an arrow", () => {
   assert.deepEqual(lineAt(scale, 7650), { share: 0.05, off: " ↑" });
   assert.deepEqual(lineAt(scale, 7500), { share: 0.65, off: " ↓" });
   assert.equal(lineAt(scale, 7570).off, "");
+});
+
+test("Long and Short start at a 10 point stop and 1.5R", () => {
+  assert.deepEqual(startCall(7517.25, "long").call, { entry: 7517.25, stop: 7507.25, target: 7532.25 });
+  assert.deepEqual(startCall(7517.25, "short").call, { entry: 7517.25, stop: 7527.25, target: 7502.25 });
+  assert.equal(callSummary(startCall(7500, "short").call), "Short, 10.00 point stop, 1.5R.");
+  assert.equal(callReason(startCall(7500, "long").call, ""), "take long entry 7500.00 stop 7490.00 target 7515.00");
+});
+
+test("a price he has not set follows, and one he set stays", () => {
+  let draft = startCall(7500, "long");
+  draft = movePart(draft, "entry", 7498);
+  assert.deepEqual(draft.call, { entry: 7498, stop: 7488, target: 7513 });
+  draft = movePart(draft, "stop", 7494);
+  assert.deepEqual(draft.call, { entry: 7498, stop: 7494, target: 7504 });
+  draft = movePart(draft, "target", 7510);
+  draft = movePart(draft, "stop", 7490);
+  draft = movePart(draft, "entry", 7499);
+  assert.deepEqual(draft.call, { entry: 7499, stop: 7490, target: 7510 });
+});
+
+test("a stop tapped first fills in the target, on either side, and a stop on the entry fills in nothing", () => {
+  const empty = { call: { entry: 7500, stop: null, target: null }, own: { stop: false, target: false } };
+  assert.equal(movePart(empty, "stop", 7492).call.target, 7512);
+  assert.equal(movePart(empty, "stop", 7508).call.target, 7488);
+  assert.equal(movePart(empty, "stop", 7500).call.target, null);
+  assert.equal(movePart(empty, "entry", 7501).call.stop, null);
 });

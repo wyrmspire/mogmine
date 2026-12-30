@@ -64,9 +64,37 @@ export function lineAt(scale: CallScale, price: number): { share: number; off: "
 /** A tap below the price area (on the volume or QQE panels) is not a price. */
 export const isPriceTap = (scale: CallScale, share: number) => share >= 0 && share <= scale.bottom;
 
+/** Chris, 2026-12-29: "would be nice if it defaulted to 10pt stop and 1.5r". */
+export const DEFAULT_STOP_POINTS = 10;
+export const DEFAULT_REWARD = 1.5;
+/** Prices he set himself. Any other one follows the entry and the stop. */
+export interface CallOwn { stop: boolean; target: boolean }
+export interface CallDraft { call: Call; own: CallOwn }
+
+const rewardFor = (entry: number, stop: number) => toTick(entry + DEFAULT_REWARD * (entry - stop));
+/** A long or short from this entry with the default stop and target. */
+export function startCall(entry: number, side: "long" | "short"): CallDraft {
+  const stop = toTick(entry - (side === "long" ? DEFAULT_STOP_POINTS : -DEFAULT_STOP_POINTS));
+  return { call: { entry, stop, target: rewardFor(entry, stop) }, own: { stop: false, target: false } };
+}
+/** Move one price. A stop he has not set keeps its distance from the entry, and a target he has not set stays at 1.5R. */
+export function movePart({ call, own }: CallDraft, part: CallPart, price: number): CallDraft {
+  const next: Call = { ...call, [part]: price };
+  const mine: CallOwn = part === "entry" ? own : { ...own, [part]: true };
+  if (part === "entry" && !own.stop && call.stop !== null) next.stop = toTick(call.stop + price - call.entry);
+  if (part !== "target" && !own.target && next.stop !== null) next.target = next.stop === next.entry ? null : rewardFor(next.entry, next.stop);
+  return { call: next, own: mine };
+}
+/** "Long, 10.00 point stop, 1.5R." for a call that is ready. */
+export function callSummary(call: Call): string {
+  if (callProblem(call) !== null) return "";
+  const risk = Math.abs(call.entry - call.stop!), reward = Math.abs(call.target! - call.entry);
+  return `${call.stop! < call.entry ? "Long" : "Short"}, ${risk.toFixed(2)} point stop, ${Number((reward / risk).toFixed(2))}R.`;
+}
+
 /** What still stops this call being saved, or null when it is ready. */
 export function callProblem(call: Call): string | null {
-  if (call.stop === null) return "Tap the chart where your stop goes.";
+  if (call.stop === null) return "Tap Long or Short, or tap the chart where your stop goes.";
   if (call.target === null) return "Now tap your target.";
   const long = call.stop < call.entry && call.entry < call.target;
   const short = call.target < call.entry && call.entry < call.stop;
