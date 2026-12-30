@@ -289,7 +289,7 @@ function Reveal({ finished: { card, answer }, sitting, onNext }: { finished: Fin
     if (!exit || end.filled === null) return undefined;
     const when = (minute: number) => new Date(card.at + minute * 60_000).toISOString();
     return {
-      side: plan.side, entry: plan.entry, stop: plan.stop, target: plan.target, entry_at: when(end.filled), exit: exit.price, exit_at: when(Math.max(end.filled + 1, exit.minute)),
+      side: plan.side, entry: plan.entry, stop: plan.stop, target: end.target, entry_at: when(end.filled), exit: exit.price, exit_at: when(Math.max(end.filled + 1, exit.minute)),
       ...(end.exits.length > 1 ? { partial_exits: end.exits.slice(0, -1).map((x) => ({ price: x.price, at: when(x.minute) })) } : {}),
     };
   }, [card, plan, end, exit]);
