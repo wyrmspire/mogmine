@@ -197,4 +197,26 @@ html:has(.swipe-stack-page){overflow:hidden;overscroll-behavior:none}
 .swipe-stack-buttons .minor{font-size:3vw}
 .swipe-stamp{top:12vw;font-size:8vw}
 }
+/* The same phone on the placing page, and not a tablet. A text box must look 16px on the glass (4.2vw), or tapping it zooms the whole page. */
+@media(pointer:coarse) and (orientation:portrait) and (min-width:560px) and (max-aspect-ratio:7/10){
+.swipe-page{gap:3vw}
+.swipe-page .studio-hero h1{font-size:5.4vw}
+.swipe-page .studio-eyebrow,.swipe-page .studio-count,.swipe-page .swipe-last,.swipe-page .studio-note,.swipe-page .studio-honesty{font-size:3.4vw}
+.swipe-page .swipe-status{gap:3vw;min-height:12.3vw}
+.swipe-page .swipe-card{gap:3vw;padding:3.6vw;border-radius:3.3vw}
+.swipe-page .swipe-card h2{font-size:5.1vw}
+.swipe-page .swipe-problem,.swipe-page .swipe-missing,.swipe-page .studio-read label{font-size:3.8vw}
+.swipe-page .studio-decisions{gap:2vw}
+.swipe-page .studio-decisions button,.swipe-page .studio-quiet-btn,.swipe-page .studio-save-btn{min-height:12.3vw;padding:2.5vw 4vw;border-radius:2vw;font-size:3.9vw}
+.swipe-page .swipe-zoom{min-height:11.3vw;padding:0 3.6vw;border-radius:2.6vw;font-size:3.6vw}
+.swipe-page .swipe-card textarea,.swipe-page .swipe-call-words{font-size:4.2vw}
+.swipe-page .swipe-call-words{min-height:11.3vw;padding:0 2.6vw;border-radius:2.6vw}
+.swipe-page .swipe-call,.swipe-page .swipe-call-save{gap:2vw}
+.swipe-page .swipe-call-actions{gap:1.5vw;padding:1vw 0}
+.swipe-page .swipe-call-parts{grid-template-columns:1fr 1fr 1fr 12.3vw 12.3vw;gap:1.5vw}
+.swipe-page .swipe-call-parts button{min-height:12.3vw;border-width:.5vw;border-radius:2.6vw;font-size:3.9vw}
+.swipe-page .swipe-call-parts small{font-size:3.1vw}
+.swipe-page .swipe-call-line{border-top-width:.5vw}
+.swipe-page .swipe-call-line b{left:1vw;top:-2.4vw;padding:0 1.3vw;border-radius:1vw;font-size:2.9vw;line-height:4.2vw}
+}
 @media(prefers-reduced-motion:reduce){.swipe-stack-card{transition:none}}
