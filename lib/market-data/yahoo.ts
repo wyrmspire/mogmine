@@ -26,9 +26,9 @@ const INTERVAL = { "1m": "1m", "5m": "5m", "15m": "15m", "1h": "60m" } as const;
 /** The trailing range asked when a dated request comes back empty. Yahoo serves at most 8 days of `1m` in one request. */
 const TRAILING_RANGE = {
   "1m": { range: "8d", days: 8 },
-  "5m": { range: "1mo", days: 30 },
-  "15m": { range: "1mo", days: 30 },
-  "1h": { range: "1mo", days: 30 },
+  "5m": { range: "1mo", days: 28 },
+  "15m": { range: "1mo", days: 28 },
+  "1h": { range: "1mo", days: 28 },
 } as const;
 
 const isFuturesTicker = (ticker: string) => ticker.endsWith("=F") || ticker.endsWith(".CME");
