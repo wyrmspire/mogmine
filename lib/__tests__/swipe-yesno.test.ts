@@ -1,7 +1,7 @@
 // The yes/no swiper (Chris, 2026-12-26: "like tinder").
 import assert from "node:assert/strict";
 import test from "node:test";
-import { swipeReasonAllowed } from "../swipe-call.ts";
+import { swipeReasonAllowed } from "../swipe-reason.ts";
 import { dragVerdict, parseYesNoReason, yesNoReason } from "../swipe-yesno.ts";
 import { parseSwipeJudgmentInput } from "../swipe/server.ts";
 

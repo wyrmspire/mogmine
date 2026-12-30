@@ -19,7 +19,7 @@ const MIN_TEXT_PX = 16;
 const PORT = 3979;
 export const PAGES = [
   "/", "/today", "/feed", "/review", "/tune", "/practice", "/practice/review", "/strategy-lab", "/scenario", "/drills",
-  "/challenges", "/experiences", "/experiences/teach", "/experiences/swipe", "/experiences/place", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
+  "/challenges", "/experiences", "/experiences/teach", "/experiences/swipe", "/experiences/place", "/experiences/manage", "/playbooks", "/playbooks/lab", "/journal", "/memory", "/inbox",
   "/more", "/state", "/development", "/settings/agent", "/eye",
 ];
 
@@ -264,7 +264,7 @@ async function main() {
     const planted = await plantedBadPageFails(browser);
     report("planted bad page is caught", planted ? [] : ["the checks missed a page with known faults"]);
 
-    for (const path of arg("only") === "eye" ? ["/eye"] : arg("only") === "swipe" ? ["/experiences/swipe", "/experiences/place"] : PAGES) {
+    for (const path of arg("only") === "eye" ? ["/eye"] : arg("only") === "swipe" ? ["/experiences/swipe", "/experiences/place", "/experiences/manage"] : PAGES) {
       await phonePage(browser, { picture }, async ({ page, errors }) => {
         try {
           await page.goto(server.baseUrl + path, { waitUntil: "domcontentloaded", timeout: 60_000 });

@@ -88,6 +88,14 @@ test("a zoomed-out picture comes with its card, and a missing one fails the read
   assert.equal((await readSwipeDeck(fakeDb(tables, { unsigned: "me/far.png" }), "me")).ok, false);
 });
 
+test("a deck he runs shows only on its own page", async () => {
+  const db = fakeDb(seeded([{ id: "manage-v1", cards: 2 }, { id: "calls-v2", cards: 2 }, { id: "yesno-a", cards: 2 }]));
+  for (const [kind, id] of [["manage", "manage-v1"], ["place", "calls-v2"], ["swipe", "yesno-a"]] as const) {
+    const read = await readSwipeDeck(db, "me", kind);
+    assert.equal(read.ok && read.value?.deck.deck_id, id);
+  }
+});
+
 test("the swiper and the place-the-trade page each get their own kind of deck", async () => {
   const db = fakeDb(seeded([{ id: "calls-v2", cards: 1 }, { id: "yesno-v9", cards: 1 }, { id: "stops-v1", cards: 1 }]));
   const swipe = await readSwipeDeck(db, "me");

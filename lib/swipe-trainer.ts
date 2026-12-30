@@ -1,7 +1,7 @@
 // Swipe trainer rules (Define: MogSort docs/research/2026-12-21-swipe-lab-ui-define.md).
 // Pure: no React, no storage. The deck and judgment shapes follow MogMech's swipe_deck.py;
 // lib/swipe-deck-import.ts reads files, so only its types may be used here.
-import { swipeReasonAllowed } from "./swipe-call.ts";
+import { swipeReasonAllowed } from "./swipe-reason.ts";
 import type { SwipeDeckImportCard } from "./swipe-deck-import.ts";
 import { EYE_SWIPE_MAX_ZOOM } from "./eye/swipe.ts";
 
