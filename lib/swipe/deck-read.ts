@@ -45,7 +45,11 @@ export type SwipeDeckKind = "swipe" | "place";
  * Decks whose question he could not answer as asked (Chris, 2026-12-27: long or short, and about to break or already
  * broken?). They stay in the database with any answers; the swiper does not offer them. A better deck replaces each.
  */
-export const SET_ASIDE_DECKS: ReadonlySet<string> = new Set(["yesno-v1", "yesno-4b0b8723", "yesno-dd99ffee"]);
+export const SET_ASIDE_DECKS: ReadonlySet<string> = new Set([
+  "yesno-v1", "yesno-4b0b8723", "yesno-dd99ffee",
+  "yesno-409de986", // "Is the push still intact here?" with no side named
+  "yesno-61bac531", // "Is price too stretched to chase here?" with no side named
+]);
 
 interface DeckRow { deck_id: string; deck_version: string; question: string; card_count: number }
 interface CardRow { card_id: string; caption: string; session_date: string | null; story: string | null; attachment_id: string; wide_attachment_id?: string | null }
