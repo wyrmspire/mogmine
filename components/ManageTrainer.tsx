@@ -143,7 +143,7 @@ function RunStep({ card, run, state, onChange }: { card: ManageCard; run: InProg
   const { plan, moves, shown } = run;
   const [moving, setMoving] = useState<{ part: "stop" | "target"; price: number } | null>(null);
   const long = plan.side === "long", last = priceShown(card, shown), waiting = state.status === "waiting";
-  const full = moves.length >= MAX_MOVES;
+  const full = moves.length >= MAX_MOVES - 1; // The last one is kept for getting out.
   const step = (candles: number) => { setMoving(null); onChange({ ...run, shown: advance(card, plan, moves, shown, candles) }); };
   const act = (move: Move) => { setMoving(null); onChange({ ...run, moves: withMove(moves, move) }); };
   const candles = fiveMinute(card.minutes.slice(0, shown)), candle = candles[candles.length - 1];
@@ -267,7 +267,7 @@ function RunCard({ deck, card, seen, onSave, onFinished, onReload }: {
       ) : state.status === "done" ? (
         <>
           {/* Nothing after his exit shows until the answer is kept. */}
-          <Chart card={day} shown={run.shown} lines={[{ part: "entry", label: "Entry", price: run.plan.entry }]} />
+          <Chart card={day} shown={state.exits.at(-1)?.minute ?? run.shown} lines={[{ part: "entry", label: "Entry", price: run.plan.entry }]} />
           <p className="studio-note" role="status">{ENDED[state.ending!]} {saving ? "Saving…" : ""}</p>
           {!saving && <button type="button" className="studio-save-btn" onClick={() => void finish(run, state, day)}>Save this trade</button>}
         </>
