@@ -198,7 +198,7 @@ html:has(.swipe-stack-page){overflow:hidden;overscroll-behavior:none}
 .swipe-stamp{top:12vw;font-size:8vw}
 }
 /* The same phone on the placing page, and not a tablet. A text box must look 16px on the glass (4.4vw, enough for a 375px phone), or tapping it zooms the whole page. No phone is over 440px wide at 100%. */
-@media(pointer:coarse) and (orientation:portrait) and (min-width:445px) and (max-aspect-ratio:7/10){
+@media(pointer:coarse) and (orientation:portrait) and (min-width:441px) and (max-aspect-ratio:7/10){
 .swipe-page{gap:3vw}
 .swipe-page .studio-hero h1{font-size:5.4vw}
 .swipe-page .studio-eyebrow,.swipe-page .studio-count,.swipe-page .swipe-last,.swipe-page .studio-note,.swipe-page .studio-honesty{font-size:3.4vw}
