@@ -65,3 +65,17 @@ test("five minute candles use a month", async () => {
   await yahoo.getTickerCandles("MES=F", { ...window, timeframe: "5m" });
   assert.equal(asked[1].searchParams.get("range"), "1mo");
 });
+
+test("a window that starts before the reach stays empty instead of coming back cut short", async () => {
+  const asked = fakeYahoo([], [from]);
+  const bars = await yahoo.getTickerCandles("MES=F", { timeframe: "1m", from: new Date(now - 9 * 1440 * MINUTE), to: new Date(to) });
+  assert.deepEqual(bars, []);
+  assert.equal(asked.length, 1);
+});
+
+test("a failed second ask keeps the empty answer", async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => { calls += 1; return calls === 1 ? Response.json(body([])) : new Response("busy", { status: 429 }); }) as typeof fetch;
+  assert.deepEqual(await yahoo.getTickerCandles("MES=F", window), []);
+  assert.equal(calls, 2);
+});

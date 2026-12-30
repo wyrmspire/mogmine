@@ -77,7 +77,8 @@ export class YahooFinanceProvider implements MarketDataProvider {
   /**
    * Cleaned bars for an exact Yahoo ticker. The archive top-up uses it to read single contracts (`MESZ26.CME`).
    * Since 2026-12-30 Yahoo answers a short `period1`/`period2` futures request with no rows at all, while the same bars
-   * come back for a trailing `range`. An empty answer inside that reach is asked once more by range, then cut to the window.
+   * come back for a trailing `range`. An empty answer is asked once more by range, then cut to the window. Only when the
+   * whole window is inside that reach: a part of it would be cached and archived as if it were all of it.
    */
   async getTickerCandles(ticker: string, { timeframe, from, to }: Omit<MarketDataQuery, "symbol">): Promise<Candle[]> {
     const window = { timeframe, from, to };
@@ -88,16 +89,21 @@ export class YahooFinanceProvider implements MarketDataProvider {
     if (bars.length || !isFuturesTicker(ticker)) return bars;
     const { range, days } = TRAILING_RANGE[timeframe];
     const now = Date.now();
-    if (from.getTime() > now || to.getTime() < now - days * 86_400_000) return bars;
-    return this.requestBars(ticker, window, { range });
+    if (from.getTime() > now || from.getTime() < now - days * 86_400_000) return bars;
+    try {
+      // The range URL never changes, so a long cache would hold back new bars.
+      return await this.requestBars(ticker, window, { range }, 60);
+    } catch {
+      return bars; // the dated request did answer: an empty window (a weekend) must not turn into an error
+    }
   }
 
-  private async requestBars(ticker: string, { timeframe, from, to }: Omit<MarketDataQuery, "symbol">, span: Record<string, string>): Promise<Candle[]> {
+  private async requestBars(ticker: string, { timeframe, from, to }: Omit<MarketDataQuery, "symbol">, span: Record<string, string>, revalidate = 300): Promise<Candle[]> {
     const params = new URLSearchParams({ interval: INTERVAL[timeframe], ...span, events: "history", includePrePost: "true" });
     const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${params}`;
     const response = await fetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 MogMine/1.0", Accept: "application/json" },
-      next: { revalidate: 300 },
+      next: { revalidate },
     });
     // 422: the range starts beyond what Yahoo serves for this interval. Not available, never retried (docs/10 §2).
     // 400 "Data doesn't exist for startDate …": a future or empty range. Also "nothing", not a failure.
