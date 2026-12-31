@@ -11,8 +11,9 @@
 // plainly (honest badge, fail closed) instead of an empty queue.
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  EYE_BUILTIN_CHOICES, EYE_CATEGORIES, EYE_CATEGORY_LABELS, eyeAnswerRow, parseEyeAnswerInput,
+  EYE_BUILTIN_CHOICES, EYE_CATEGORIES, EYE_CATEGORY_LABELS, parseEyeAnswerInput,
 } from "@/lib/eye/model";
+import { saveEyeAnswer } from "@/lib/eye/answer";
 import type { EyeArtifactImage, EyeAssistance, EyeCategory } from "@/lib/eye/model";
 import {
   eyeFeedEntries, eyeSwipeChoice, eyeSwipeDirection, foldEyeChanges, foldEyeItems, groupEyeSlideshows, pictureVerdictViewable, sortEyeQueue, unseenCount,
@@ -240,38 +241,12 @@ export function EyeScreen() {
     try {
       const { getBrowserSupabaseClient } = await import("@/lib/persistence/supabase-client");
       const db = getBrowserSupabaseClient();
-      // The store allocates the revision number: read the item's true
-      // latest revision and insert latest+1, retrying on a primary-key
-      // collision — never a number computed from a possibly truncated
-      // visible count, which could refuse the correction itself.
-      let saved = false;
-      for (let attempt = 0; attempt < 5 && !saved; attempt += 1) {
-        const latest = await db.from("mogmine_eye_answers").select("revision")
-          .eq("item_id", item.id).order("revision", { ascending: false }).limit(1);
-        if (latest.error) throw new Error(latest.error.message);
-        const rows = Array.isArray(latest.data) ? latest.data : [];
-        const first = rows[0] as { revision?: unknown } | undefined;
-        const next = (typeof first?.revision === "number" ? first.revision : 0) + 1;
-        const inserted = await db.from("mogmine_eye_answers")
-          .insert(eyeAnswerRow(state.userId, item.id, next, parsed.value));
-        if (!inserted.error) {
-          saved = true;
-        } else if ((inserted.error as { code?: string }).code !== "23505") {
-          throw new Error(inserted.error.message);
-        }
-      }
-      if (!saved) {
-        setDraft(item.id, {
-          saving: false,
-          error: "A newer answer landed first, so this one didn't save. The queue is reloading — check the latest answer before recording yours. Your draft text is still here.",
-        });
-        await load();
+      const saved = await saveEyeAnswer(db, item.id, item.answer?.revision ?? 0, parsed.value);
+      if (!saved.ok) {
+        setDraft(item.id, { saving: false, error: saved.message });
+        if (saved.reload) await load();
         return false;
       }
-      const at = new Date().toISOString();
-      const updated = await db.from("mogmine_eye_items")
-        .update({ status: "answered", answered_at: at, seen_at: item.seenAt ?? at }).eq("id", item.id);
-      if (updated.error) throw new Error(updated.error.message);
       setDrafts((d) => {
         const current = d[item.id];
         // Words typed while the answer was saving are not in it: keep them.
@@ -285,7 +260,7 @@ export function EyeScreen() {
       await load();
       return true;
     } catch {
-      setDraft(item.id, { saving: false, error: "That answer didn't save. Check the connection and try again — nothing was recorded." });
+      setDraft(item.id, { saving: false, error: "Couldn't confirm that answer saved. Check the connection and try again; it won't be stored twice." });
       return false;
     } finally {
       savingIds.current.delete(item.id);

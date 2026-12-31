@@ -345,14 +345,6 @@ export function eyeItemRow(userId: string, input: EyeItemInput): Record<string, 
   };
 }
 
-export function eyeAnswerRow(userId: string, itemId: string, revision: number, input: EyeAnswerInput): Record<string, unknown> {
-  return {
-    user_id: userId, item_id: itemId, revision,
-    choice: input.choice, free_text: input.freeText, explanation: input.explanation,
-    assistance: input.assistance,
-  };
-}
-
 export function eyeRevisionRow(userId: string, itemId: string, revision: number, input: EyeRevisionInput): Record<string, unknown> {
   return { user_id: userId, item_id: itemId, revision, agent: input.agent, body: input.body, ref: input.ref };
 }
