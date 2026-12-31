@@ -105,8 +105,33 @@ export function readSkill(skillId: string, params: Record<string, Value>, ctx: S
 
 /** One output of a skill reference at the context's bar. Null when the skill skipped. */
 export function readOutput(ref: SkillOutputRef, ctx: SkillContext, registry: SkillRegistry = SKILLS): Value {
+  return readOutputWithReason(ref, ctx, registry).value;
+}
+
+/** Why a read produced no usable value. "missing-output" means the skill ran but did not return that output. */
+export interface OutputUnavailable {
+  reason: SkipReason | "missing-output";
+  detail: string;
+}
+
+export interface OutputRead {
+  /** Same value readOutput returns. */
+  value: Value;
+  /** Null when the skill produced the output (even if that output is itself null); otherwise why it did not. */
+  unavailable: OutputUnavailable | null;
+}
+
+/**
+ * Nerd Out 2 finding 2-2: an unavailable input keeps its failure reason instead of becoming a bare null.
+ * readOutput stays the value-only view, so existing callers and stored feature values do not change.
+ */
+export function readOutputWithReason(ref: SkillOutputRef, ctx: SkillContext, registry: SkillRegistry = SKILLS): OutputRead {
   const read = readSkill(ref.skill, ref.params ?? {}, ctx, registry);
-  return read.ok && Object.hasOwn(read.values, ref.out) ? read.values[ref.out] : null;
+  if (!read.ok) return { value: null, unavailable: { reason: read.reason, detail: read.detail } };
+  if (!Object.hasOwn(read.values, ref.out)) {
+    return { value: null, unavailable: { reason: "missing-output", detail: ref.skill + " returned no output " + ref.out } };
+  }
+  return { value: read.values[ref.out], unavailable: null };
 }
 
 function majorFor(skillId: string, registry: SkillRegistry): number {

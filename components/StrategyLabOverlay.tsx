@@ -25,7 +25,8 @@ function signedR(value: number | null): string {
   return `${value >= 0 ? "+" : "−"}${Math.abs(value).toFixed(2)}R`;
 }
 
-function actualText(actual: Value): string {
+function actualText(actual: Value, unavailable?: { reason: string; detail: string }): string {
+  if (unavailable) return unavailable.detail ? `unavailable: ${unavailable.reason} (${unavailable.detail})` : `unavailable: ${unavailable.reason}`;
   if (actual === null) return "no value";
   if (typeof actual === "number") return Number.isInteger(actual) ? String(actual) : actual.toFixed(2);
   return String(actual);
@@ -122,7 +123,7 @@ export function StrategyLabOverlay({ summary, includeSamples, onIncludeSamplesCh
                 <li key={cond.path}>
                   <span aria-hidden="true">{cond.passed ? "✓" : "✗"}</span>{" "}
                   <span className="sr-only">{cond.passed ? "pass:" : "fail:"}</span>
-                  {labels.get(cond.path) ?? cond.path} <span className="tabular-nums">({actualText(cond.actual)})</span>
+                  {labels.get(cond.path) ?? cond.path} <span className="tabular-nums">({actualText(cond.actual, cond.unavailable)})</span>
                 </li>
               ))}
             </ul>
