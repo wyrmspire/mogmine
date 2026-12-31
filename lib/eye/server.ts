@@ -3,7 +3,7 @@
 // lib/eye/model.ts, this module owns table access and maps SQLSTATEs to
 // HTTP statuses. A missing table (migration not applied) is unavailable,
 // never a partial read — the surface fails closed like the scenario gate.
-import { eyeChangeRow, eyeItemRow, eyeRevisionRow } from "./model.ts";
+import { eyeChangeRow, eyeItemRow, eyeRevisionRow, eyeRetirementUpdate, type EyeRetirementInput,} from "./model.ts";
 import type { EyeChangeInput, EyeItemInput, EyeRevisionInput } from "./model.ts";
 import { foldEyeChanges, foldEyeItems } from "./view.ts";
 import type { EyeChangeView, EyeItemView } from "./view.ts";
@@ -21,6 +21,7 @@ export interface EyeDb {
   from(table: string): {
     select(columns?: string): EyeQuery;
     insert(row: Record<string, unknown>): PromiseLike<{ data: unknown; error: EyeDbError | null }>;
+    update(row: Record<string, unknown>): EyeQuery;
   };
 }
 
@@ -39,7 +40,7 @@ function mapEyeError(error: EyeDbError, what: string): EyeGateResult<never> {
   return { ok: false, status: 502, code: "eye_unavailable", message };
 }
 
-const ITEM_COLUMNS = "id,agent,category,priority,question,detail,options,artifact,status,seen_at,answered_at,created_at";
+const ITEM_COLUMNS = "id,agent,category,priority,question,detail,options,artifact,status,seen_at,answered_at,created_at,retired_at,retired_by,superseded_by,retire_reason";
 const ANSWER_COLUMNS = "item_id,revision,choice,free_text,explanation,assistance,created_at";
 const REVISION_COLUMNS = "item_id,revision,agent,body,ref,created_at";
 const CHANGE_COLUMNS = "id,agent,title,body,ref_kind,ref,eye_item_id,created_at";
@@ -201,4 +202,29 @@ export async function listEyeChanges(db: EyeDb, limit: number): Promise<EyeGateR
     return { ok: false, status: 502, code: "eye_malformed", message: "a stored change row is malformed, so the board is hidden rather than guessed at" };
   }
   return { ok: true, status: 200, value: { changes: folded } };
+}
+
+/** Retire a superseded question (NerdOut 71): the item leaves the queue
+ *  with a source link to what replaces it. Only the item row's status and
+ *  retirement fields change — answers and revisions are append-only
+ *  history and are never altered or deleted here. Retiring an already
+ *  retired item is a 409, not a silent re-stamp. Until the retirement
+ *  migration is applied the update fails closed as eye_unavailable. */
+export async function retireEyeItem(
+  db: EyeDb, itemId: string, input: EyeRetirementInput,
+): Promise<EyeGateResult<{ id: string; supersededBy: string }>> {
+  const found = await db.from("mogmine_eye_items").select("status").eq("id", itemId).maybeSingle();
+  if (found.error) return mapEyeError(found.error, "eye item lookup");
+  if (found.data === null || found.data === undefined) {
+    return { ok: false, status: 404, code: "eye_item_not_found", message: `no eye item ${itemId}` };
+  }
+  const status = (found.data as { status?: unknown }).status;
+  if (status === "retired") {
+    return { ok: false, status: 409, code: "already_retired", message: `eye item ${itemId} is already retired` };
+  }
+  const updated = await db.from("mogmine_eye_items")
+    .update(eyeRetirementUpdate(input, new Date().toISOString()))
+    .eq("id", itemId);
+  if (updated.error) return mapEyeError(updated.error, "eye item retire");
+  return { ok: true, status: 200, value: { id: itemId, supersededBy: input.supersededBy } };
 }

@@ -3,6 +3,7 @@
 //   GET  /api/v1/eye                 read back items + his answers (read scope)
 //   GET  /api/v1/eye/{id}            one item, folded (read scope)
 //   POST /api/v1/eye/{id}/revision   record what the software did about an answer (write scope)
+//   POST /api/v1/eye/{id}/retire     retire a superseded question, naming its replacement (write scope)
 //   POST /api/v1/eye/changes         post a bulletin-board change notice (write scope)
 //   GET  /api/v1/eye/changes         the board (read scope)
 // Agents never write answers: an answer exists only because Chris made it
@@ -11,11 +12,11 @@
 // lib/eye/server.ts, and until it is applied every call fails closed as
 // unavailable.
 import {
-  parseEyeChangeInput, parseEyeItemInput, parseEyeRevisionInput,
+  parseEyeChangeInput, parseEyeItemInput, parseEyeRetirementInput, parseEyeRevisionInput,
 } from "../eye/model.ts";
 import { unseenCount } from "../eye/view.ts";
 import {
-  appendEyeRevision, listEyeChanges, listEyeItems, postEyeChange, showEyeItem, submitEyeItem,
+  appendEyeRevision, listEyeChanges, listEyeItems, postEyeChange, retireEyeItem, showEyeItem, submitEyeItem,
 } from "../eye/server.ts";
 import type { EyeDb, EyeGateResult } from "../eye/server.ts";
 import { AGENT_BODY_LIMIT_BYTES } from "./handle.ts";
@@ -30,7 +31,7 @@ export interface EyeRequestOptions {
   limiter?: RateLimiter;
 }
 
-export type EyeCommand = "list" | "submit" | "show" | "revise" | "changes" | "postChange";
+export type EyeCommand = "list" | "submit" | "show" | "revise" | "retire" | "changes" | "postChange";
 
 function respond(response: AgentResponse): Response {
   return Response.json(response.body, {
@@ -178,6 +179,27 @@ export async function handleEyeRequest(
       }
       await audit(200, "ok");
       return respond(agentOk({ item: gate.value.item }));
+    }
+
+    if (command === "retire") {
+      const body = await readBody(req);
+      if (!body.ok) {
+        await audit(body.response.status, "invalid");
+        return respond(body.response);
+      }
+      const parsed = parseEyeRetirementInput(body.body);
+      if (!parsed.ok) {
+        await audit(422, "invalid");
+        return respond(fail(422, "invalid", "invalid_retirement", parsed.errors.join("; ").slice(0, 1000)));
+      }
+      const gate = await retireEyeItem(db, itemId, parsed.value);
+      if (!gate.ok) {
+        const response = gateFail(gate);
+        await audit(response.status, gate.code);
+        return respond(response);
+      }
+      await audit(200, "ok");
+      return respond(agentOk(gate.value));
     }
 
     // revise
