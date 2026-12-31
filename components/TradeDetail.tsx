@@ -58,6 +58,11 @@ import { PartialsCard } from "./PartialsCard";
 import { collectDataNotes } from "@/lib/data-notes";
 import { checkExitStopConsistency } from "@/lib/stop-facts";
 import { StopFacts } from "./StopFacts";
+import { OpenTradeCard } from "./OpenTradeCard";
+import { openTradeCard } from "@/lib/open-trade-card";
+import { usePlansStore } from "@/lib/plans-store";
+import { playbookName } from "@/lib/playbooks";
+import { playbookVersions, usePlaybooks } from "@/lib/playbooks-store";
 import { buildHindsight, hindsightCollapsedText, hindsightExpandedText } from "@/lib/hindsight";
 
 const NO_VWAP: readonly VwapPoint[] = [];
@@ -388,6 +393,11 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
   // Computed session levels (LV-1 / LV-2, docs/24 §5, OD-15): the prior session and this session up to
   // entry, read from the chart's own series. The trade's candle window alone never holds the prior session.
   const levels = useTradeLevels(trade, showLevels, vwapAnchor !== "off", prefs.ema200 ? timeframe : null);
+  const { plans } = usePlansStore();
+  const { playbooks } = usePlaybooks();
+  const openCardView = open
+    ? openTradeCard(trade, plans, trade.playbook_id ? playbookVersions(trade.playbook_id) : [], trade.playbook_id ? playbookName(trade.playbook_id, playbooks) : null, levels.lines)
+    : null;
   const sessionVwapReport = useMemo(() => (ready && vwapAnchor !== "off" ? tradeSessionVwapReport(trade,
     joinSessionBars(levels.sessionCandles, levels.sessionTimeframe, candles.candles, candles.baseTimeframe),
     candles.baseTimeframe, vwapAnchor) : null), [ready, candles, trade, vwapAnchor, levels.sessionCandles, levels.sessionTimeframe]);
@@ -615,6 +625,8 @@ function DetailBody({ trade, list, listLabel, backHref }: { trade: TradeRecord; 
             partials={<PartialsCard trade={trade} rSize={rSize} shield={prefs.shield} zone={zone} />}
           />
         </div>
+
+        {openCardView && <OpenTradeCard view={openCardView} levelsStatus={levels.status} />}
 
         {/* Mobile Pit Stop / Quick Takeaway sits right below the levels ribbon before secondary cards */}
         <div className="mobile-pitstop">
