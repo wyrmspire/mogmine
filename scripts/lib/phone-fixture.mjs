@@ -63,13 +63,20 @@ export async function installFixture(context, { picture = null, failSaves = fals
       return json([]);
     }
     if (url.pathname.endsWith("/mogmine_eye_answers")) {
-      if (method !== "POST") {
-        const id = (url.searchParams.get("item_id") ?? "").replace("eq.", "");
-        return json(saved.filter((answer) => answer.item_id === id).sort((a, b) => b.revision - a.revision));
-      }
+      const id = (url.searchParams.get("item_id") ?? "").replace("eq.", "");
+      return json(saved.filter((answer) => answer.item_id === id).sort((a, b) => b.revision - a.revision));
+    }
+    if (url.pathname.endsWith("/rpc/mogmine_eye_answer")) {
       if (failSaves) return json({ message: "fixture: save refused" }, 500);
-      saved.push(...[request.postDataJSON()].flat().map((answer) => ({ ...answer, created_at: STAMP })));
-      return json([], 201);
+      const sent = request.postDataJSON();
+      const revision = saved.filter((answer) => answer.item_id === sent.p_item_id).length + 1;
+      if (revision !== sent.p_expected_revision + 1) return json({ code: "40001", message: "a newer answer landed first" }, 400);
+      saved.push({
+        item_id: sent.p_item_id, revision, choice: sent.p_choice, free_text: sent.p_free_text,
+        explanation: sent.p_explanation, assistance: sent.p_assistance, created_at: STAMP,
+      });
+      Object.assign(items.find((item) => item.id === sent.p_item_id) ?? {}, { status: "answered", answered_at: STAMP });
+      return json(revision);
     }
     return json([]);
   });

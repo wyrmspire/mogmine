@@ -62,6 +62,11 @@ only.
   revision is the current answer. Absent assistance is stored as
   `unknown`, never defaulted to `independent`: a stored `independent`
   means he explicitly said he answered on his own.
+  The page saves through `mogmine_eye_answer`
+  (`20261231093000_mogmine_eye_answer.sql`, **prepared, not applied**; apply
+  it before the page that calls it ships). The server numbers the answer and
+  marks the item answered in one step, and refuses when a newer answer
+  landed since the page loaded.
 - `mogmine_eye_revisions` — append-only agent follow-ups on an item:
   (item_id, revision), agent, body, ref (PR/commit). These surface on
   the item and in the What-changed feed.
