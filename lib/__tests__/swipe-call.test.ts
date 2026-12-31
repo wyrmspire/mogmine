@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { callProblem, callReason, callSummary, isCallDeck, isPriceTap, lineAt, movePart, parseCallReason, priceAt, readCallCaption, shareOf, startCall } from "../swipe-call.ts";
+import { CALL_EXTRA_MAX, callProblem, callReason, callSummary, isCallDeck, isPriceTap, lineAt, movePart, parseCallReason, priceAt, readCallCaption, shareOf, startCall } from "../swipe-call.ts";
+import { SWIPE_REASON_MAX } from "../swipe-trainer.ts";
 
 const caption = "MES 5-minute candles up to 09:40 Central. [scale 0.05 0.65 7600.00 7540.00 7570.25]";
+
+const UNKNOWN = { stop: "unknown", target: "unknown", entry: "unknown", zoomed: null, seconds: null };
+const how = (own: { stop: boolean; target: boolean }, more = {}) => ({ own, entryPlaced: false, zoomed: false, seconds: 12.4, ...more });
 
 test("the scale is read off the caption and stripped from the words", () => {
   const { words, scale } = readCallCaption(caption);
@@ -27,7 +31,7 @@ test("a take needs a stop and target on opposite sides, and reads back", () => {
   assert.match(callProblem({ entry: 100, stop: 98, target: 99 })!, /opposite/);
   assert.equal(callReason({ entry: 100, stop: 98, target: 99 }, "no"), "");
   const long = callReason({ entry: 100, stop: 98.25, target: 104 }, "  swept the low ");
-  assert.deepEqual(parseCallReason(long), { side: "long", entry: 100, stop: 98.25, target: 104, words: "swept the low" });
+  assert.deepEqual(parseCallReason(long), { side: "long", entry: 100, stop: 98.25, target: 104, words: "swept the low", origin: UNKNOWN });
   assert.equal(parseCallReason(callReason({ entry: 100, stop: 102, target: 95 }, ""))!.side, "short");
   assert.equal(parseCallReason("I like it"), null);
   assert.equal(isCallDeck({ deck_id: "calls-v1" }), true);
@@ -77,4 +81,43 @@ test("a stop tapped first fills in the target, on either side, and a stop on the
   assert.equal(movePart(empty, "stop", 7508).call.target, 7488);
   assert.equal(movePart(empty, "stop", 7500).call.target, null);
   assert.equal(movePart(empty, "entry", 7501).call.stop, null);
+});
+
+test("a saved take says which prices he set himself", () => {
+  // Long, saved as it came.
+  const start = startCall(7500, "long");
+  const untouched = callReason(start.call, "", how(start.own));
+  assert.equal(untouched, "take long entry 7500.00 stop 7490.00 target 7515.00 | placement-v2 stop=default target=default entry=last zoom=no secs=12");
+  assert.deepEqual(parseCallReason(untouched)!.origin, { stop: "default", target: "default", entry: "last", zoomed: false, seconds: 12 });
+  // His stop, our 1.5R.
+  const stop = movePart(start, "stop", 7494);
+  const own = parseCallReason(callReason(stop.call, "under the low | second test", how(stop.own, { zoomed: true })))!;
+  assert.deepEqual([own.stop, own.target, own.words, own.origin.stop, own.origin.target, own.origin.zoomed], [7494, 7509, "under the low | second test", "placed", "derived", true]);
+  // Put exactly where the default was: still his.
+  const same = movePart(movePart(start, "stop", 7489), "stop", 7490);
+  assert.deepEqual(same.call, start.call);
+  assert.equal(parseCallReason(callReason(same.call, "", how(same.own)))!.origin.stop, "placed");
+  // Moving the entry keeps both as they were, and says the entry moved.
+  const entry = movePart(start, "entry", 7498);
+  const moved = parseCallReason(callReason(entry.call, "", how(entry.own, { entryPlaced: true })))!.origin;
+  assert.deepEqual([moved.stop, moved.target, moved.entry], ["default", "default", "placed"]);
+  // Long pressed again puts the defaults back.
+  assert.deepEqual(startCall(stop.call.entry, "long").own, { stop: false, target: false });
+});
+
+test("old takes stay unknown and a broken marker is refused", () => {
+  const old = "take short entry 7500.00 stop 7510.00 target 7485.00";
+  assert.deepEqual(parseCallReason(old)!.origin, UNKNOWN);
+  assert.equal(parseCallReason(`${old} | faded it`)!.words, "faded it");
+  assert.equal(parseCallReason(`${old} | placement-v2 stop=placed target=derived`)!.origin.stop, "placed");
+  for (const bad of ["placement-v2", "placement-v2 stop=mine target=default", "placement-v2 stop=default", "placement-v2 stop=default target=derived", "placement-v2 stop=placed target=default",
+    "placement-v2 stop=default target=default entry=last", "placement-v2 stop=default target=default extra", "placement-v20 stop=default target=default"])
+    assert.equal(parseCallReason(`${old} | words | ${bad}`), null, bad);
+});
+
+test("his longest words still fit with the prices and the marker", () => {
+  const call = { entry: 12345.75, stop: 12355.75, target: 12325.75 };
+  const saved = callReason(call, "x".repeat((SWIPE_REASON_MAX - CALL_EXTRA_MAX)), how({ stop: true, target: true }, { entryPlaced: true, zoomed: true, seconds: 1e9 }));
+  assert.ok(saved.length <= SWIPE_REASON_MAX);
+  assert.equal(parseCallReason(saved)!.words.length, (SWIPE_REASON_MAX - CALL_EXTRA_MAX));
 });

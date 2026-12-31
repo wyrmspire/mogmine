@@ -1,7 +1,7 @@
 "use client";
 // The take half of a call deck: Long or Short fills in a 10 point stop and a 1.5R target, or tap the chart for them. Adjust by a tick, save.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CALL_TICK, callProblem, callReason, callSummary, isPriceTap, lineAt, movePart, priceAt, startCall, type CallDraft, type CallPart, type CallScale } from "@/lib/swipe-call";
+import { CALL_EXTRA_MAX, CALL_TICK, callProblem, callReason, callSummary, isPriceTap, lineAt, movePart, priceAt, startCall, type CallDraft, type CallPart, type CallScale } from "@/lib/swipe-call";
 import { SWIPE_REASON_MAX } from "@/lib/swipe-trainer";
 
 const PARTS: readonly { part: CallPart; label: string; color: string }[] = [
@@ -10,13 +10,15 @@ const PARTS: readonly { part: CallPart; label: string; color: string }[] = [
   { part: "entry", label: "Entry", color: "#e8eaed" },
 ];
 
-export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }: {
+export function SwipeCallForm({ scale, src, alt, zoom, zoomed, saving, onSave, onBack }: {
   /** The scale of the picture in `src`. It changes when he zooms; the prices he set do not. */
   scale: CallScale;
   src: string;
   alt: string;
   /** The zoom button, when the card has a zoomed-out picture. */
   zoom?: ReactNode;
+  /** He has looked at the zoomed-out picture on this card. */
+  zoomed: boolean;
   saving: boolean;
   onSave: (reason: string) => void;
   onBack: () => void;
@@ -25,12 +27,17 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
   const call = draft.call;
   const [active, setActive] = useState<CallPart>("stop");
   const [words, setWords] = useState("");
+  const [entryPlaced, setEntryPlaced] = useState(false);
+  const [openedAt] = useState(() => Date.now());
   const problem = callProblem(call);
   const chart = useRef<HTMLDivElement>(null);
   // Once, when the take opens: the whole chart and the Save button fit below its top edge.
   useEffect(() => { chart.current?.scrollIntoView({ block: "start" }); }, []);
   const side = call.stop === null || call.stop === call.entry ? null : call.stop < call.entry ? "long" : "short";
-  const set = (part: CallPart, price: number) => setDraft((now) => movePart(now, part, price));
+  const set = (part: CallPart, price: number) => {
+    if (part === "entry") setEntryPlaced(true);
+    setDraft((now) => movePart(now, part, price));
+  };
   const tapChart = (share: number) => {
     if (!isPriceTap(scale, share)) return;
     set(active, priceAt(scale, share));
@@ -39,7 +46,7 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
   const nudge = (ticks: number) => { const price = call[active]; if (price !== null) set(active, price + ticks * CALL_TICK); };
 
   return (
-    <form className="swipe-call" onSubmit={(event) => { event.preventDefault(); if (!problem) onSave(callReason(call, words)); }}>
+    <form className="swipe-call" onSubmit={(event) => { event.preventDefault(); if (!problem) onSave(callReason(call, words, { own: draft.own, entryPlaced, zoomed, seconds: (Date.now() - openedAt) / 1000 })); }}>
       <div className="swipe-call-chart" ref={chart}
         onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); tapChart((event.clientY - box.top) / box.height); }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -78,7 +85,7 @@ export function SwipeCallForm({ scale, src, alt, zoom, saving, onSave, onBack }:
           {zoom}
         </div>
       </div>
-      <input className="swipe-call-words" aria-label="Why (optional)" placeholder="Why (optional)" value={words} maxLength={SWIPE_REASON_MAX - 100} onChange={(event) => setWords(event.target.value)} />
+      <input className="swipe-call-words" aria-label="Why (optional)" placeholder="Why (optional)" value={words} maxLength={SWIPE_REASON_MAX - CALL_EXTRA_MAX} onChange={(event) => setWords(event.target.value)} />
       <button type="button" className="studio-quiet-btn" disabled={saving} onClick={onBack}>Go back</button>
     </form>
   );

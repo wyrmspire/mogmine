@@ -93,18 +93,60 @@ export function callProblem(call: Call): string | null {
   return long || short ? null : "The stop and target must be on opposite sides of your entry.";
 }
 
-export function callReason(call: Call, words: string): string {
+/** How the prices got there. It rides after his words, so a default he left alone never reads as a stop he chose. */
+export interface CallHow {
+  own: CallOwn;
+  /** He moved the entry off the last price. */
+  entryPlaced: boolean;
+  /** He looked at the zoomed-out picture on this card. */
+  zoomed: boolean;
+  /** Seconds from opening the take to saving it. */
+  seconds: number;
+}
+export interface PlacementOrigin {
+  stop: "default" | "placed" | "unknown";
+  /** `derived` is 1.5R worked out from a stop he set. */
+  target: "default" | "derived" | "placed" | "unknown";
+  entry: "last" | "placed" | "unknown";
+  zoomed: boolean | null;
+  seconds: number | null;
+}
+const UNKNOWN_ORIGIN: PlacementOrigin = { stop: "unknown", target: "unknown", entry: "unknown", zoomed: null, seconds: null };
+const MARK = "placement-v2";
+const MARKED = /^placement-v2 stop=(default|placed) target=(default|derived|placed)(?: entry=(last|placed) zoom=(yes|no) secs=(\d{1,5}))?$/;
+/** The most the prices and the marker take up. His words get the rest. */
+export const CALL_EXTRA_MAX = 200;
+
+function placementMark({ own, entryPlaced, zoomed, seconds }: CallHow): string {
+  const target = own.target ? "placed" : own.stop ? "derived" : "default";
+  const secs = Math.min(99999, Math.max(0, Math.round(seconds) || 0));
+  return `${MARK} stop=${own.stop ? "placed" : "default"} target=${target} entry=${entryPlaced ? "placed" : "last"} zoom=${zoomed ? "yes" : "no"} secs=${secs}`;
+}
+
+export function callReason(call: Call, words: string, how?: CallHow): string {
   if (callProblem(call) !== null) return "";
   const { entry, stop, target } = call as { entry: number; stop: number; target: number };
   const prices = `take ${stop < entry ? "long" : "short"} entry ${entry.toFixed(2)} stop ${stop.toFixed(2)} target ${target.toFixed(2)}`;
-  return words.trim() ? `${prices} | ${words.trim()}` : prices;
+  return [prices, words.trim(), how ? placementMark(how) : ""].filter(Boolean).join(" | ");
 }
 
 const REASON = /^take (long|short) entry ([\d.]+) stop ([\d.]+) target ([\d.]+)(?: \| ([\s\S]+))?$/;
 
-/** A saved take, read back for analysis. Null for any other reason text. */
+/** A saved take, read back for analysis. Null for any other reason text, and for a placement marker that is not whole. */
 export function parseCallReason(reason: string) {
   const found = REASON.exec(reason);
   if (!found) return null;
-  return { side: found[1] as "long" | "short", entry: Number(found[2]), stop: Number(found[3]), target: Number(found[4]), words: found[5] ?? "" };
+  const parts = (found[5] ?? "").split(" | ");
+  const last = parts[parts.length - 1];
+  let origin = UNKNOWN_ORIGIN;
+  if (last.startsWith(MARK)) {
+    const mark = MARKED.exec(last);
+    if (!mark || (mark[1] === "placed" ? mark[2] === "default" : mark[2] === "derived")) return null;
+    parts.pop();
+    origin = {
+      stop: mark[1] as "default" | "placed", target: mark[2] as "default" | "derived" | "placed", entry: (mark[3] ?? "unknown") as PlacementOrigin["entry"],
+      zoomed: mark[4] ? mark[4] === "yes" : null, seconds: mark[5] ? Number(mark[5]) : null,
+    };
+  }
+  return { side: found[1] as "long" | "short", entry: Number(found[2]), stop: Number(found[3]), target: Number(found[4]), words: parts.join(" | "), origin };
 }
