@@ -14,6 +14,11 @@ import {
   createStrategyLabRemoteRepo, loadLocalRuns, RUN_STORE_LIMIT, saveLocalRun, type PersistedRun, type RunStorage,
   type StrategyLabRemoteRepo,
 } from "./persistence.ts";
+import {
+  countSearch, entriesFromRuns, loadSearchStore, mergeEntries, saveSearchStore, startOpenSearch,
+  type RunCountEntry, type SearchCount,
+} from "./search-count.ts";
+import { recipeFingerprint, recipeRulesHash } from "./runner.ts";
 import { runSummaryLine } from "./results-view.ts";
 import { type RecipeStore } from "./recipes-store.ts";
 import type { Recipe } from "./types.ts";
@@ -144,6 +149,41 @@ export interface LabPersistence {
   persistRecipes: (recipes: readonly Recipe[]) => void;
   /** Saves a finished run locally at once, then pushes it in the background. */
   persistRun: (run: PersistedRun) => void;
+  /** Counts the search this recipe is about to run in. Call it before the run. */
+  countSearch: (recipe: Recipe, projectId: string | null, known: readonly Recipe[]) => Promise<SearchCount>;
+  /** Starts a new open search for recipes that have not run yet. False when this device could not save it. */
+  startSearch: () => boolean;
+}
+
+/** How long a run waits for the server's count before it uses this device's own. */
+const COUNT_WAIT_MS = 4000;
+
+/**
+ * Counts the search a recipe is about to run in, from this device plus every run saved on the server. What the server
+ * returned is kept here too, so a later offline run still counts it.
+ */
+export async function countRecipeSearch(
+  recipe: Recipe, projectId: string | null, known: readonly Recipe[], storage: RunStorage | null,
+  remote: Pick<StrategyLabRemoteRepo, "listRunCounts">, waitMs = COUNT_WAIT_MS,
+): Promise<SearchCount> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), waitMs); });
+  const reply = await Promise.race([remote.listRunCounts().catch(() => null), late]);
+  clearTimeout(timer);
+  const fetched: readonly RunCountEntry[] = reply?.ok ? reply.value : [];
+  const store = loadSearchStore(storage);
+  store.entries = mergeEntries(store.entries, entriesFromRuns(loadLocalRuns(storage)), fetched);
+  saveSearchStore(storage, store);
+  const rulesByRecipeHash = new Map([...known, recipe].map((r) => [recipeFingerprint(r), recipeRulesHash(r)]));
+  return countSearch(store, recipe.id, projectId, { complete: reply?.ok === true, rulesByRecipeHash });
+}
+
+/** Saves a run on this device, in the capped run list and in the uncapped count list. */
+export function saveRunAndCount(storage: RunStorage | null, run: PersistedRun): ReturnType<typeof saveLocalRun> {
+  const store = loadSearchStore(storage);
+  // Runs about to fall off the capped list are counted first.
+  saveSearchStore(storage, { ...store, entries: mergeEntries(store.entries, entriesFromRuns([...loadLocalRuns(storage), run])) });
+  return saveLocalRun(storage, run);
 }
 
 const SERVER_RUNS: PersistedRun[] = [];
@@ -207,9 +247,16 @@ export function useLabPersistence(options: LabPersistenceOptions): LabPersistenc
       for (const recipe of recipes) void remoteOf(repoRef).putRecipe(recipe);
     },
     persistRun(run) {
-      const saved = saveLocalRun(browserStorage(), run);
+      const saved = saveRunAndCount(browserStorage(), run);
       if (saved.ok) setClientRuns(saved.value);
       void remoteOf(repoRef).putRun(run);
+    },
+    countSearch(recipe, projectId, known) {
+      return countRecipeSearch(recipe, projectId, known, browserStorage(), remoteOf(repoRef));
+    },
+    startSearch() {
+      const storage = browserStorage();
+      return saveSearchStore(storage, startOpenSearch(loadSearchStore(storage), Date.now()));
     },
   };
 }

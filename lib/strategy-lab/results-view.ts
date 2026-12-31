@@ -50,8 +50,12 @@ export function researchGovernanceLines(data: RunResult["data"]): string[] {
   const boundary = r.mode === "validation"
     ? `${r.discoverySessions?.length ?? 0} discovery / ${r.validationSessions?.length ?? 0} validation sessions`
     : `${r.discoverySessions?.length || r.independentSessionCount} discovery sessions`;
+  const runs = r.trialCount ?? 1;
+  const tried = r.familyId && r.ideasTried
+    ? `${r.ideasTried} idea${r.ideasTried === 1 ? "" : "s"} tried, ${runs} run${runs === 1 ? "" : "s"} in this search${r.countComplete ? "" : " (this device only)"}`
+    : `trial ${runs}`;
   return [
-    `${mode} · trial ${r.trialCount ?? 1} · ${r.independentSessionCount} independent sessions · recipe ${r.recipeHash}`,
+    `${mode} · ${tried} · ${r.independentSessionCount} independent sessions · recipe ${r.recipeHash}`,
     `Boundary: ${boundary}`,
     `Searched: ${[...r.conditionsSearched, ...r.variantsSearched].join(" · ") || "recipe conditions and variants"}`,
     `Source: ${r.source ?? "not recorded"}${r.roll ? ` · roll ${r.roll}` : ""}`,

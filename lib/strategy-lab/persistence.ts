@@ -6,10 +6,12 @@ import { mapDbError, type DbError } from "../persistence/supabase-adapter.ts";
 import { validateRecipe } from "./recipe.ts";
 import type { SkillRegistry } from "./registry.ts";
 import { SKILLS } from "./registry.ts";
+import { countEntry, type RunCountEntry } from "./search-count.ts";
 import type { Match, OutcomeExitReason, Recipe, RunResult, Value } from "./types.ts";
 
 export const RUN_STORE_KEY = "mogmine-strategy-lab-runs-v1";
 export const RUN_STORE_LIMIT = 25;
+const RUN_COUNT_PAGE = 1000;
 export const RECIPES_TABLE = "mogmine_strategy_recipes";
 export const RUNS_TABLE = "mogmine_strategy_runs";
 
@@ -101,6 +103,12 @@ function sanitizeSummary(raw: unknown): PersistedRunSummary | null {
       roll: typeof research.roll === "string" ? research.roll : null,
       heldOut: research.mode === "validation" && research.heldOut === true,
       trialCount: Math.max(1, Math.trunc(num(research.trialCount)) || 1),
+      ...(nonEmpty(research.familyId) && nonEmpty(research.rulesHash) ? {
+        familyId: nonEmpty(research.familyId)!,
+        rulesHash: nonEmpty(research.rulesHash)!,
+        ideasTried: Math.max(1, Math.trunc(num(research.ideasTried)) || 1),
+        countComplete: research.countComplete === true,
+      } : {}),
       discoverySessions: Array.isArray(research.discoverySessions) ? research.discoverySessions.filter((v): v is string => typeof v === "string") : [],
       validationSessions: Array.isArray(research.validationSessions) ? research.validationSessions.filter((v): v is string => typeof v === "string") : [],
     },
@@ -255,6 +263,8 @@ export interface StrategyLabRemoteRepo {
   putRecipe(recipe: Recipe, registry?: SkillRegistry): Promise<PersistResult<Recipe>>;
   removeRecipe(recipeId: string): Promise<PersistResult<void>>;
   listRuns(limit?: number): Promise<PersistResult<PersistedRun[]>>;
+  /** Every saved run, only as much as the search count needs. All pages or a failure, never a part. */
+  listRunCounts(): Promise<PersistResult<RunCountEntry[]>>;
   putRun(run: PersistedRun): Promise<PersistResult<PersistedRun>>;
 }
 
@@ -312,6 +322,27 @@ export function createStrategyLabRemoteRepo(options: { client?: LabClientOption 
         if (error) return mapDbError(error);
         const rows = Array.isArray(data) ? data : [];
         return { ok: true, value: rows.flatMap((row) => runFromRow(row) ?? []) };
+      });
+    },
+
+    listRunCounts() {
+      return session(async (db, uid) => {
+        const found = new Map<string, RunCountEntry | null>();
+        // The server may cap a page below RUN_COUNT_PAGE, so a short page is not the end. Each page starts at the last
+        // id seen; the end is a page with nothing new.
+        for (let last: string | null = null; ;) {
+          let query = db.from(RUNS_TABLE).select("id,recipe_id,research:summary->data->research").eq("user_id", uid);
+          if (last !== null) query = query.gte("id", last);
+          const { data, error } = await query.order("id", { ascending: true }).limit(RUN_COUNT_PAGE);
+          if (error) return mapDbError(error);
+          const before = found.size;
+          for (const row of Array.isArray(data) ? data : []) {
+            if (!isObject(row) || typeof row.id !== "string") continue;
+            found.set(row.id, countEntry(row.id, row.recipe_id, row.research));
+            last = row.id;
+          }
+          if (found.size === before) return { ok: true, value: [...found.values()].flatMap((entry) => entry ?? []) };
+        }
       });
     },
 

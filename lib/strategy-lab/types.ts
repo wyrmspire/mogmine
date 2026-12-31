@@ -378,6 +378,14 @@ export interface ResearchGovernance {
   heldOut: boolean;
   /** Cumulative executions of this recipe family, including the current run. */
   trialCount?: number;
+  /** The search this run belongs to: a project id, or an open search. Absent on runs saved before it was recorded. */
+  familyId?: string;
+  /** Hash of the trading rules only, so a renamed or copied recipe is the same idea. */
+  rulesHash?: string;
+  /** Distinct `rulesHash` values in the search, including this run. */
+  ideasTried?: number;
+  /** False when the server's saved runs could not be read, so the counts cover this device only. */
+  countComplete?: boolean;
   /** Explicit split boundaries. Empty only for legacy discovery runs. */
   discoverySessions?: string[];
   validationSessions?: string[];
