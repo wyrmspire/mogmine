@@ -8,6 +8,7 @@
 // session that is partial only at the seam is never mistaken for an unexplained hole.
 import { fromZonedInput, toZonedInput } from "../time.ts";
 import type { Candle } from "../trades.ts";
+import type { YahooAttemptReceipt, YahooCandlesReceipt } from "./yahoo.ts";
 
 export const TOP_UP_SYMBOL = "MES=F";
 const CHICAGO = "America/Chicago";
@@ -61,6 +62,34 @@ export interface TopUpStore {
 }
 export type FetchBars = (ticker: string, from: Date, to: Date) => Promise<Candle[]>;
 
+/** A fetch that also reports how each attempt ended, per the archive-repair receipt contract. */
+export type FetchBarsWithReceipt = (ticker: string, from: Date, to: Date) => Promise<{ candles: Candle[]; receipt: YahooCandlesReceipt }>;
+
+/** One chunk's preserved attempt outcomes: requested bounds plus each attempt's result and returned bounds. */
+export interface ChunkAttemptReceipt {
+  ticker: string;
+  from: string;
+  to: string;
+  dated: YahooAttemptReceipt;
+  trailing_range_attempt: YahooAttemptReceipt;
+}
+
+/**
+ * What a no-bar window may be called. "legitimately_empty" only when the session calendar says the
+ * window held no expected session minutes and neither attempt failed upstream; anything else stays
+ * "no_data_unclassified" — calendar absence is not evidence that Yahoo failed, and an empty answer
+ * is not a confirmed closed session.
+ */
+export function classifyNoBarWindow(input: {
+  expectedSessionMinutes: number;
+  dated: YahooAttemptReceipt;
+  trailingRangeAttempt: YahooAttemptReceipt;
+}): "legitimately_empty" | "no_data_unclassified" {
+  if (input.expectedSessionMinutes > 0) return "no_data_unclassified";
+  if (input.dated.outcome === "upstream_error" || input.trailingRangeAttempt.outcome === "upstream_error") return "no_data_unclassified";
+  return "legitimately_empty";
+}
+
 export interface TopUpSessionSummary {
   session_date: string;
   bars: number;
@@ -80,6 +109,8 @@ export interface TopUpSessionSummary {
 export interface TopUpSummary {
   status: "success" | "partial"; bars: number;
   job_id: string;
+  /** Per-chunk attempt receipts, present only when the fetch reported them (repair runs). */
+  attempts?: ChunkAttemptReceipt[];
   sessions: TopUpSessionSummary[];
   skipped: Array<{ session_date: string; reason: string }>;
   /** Set when the archive is older than Yahoo's lookback, so some sessions can no longer be fetched. */
@@ -199,11 +230,32 @@ export function matchContract(continuous: Candle[], current: Candle[], following
   };
 }
 
-async function fetchChunked(fetchBars: FetchBars, ticker: string, from: number, to: number): Promise<Candle[]> {
+async function fetchChunked(
+  fetchBars: FetchBars,
+  ticker: string,
+  from: number,
+  to: number,
+  fetchWithReceipt?: FetchBarsWithReceipt,
+  attempts?: ChunkAttemptReceipt[],
+): Promise<Candle[]> {
   const byTime = new Map<number, Candle>();
   for (let cursor = from; cursor < to; cursor += CHUNK_DAYS * DAY_MS) {
     const end = Math.min(cursor + CHUNK_DAYS * DAY_MS, to);
-    for (const bar of await fetchBars(ticker, new Date(cursor), new Date(end))) {
+    let chunkBars: Candle[];
+    if (fetchWithReceipt) {
+      const { candles, receipt } = await fetchWithReceipt(ticker, new Date(cursor), new Date(end));
+      chunkBars = candles;
+      attempts?.push({
+        ticker,
+        from: new Date(cursor).toISOString(),
+        to: new Date(end).toISOString(),
+        dated: receipt.dated,
+        trailing_range_attempt: receipt.trailing_range_attempt,
+      });
+    } else {
+      chunkBars = await fetchBars(ticker, new Date(cursor), new Date(end));
+    }
+    for (const bar of chunkBars) {
       if (bar.time % 60_000 === 0 && bar.time >= cursor && bar.time < end) byTime.set(bar.time, bar);
     }
   }
@@ -295,6 +347,7 @@ export async function runArchiveTopUp(
   fetchBars: FetchBars,
   now = new Date(),
   bounds?: { from: number; to: number },
+  fetchWithReceipt?: FetchBarsWithReceipt,
 ): Promise<TopUpSummary> {
   const nowMs = Math.floor(now.getTime() / 60_000) * 60_000;
   const lastTs = await store.lastCandleTs();
@@ -310,6 +363,7 @@ export async function runArchiveTopUp(
 
   const jobId = await store.startJob(new Date(fetchStart).toISOString(), new Date(fetchEnd).toISOString(), bounds ? "repair" : "daily");
   const summary: TopUpSummary = { status: "success", bars: 0, job_id: jobId, sessions: [], skipped: [] };
+  if (fetchWithReceipt) summary.attempts = [];
   if (!bounds && lastSession < earliest) summary.gap = { last_archived: lastTs, resumed_from_session: startSession };
   try {
     const current = await store.contractAsOf(startSession);
@@ -318,7 +372,7 @@ export async function runArchiveTopUp(
     const year = Number(startSession.slice(0, 4));
     const [continuous, currentBars, followingBars] = await Promise.all(
       [TOP_UP_SYMBOL, yahooContractTicker(current, year), yahooContractTicker(following, year)]
-        .map((ticker) => fetchChunked(fetchBars, ticker, fetchStart, fetchEnd)),
+        .map((ticker) => fetchChunked(fetchBars, ticker, fetchStart, fetchEnd, fetchWithReceipt, summary.attempts)),
     );
 
     // Same contract check against the authoritative bars, where they overlap.

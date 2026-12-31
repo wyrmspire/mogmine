@@ -59,13 +59,17 @@ export function parseMarketTopUpBody(body: unknown, now = Date.now()): MarketTop
 /** Uses the cron's contract and settlement checks inside the requested window. */
 export async function runMarketTopUp(
   store: TopUpStore,
-  yahoo: Pick<YahooFinanceProvider, "getTickerCandles">,
+  yahoo: Pick<YahooFinanceProvider, "getTickerCandles"> & Partial<Pick<YahooFinanceProvider, "getTickerCandlesWithReceipt">>,
   request: MarketTopUpRequest,
   now = new Date(),
 ): Promise<MarketTopUpRequest & TopUpSummary> {
+  // When the provider can report attempt receipts, the repair result carries them per chunk;
+  // a provider that only returns candles keeps the previous summary shape.
+  const withReceipt = yahoo.getTickerCandlesWithReceipt?.bind(yahoo);
   const summary = await runArchiveTopUp(
     store, (ticker, from, to) => yahoo.getTickerCandles(ticker, { timeframe: "1m", from, to }),
     now, { from: Date.parse(request.from), to: Date.parse(request.to) },
+    withReceipt ? (ticker, from, to) => withReceipt(ticker, { timeframe: "1m", from, to }) : undefined,
   );
   return { ...request, ...summary };
 }
