@@ -237,13 +237,14 @@ export function newPlanningSession(input: Pick<PlanningSession,
 
 /**
  * The plan's levels, watch list, bias and observations as they stood at `asOf` (PS-3, PS-4, B-14). Each
- * revision holds what its edit replaced, so the first revision saved after `asOf` is the state at that
- * moment. Null when the plan was created after `asOf`.
+ * revision holds what its edit replaced, so the first revision saved at or after `asOf` is the state at
+ * that moment: an edit saved at exactly `asOf` had not yet taken effect then. Null when the plan was
+ * created after `asOf`.
  */
 export function planStateAsOf(plan: PlanningSession, asOf: number): Pick<PlanRevision, "levels" | "watch_playbook_ids" | "bias" | "observations" | "intentions"> | null {
   if (!(Date.parse(plan.created_at) <= asOf)) return null;
   const later = [...plan.revisions]
-    .filter((revision) => Date.parse(revision.saved_at) > asOf)
+    .filter((revision) => Date.parse(revision.saved_at) >= asOf)
     .sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at))[0];
   const state = later ?? plan;
   return { levels: state.levels, watch_playbook_ids: state.watch_playbook_ids, bias: state.bias ?? null, observations: state.observations, ...(state.intentions ? { intentions: state.intentions } : {}) };

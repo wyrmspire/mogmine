@@ -36,3 +36,20 @@ test("revisions snapshot intentions and planStateAsOf returns them", () => {
   updatePlan("p1", { name: "Renamed" });
   assert.equal(getPlan("p1")!.intentions, undefined);
 });
+
+test("planStateAsOf: an edit saved at exactly asOf had not taken effect at asOf", () => {
+  const plan = sanitizePlanningSession(base)!;
+  const entry = "2026-12-01T14:30:00.000Z";
+  const edited = {
+    ...plan,
+    observations: "after the edit",
+    revisions: [{
+      id: "r1", saved_at: entry, after_the_fact: false,
+      observations: "before the edit", watch_playbook_ids: [], levels: [],
+    }],
+  };
+  // At the exact saved instant the pre-edit snapshot is the state in force; the edit counts only after it.
+  assert.equal(planStateAsOf(edited, Date.parse(entry))?.observations, "before the edit");
+  assert.equal(planStateAsOf(edited, Date.parse(entry) - 1)?.observations, "before the edit");
+  assert.equal(planStateAsOf(edited, Date.parse(entry) + 1)?.observations, "after the edit");
+});

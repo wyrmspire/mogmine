@@ -30,6 +30,14 @@ export interface DrillRecord {
   answered_at: string; // ISO UTC
   /** What the front hid (B-63, UX-52). */
   hidden: readonly string[];
+  /** The trade's playbook when the answer was given. Absent on answers saved before this was recorded. */
+  playbook_id?: string | null;
+  /** The playbook version in force for the trade when the answer was given, when known. */
+  playbook_version?: number | null;
+  /** The frozen checklist rule the reveal teaches for this trade (see drillRevealRuleNote), when there is one. */
+  rule_id?: string | null;
+  /** The exact question shown with this answer, e.g. "Take it?". */
+  question?: string;
 }
 
 export type DrillSkip = "open" | "sample" | "too_recent" | "no_bars";
@@ -184,6 +192,8 @@ export interface DrillRevealRuleNote {
   kind: "broken" | "clean" | "none";
   /** The first unchecked frozen rule when broken, else the first rule. Null when there are no rules. */
   ruleLabel: string | null;
+  /** The id of that same rule, so an answer can record which rule it was shown against. */
+  ruleId: string | null;
   followed: number;
   total: number;
 }
@@ -195,13 +205,13 @@ export interface DrillRevealRuleNote {
 export function drillRevealRuleNote(trade: Pick<TradeRecord, "playbook_id" | "checklist_state">): DrillRevealRuleNote {
   const items = trade.checklist_state ?? [];
   const total = items.length;
-  if (!total) return { kind: "none", ruleLabel: null, followed: 0, total: 0 };
+  if (!total) return { kind: "none", ruleLabel: null, ruleId: null, followed: 0, total: 0 };
   const followed = items.filter((item) => item.checked).length;
   if (followed < total) {
     const broken = items.find((item) => !item.checked)!;
-    return { kind: "broken", ruleLabel: broken.label, followed, total };
+    return { kind: "broken", ruleLabel: broken.label, ruleId: broken.id, followed, total };
   }
-  return { kind: "clean", ruleLabel: items[0].label, followed, total };
+  return { kind: "clean", ruleLabel: items[0].label, ruleId: items[0].id, followed, total };
 }
 
 // docs/23 §7: the pre-open warm-up runs Monday to Friday, 06:00 up to the 09:30 ET open (Eastern time, DST-aware).

@@ -96,7 +96,7 @@ export function hydrateDrills() {
 }
 
 /** Record one answer. Returns the saved record, or null when the input is not a valid answer. */
-export function addDrillAnswer(input: { trade_id: string; kind: DrillKind; answer: DrillAnswer; hidden: readonly string[]; answered_at?: string }): DrillRecord | null {
+export function addDrillAnswer(input: { trade_id: string; kind: DrillKind; answer: DrillAnswer; hidden: readonly string[]; answered_at?: string; playbook_id?: string | null; playbook_version?: number | null; rule_id?: string | null; question?: string }): DrillRecord | null {
   hydrateDrills();
   const record = sanitizeDrillRecord({
     ...input,

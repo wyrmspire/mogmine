@@ -55,3 +55,39 @@ test("CD-2b: drill answers round-trip through the journal backup; older backups 
   assert.equal(older.ok, true);
   if (older.ok) assert.equal(older.drills, undefined);
 });
+
+test("CD-2b: an answer saves its playbook, version, rule and question; older answers load without them", () => {
+  resetDrillsForTests();
+  const saved = addDrillAnswer({
+    trade_id: "t1", kind: "take_it", answer: "take", hidden: ["bars_after_entry"],
+    answered_at: "2026-11-20T10:00:00Z",
+    playbook_id: "orb-reclaim", playbook_version: 3, rule_id: "hard-stop", question: "Take it?",
+  });
+  assert.ok(saved);
+  assert.equal(saved.playbook_id, "orb-reclaim");
+  assert.equal(saved.playbook_version, 3);
+  assert.equal(saved.rule_id, "hard-stop");
+  assert.equal(saved.question, "Take it?");
+  // The context survives a sanitize round-trip (storage / backup / sync all pass through it).
+  assert.deepEqual(sanitizeDrillRecord(JSON.parse(JSON.stringify(saved))), saved);
+  // An answer saved before the context existed loads unchanged, with no context fields gained.
+  const older = sanitizeDrillRecord(record("old", "2026-11-19T10:00:00Z"));
+  assert.ok(older);
+  assert.equal("playbook_id" in older, false);
+  assert.equal("playbook_version" in older, false);
+  assert.equal("rule_id" in older, false);
+  assert.equal("question" in older, false);
+  // Malformed context is dropped, never stored: version must be a positive integer, ids non-empty.
+  const messy = sanitizeDrillRecord({ ...record("m", "2026-11-20T10:00:00Z"), playbook_id: "  ", playbook_version: 0, rule_id: 7, question: "   " });
+  assert.ok(messy);
+  assert.equal("playbook_id" in messy, false);
+  assert.equal("playbook_version" in messy, false);
+  assert.equal("rule_id" in messy, false);
+  assert.equal("question" in messy, false);
+  // A trade with no playbook records that plainly as null instead of omitting it.
+  const noPlaybook = addDrillAnswer({ trade_id: "t2", kind: "take_it", answer: "pass", hidden: [], playbook_id: null, playbook_version: null, rule_id: null, question: "Take it?" });
+  assert.ok(noPlaybook);
+  assert.equal(noPlaybook.playbook_id, null);
+  assert.equal(noPlaybook.rule_id, null);
+  resetDrillsForTests();
+});

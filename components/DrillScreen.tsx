@@ -190,7 +190,7 @@ export function DrillScreen() {
         zone={prefs.timeZone}
         privacy={prefs.shield}
         onAnswer={(value) => {
-          addDrillAnswer({ trade_id: trade.id, kind: "take_it", answer: value, hidden: DRILL_HIDDEN });
+          addDrillAnswer({ trade_id: trade.id, kind: "take_it", answer: value, hidden: DRILL_HIDDEN, playbook_id: trade.playbook_id ?? null, playbook_version: trade.playbook_version ?? null, rule_id: drillRevealRuleNote(trade).ruleId, question: "Take it?" });
           setAnswered(new Map(answered).set(trade.id, value));
         }}
         onNext={() => setPosition(position + 1)}
