@@ -199,12 +199,9 @@ function LabWorkspace({ lab, persistence, playbookParam, tradeParam }: {
         ? accounts.find((a) => a.id === recipe.account.accountId) ?? selectedAccount
         : selectedAccount;
       const runR = project ? rSize : labRSize(runAcct?.id ?? null, accounts, prefs);
-      const priorTrialCount = persistence.runs.reduce((highest, run) => {
-        if (run.recipeId !== recipe.id) return highest;
-        return Math.max(highest, run.summary.data.research?.trialCount ?? 1);
-      }, 0);
+      const search = await persistence.countSearch(recipe, project?.id ?? null, recipeStore.recipes);
       const hash = recipeFingerprint(recipe);
-      const researchPlan = buildResearchRunPlan(holdout, hash, priorTrialCount);
+      const researchPlan = { ...buildResearchRunPlan(holdout, hash, search.priorRuns), search };
       const result = runRecipe(recipe, loaded.series, {
         rSizeUsd: runR.usd,
         rSizeSource: runR.source,
@@ -402,6 +399,17 @@ function LabWorkspace({ lab, persistence, playbookParam, tradeParam }: {
             <summary><span>Data limits</span></summary>
             <p className="sl-excluded" style={{ paddingBottom: 8 }}>{LIMITS_TEXT}</p>
           </details>
+          {project ? null : (
+            <details className="sl-group">
+              <summary><span>Search count</span></summary>
+              <p className="sl-hint">Every recipe you run counts toward one search. Start a new one before running an unrelated idea. Recipes that already ran stay in their search.</p>
+              <button type="button" className="sl-btn sl-btn--block" disabled={runJob.status === "loading"} onClick={() => {
+                setNotice(persistence.startSearch() ? "New search started. Earlier counts are kept." : "This device could not start a new search.");
+              }}>
+                Start a new search
+              </button>
+            </details>
+          )}
 
           {runJob.status === "loading" ? <StrategyLabRunLoading done={runJob.done} total={runJob.total} /> : null}
           {runJob.status === "error" ? <StrategyLabRunError message={runJob.message} onRetry={() => { void executeRun(runJob.recipe, runJob.anchorDate); }} /> : null}

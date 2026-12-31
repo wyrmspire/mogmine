@@ -61,16 +61,37 @@ export interface ResearchRunPlan {
   validationSessions?: readonly string[];
   /** Completed executions before this one. The runner always adds the current trial. */
   priorTrialCount?: number;
+  /** The search this run belongs to and the rules already tried in it. The runner adds the current rules itself. */
+  search?: { familyId: string; priorRules: readonly string[]; complete: boolean };
   source?: string | null;
   roll?: string | null;
 }
 
 export function recipeFingerprint(recipe: Recipe, registry: SkillRegistry = SKILLS): string {
   const checked = validateRecipe(recipe, registry);
-  const canonical = checked.ok ? checked.recipe : recipe;
+  return hashText(JSON.stringify(checked.ok ? checked.recipe : recipe));
+}
+
+function hashText(value: string): string {
   let hash = 2166136261;
-  for (const char of JSON.stringify(canonical)) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
+  for (const char of value) { hash ^= char.charCodeAt(0); hash = Math.imul(hash, 16777619); }
   return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** Key order is not a rule: the server's JSON columns reorder keys. */
+function sortedKeys(_key: string, value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  return Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+}
+
+/** Hash of the trading rules only. Names, notes, ids, versions, playbook and account do not make a new idea. */
+export function recipeRulesHash(recipe: Recipe, registry: SkillRegistry = SKILLS): string {
+  const checked = validateRecipe(recipe, registry);
+  const r = checked.ok ? checked.recipe : recipe;
+  return hashText(JSON.stringify([
+    r.symbol, r.side, r.window, r.trigger, r.entry, r.stop, r.target, r.maxHoldMinutes, r.flatAtEt ?? null, r.sizing,
+    r.slippageTicks, r.dedupe, r.sliceBy, r.measure,
+  ], sortedKeys));
 }
 
 function conditionSearches(condition: Condition, path = "trigger"): string[] {
@@ -78,6 +99,14 @@ function conditionSearches(condition: Condition, path = "trigger"): string[] {
   if ("any" in condition) return condition.any.flatMap((child, index) => conditionSearches(child, `${path}.any[${index}]`));
   if ("not" in condition) return conditionSearches(condition.not, `${path}.not`);
   return [`${path}:${condition.skill}.${condition.out}${condition.op}`];
+}
+
+function searchStamp(search: NonNullable<ResearchRunPlan["search"]>, rulesHash: string) {
+  return {
+    familyId: search.familyId, rulesHash,
+    ideasTried: new Set([...search.priorRules, rulesHash]).size,
+    countComplete: search.complete,
+  };
 }
 
 function sessionSet(values: readonly string[] | undefined): Set<string> {
@@ -368,6 +397,7 @@ export function runRecipe(input: Recipe, series: BarSeries, context: RunContext)
         roll: context.research?.roll ?? null,
         heldOut: researchMode === "validation",
         trialCount: Math.max(0, Math.trunc(context.research?.priorTrialCount ?? 0)) + 1,
+        ...(context.research?.search ? searchStamp(context.research.search, recipeRulesHash(recipe, registry)) : {}),
         discoverySessions: [...discoverySessions].sort(),
         validationSessions: [...validationSessions].sort(),
       },
