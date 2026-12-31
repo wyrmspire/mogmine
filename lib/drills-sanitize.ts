@@ -15,7 +15,7 @@ export function sanitizeDrillRecord(raw: unknown): DrillRecord | null {
   const answeredAt = text(obj.answered_at);
   if (!id || !tradeId || !Number.isFinite(Date.parse(answeredAt))) return null;
   if (!KINDS.includes(obj.kind as DrillKind) || !ANSWERS.includes(obj.answer as DrillAnswer)) return null;
-  return {
+  const record: DrillRecord = {
     id,
     user_id: text(obj.user_id) || DEFAULT_OWNER_USER_ID,
     trade_id: tradeId,
@@ -24,6 +24,19 @@ export function sanitizeDrillRecord(raw: unknown): DrillRecord | null {
     answered_at: new Date(Date.parse(answeredAt)).toISOString(),
     hidden: Array.isArray(obj.hidden) ? obj.hidden.filter((item): item is string => typeof item === "string" && item.length > 0) : [],
   };
+  // Answer context (playbook, its version, the rule taught, the question shown). Optional and only
+  // kept when well-formed, so answers saved before these were recorded load exactly as before.
+  const playbookId = text(obj.playbook_id);
+  if (playbookId) record.playbook_id = playbookId;
+  else if (obj.playbook_id === null) record.playbook_id = null;
+  if (typeof obj.playbook_version === "number" && Number.isInteger(obj.playbook_version) && obj.playbook_version >= 1) record.playbook_version = obj.playbook_version;
+  else if (obj.playbook_version === null) record.playbook_version = null;
+  const ruleId = text(obj.rule_id);
+  if (ruleId) record.rule_id = ruleId;
+  else if (obj.rule_id === null) record.rule_id = null;
+  const question = text(obj.question);
+  if (question) record.question = question.slice(0, 200);
+  return record;
 }
 
 /** Clean records, one per id (the first wins), oldest first. */

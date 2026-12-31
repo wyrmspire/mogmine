@@ -153,10 +153,10 @@ function windowCoverage(key: ComputedLevelType, coverage: LevelCoverage): Window
   };
 }
 
-/** The first revision saved after `asOf`: the one whose snapshot holds the levels in force at `asOf` (see planStateAsOf). */
+/** The first revision saved at or after `asOf`: the one whose snapshot holds the levels in force at `asOf` (see planStateAsOf). */
 function revisionHolding(plan: PlanningSession, asOf: number) {
   return [...plan.revisions]
-    .filter((revision) => Date.parse(revision.saved_at) > asOf)
+    .filter((revision) => Date.parse(revision.saved_at) >= asOf)
     .sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at))[0] ?? null;
 }
 

@@ -44,7 +44,7 @@ test("docs/23 §9: the reveal names the first unchecked frozen rule on a broken 
       { id: "news", label: "No entry within 5m of red-folder news", checked: false },
     ],
   });
-  assert.deepEqual(drillRevealRuleNote(broken), { kind: "broken", ruleLabel: "Waited for the candle close", followed: 2, total: 4 });
+  assert.deepEqual(drillRevealRuleNote(broken), { kind: "broken", ruleLabel: "Waited for the candle close", ruleId: "close", followed: 2, total: 4 });
 });
 
 test("docs/23 §9: the reveal reports a clean trade when every frozen rule was checked", () => {
@@ -54,11 +54,11 @@ test("docs/23 §9: the reveal reports a clean trade when every frozen rule was c
       { id: "close", label: "Waited for the candle close", checked: true },
     ],
   });
-  assert.deepEqual(drillRevealRuleNote(clean), { kind: "clean", ruleLabel: "Higher-timeframe bias defined", followed: 2, total: 2 });
+  assert.deepEqual(drillRevealRuleNote(clean), { kind: "clean", ruleLabel: "Higher-timeframe bias defined", ruleId: "htf", followed: 2, total: 2 });
 });
 
 test("docs/23 §9: no frozen checklist means no rule note", () => {
-  assert.deepEqual(drillRevealRuleNote(trade("n", { checklist_state: [] })), { kind: "none", ruleLabel: null, followed: 0, total: 0 });
+  assert.deepEqual(drillRevealRuleNote(trade("n", { checklist_state: [] })), { kind: "none", ruleLabel: null, ruleId: null, followed: 0, total: 0 });
 });
 
 test("docs/23 §7: the pre-open warm-up shows at 08:45 ET on a weekday, in EST and in EDT", () => {
