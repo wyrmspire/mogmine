@@ -363,3 +363,40 @@ export function eyeChangeRow(userId: string, input: EyeChangeInput): Record<stri
     ref_kind: input.refKind, ref: input.ref, eye_item_id: input.eyeItemId,
   };
 }
+
+
+/** Retirement of a superseded question (NerdOut 71): an agent retires an
+ *  item only by naming what supersedes it — a replacement item id, a PR, a
+ *  commit — so the retirement is source-linked and auditable. The item row
+ *  and its answers/revisions stay stored; retirement only moves the item
+ *  out of the queue. */
+export interface EyeRetirementInput {
+  agent: string;
+  /** What replaces this question: an eye item id, a PR ref, or a commit ref. Required. */
+  supersededBy: string;
+  reason: string | null;
+}
+
+export function parseEyeRetirementInput(body: unknown): ParseResult<EyeRetirementInput> {
+  if (!isRecord(body)) return { ok: false, errors: ["body must be a JSON object"] };
+  const errors: string[] = [];
+  const agent = reqText(body, "agent", 100, errors);
+  const supersededBy = reqText(body, "supersededBy", 500, errors);
+  const reason = optText(body, "reason", 2000, errors);
+  if (errors.length || agent === null || supersededBy === null) {
+    return { ok: false, errors: errors.length ? errors : ["invalid retirement"] };
+  }
+  return { ok: true, value: { agent, supersededBy, reason } };
+}
+
+/** The update payload retireEyeItem writes: status plus the audit fields.
+ *  Answers and revisions are separate append-only tables and never touched. */
+export function eyeRetirementUpdate(input: EyeRetirementInput, retiredAt: string): Record<string, unknown> {
+  return {
+    status: "retired",
+    retired_at: retiredAt,
+    retired_by: input.agent,
+    superseded_by: input.supersededBy,
+    retire_reason: input.reason,
+  };
+}

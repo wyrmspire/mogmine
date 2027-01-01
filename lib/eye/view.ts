@@ -40,9 +40,15 @@ export interface EyeItemView {
   detail: string | null;
   options: EyeOption[];
   artifact: EyeArtifact | null;
-  status: "awaiting" | "answered";
+  status: "awaiting" | "answered" | "retired";
   seenAt: string | null;
   answeredAt: string | null;
+  /** Retirement audit (NerdOut 71): set only when status is "retired". The
+   *  item's answers and revisions stay folded in below — history is kept. */
+  retiredAt: string | null;
+  retiredBy: string | null;
+  supersededBy: string | null;
+  retireReason: string | null;
   createdAt: string;
   /** The latest answer revision, or null while awaiting. */
   answer: EyeAnswerView | null;
@@ -93,8 +99,16 @@ export function rowToEyeItem(row: unknown): EyeItemView | null {
   if (typeof row.category !== "string" || !(EYE_CATEGORIES as readonly string[]).includes(row.category)) return null;
   if (typeof row.priority !== "string" || !(EYE_PRIORITIES as readonly string[]).includes(row.priority)) return null;
   if (!isOptText(row.detail, 8000)) return null;
-  if (row.status !== "awaiting" && row.status !== "answered") return null;
+  if (row.status !== "awaiting" && row.status !== "answered" && row.status !== "retired") return null;
   if (!isOptTime(row.seen_at) || !isOptTime(row.answered_at) || !isTime(row.created_at)) return null;
+  // Retirement columns exist only after the retirement migration; a row from
+  // before it simply has none, which folds as nulls — never a guess.
+  const retiredAt = row.retired_at === undefined ? null : row.retired_at;
+  const retiredBy = row.retired_by === undefined ? null : row.retired_by;
+  const supersededBy = row.superseded_by === undefined ? null : row.superseded_by;
+  const retireReason = row.retire_reason === undefined ? null : row.retire_reason;
+  if (!isOptTime(retiredAt) || !isOptText(retiredBy, 100) || !isOptText(supersededBy, 500) || !isOptText(retireReason, 2000)) return null;
+  if (row.status === "retired" && (retiredAt === null || supersededBy === null)) return null;
   const options = storedOptions(row.options);
   if (options === null) return null;
   const artifact = storedArtifact(row.artifact);
@@ -105,6 +119,7 @@ export function rowToEyeItem(row: unknown): EyeItemView | null {
     priority: row.priority as EyePriority, question: row.question, detail: row.detail,
     options, artifact, status: row.status,
     seenAt: row.seen_at, answeredAt: row.answered_at, createdAt: row.created_at,
+    retiredAt, retiredBy, supersededBy, retireReason,
     answer: null, answerCount: 0, answersTruncated: false, revisionsTruncated: false, revisions: [],
   };
 }
@@ -191,10 +206,13 @@ export function foldEyeItems(
 }
 
 /** Awaiting first (blocking, then normal, then whenever; oldest first
- *  inside a priority), answered after (most recently answered first). */
+ *  inside a priority), answered after (most recently answered first),
+ *  retired last (most recently retired first): retired questions are out
+ *  of the queue but stay in the record with their history. */
 export function sortEyeQueue(items: readonly EyeItemView[]): EyeItemView[] {
   const awaiting = items.filter((i) => i.status === "awaiting");
   const answered = items.filter((i) => i.status === "answered");
+  const retired = items.filter((i) => i.status === "retired");
   awaiting.sort((a, b) =>
     EYE_PRIORITY_RANK[a.priority] - EYE_PRIORITY_RANK[b.priority]
     || a.createdAt.localeCompare(b.createdAt)
@@ -202,7 +220,10 @@ export function sortEyeQueue(items: readonly EyeItemView[]): EyeItemView[] {
   answered.sort((a, b) =>
     (b.answeredAt ?? b.createdAt).localeCompare(a.answeredAt ?? a.createdAt)
     || a.id.localeCompare(b.id));
-  return [...awaiting, ...answered];
+  retired.sort((a, b) =>
+    (b.retiredAt ?? b.createdAt).localeCompare(a.retiredAt ?? a.createdAt)
+    || a.id.localeCompare(b.id));
+  return [...awaiting, ...answered, ...retired];
 }
 
 /** View-time resolution of one picture on an item card, reported by the
