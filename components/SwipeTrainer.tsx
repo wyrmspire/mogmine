@@ -44,6 +44,7 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
   const [problem, setProblem] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [zoomedOut, setZoomedOut] = useState(false);
+  const [usedZoom, setUsedZoom] = useState(false);
   const start = useRef<{ x: number; y: number; at: number } | null>(null);
   const shownAt = useRef(0);
   const passAt = useRef(0);
@@ -67,7 +68,7 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
   // Beside the buttons, never over the chart: a tap near a button on the chart can land on the button.
   const zoom = far && (
     <button type="button" className="swipe-zoom" aria-pressed={zoomedOut}
-      onClick={() => setZoomedOut((now) => !now)}>
+      onClick={() => { setUsedZoom(true); setZoomedOut((now) => !now); }}>
       {zoomedOut ? "Zoom in" : "Zoom out"}
     </button>
   );
@@ -118,7 +119,7 @@ function SwipeCard({ card, labels, call, stops, onAnswer, onReload }: {
         if (verdict) choose(verdict, event.timeStamp);
       }}>
       {reasonOpen && call && scale ? (
-        <SwipeCallForm scale={far && zoomedOut ? far.scale : scale} src={shown.src} alt={alt} zoom={zoom} saving={saving}
+        <SwipeCallForm scale={far && zoomedOut ? far.scale : scale} src={shown.src} alt={alt} zoom={zoom} zoomed={usedZoom} saving={saving}
           onSave={(words) => void save("something_here", words)} onBack={() => setReasonOpen(false)} />
       ) : picture === "failed" ? (
         <>
