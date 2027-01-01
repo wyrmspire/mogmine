@@ -11,6 +11,7 @@
 // counts is a prompt. Dismissing a prompt does not review a trade, file a
 // playbook or confirm a memory, so it must not shrink a bubble.
 import { effectiveStatus, type MemoryEntry } from "./memory.ts";
+import { isSwipePlan } from "./swipe/lab-tags.ts";
 import { sessionDate } from "./session.ts";
 
 export interface AttentionCounts {
@@ -28,7 +29,7 @@ export interface AttentionCounts {
   total: number | null;
 }
 
-export type AttentionMemoryInput = Pick<MemoryEntry, "status" | "kind" | "evidence" | "confirmed_by" | "archived">;
+export type AttentionMemoryInput = Pick<MemoryEntry, "status" | "kind" | "evidence" | "confirmed_by" | "archived"> & Partial<Pick<MemoryEntry, "tags">>;
 
 export interface AttentionTradeInput {
   entry_time: string;
@@ -100,7 +101,7 @@ export function computeAttentionCounts(input: AttentionCountsInput): AttentionCo
 
   const memory_candidates = input.memories == null
     ? null
-    : input.memories.filter((entry) => !entry.archived && effectiveStatus(entry) === "candidate").length;
+    : input.memories.filter((entry) => !entry.archived && !isSwipePlan(entry) && effectiveStatus(entry) === "candidate").length;
 
   const unreviewed_trades = input.trades == null || reviews === null
     ? null

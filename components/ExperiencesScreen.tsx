@@ -7,6 +7,7 @@ import Link from "next/link";
 const EXPERIENCES = [
   { href: "/experiences/teach", label: "Teaching lesson", blurb: "Sweep and reclaim on the MogCraft canvas, answer before reveal", badge: "synthetic specimen" },
   { href: "/experiences/swipe", label: "Swipe", blurb: "One chart at a time. Right for yes, left for no", badge: undefined },
+  { href: "/experiences/swipe-lab", label: "Swipe Lab", blurb: "What your swipes are for, what they taught us, and what to ask next", badge: undefined },
   { href: "/experiences/place", label: "Place the trade", blurb: "Set your entry, stop and target on a past chart", badge: undefined },
   { href: "/experiences/manage", label: "Run the trade", blurb: "Take a trade on a past chart, then manage it candle by candle", badge: undefined },
   { href: "/practice/review", label: "Practice review", blurb: "Screenshot front door, your uncued words first, receipts separate", badge: "new surface" },

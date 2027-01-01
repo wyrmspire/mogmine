@@ -41,7 +41,7 @@ export type SwipeDeckReadResult =
 
 /** "place": decks where he sets entry, stop and target. "manage": decks where he then runs the trade. "swipe": every other deck. */
 export type SwipeDeckKind = "swipe" | "place" | "manage";
-const kindOf = (deck: { deck_id: string }): SwipeDeckKind => (isCallDeck(deck) ? "place" : isManageDeck(deck) ? "manage" : "swipe");
+export const kindOf = (deck: { deck_id: string }): SwipeDeckKind => (isCallDeck(deck) ? "place" : isManageDeck(deck) ? "manage" : "swipe");
 /** The kind a link asks for. Anything unknown is the yes/no kind. */
 export const readDeckKind = (raw: string | null): SwipeDeckKind => (raw === "place" || raw === "manage" ? raw : "swipe");
 
