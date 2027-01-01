@@ -93,6 +93,9 @@ test("a saved take says which prices he set himself", () => {
   const stop = movePart(start, "stop", 7494);
   const own = parseCallReason(callReason(stop.call, "under the low | second test", how(stop.own, { zoomed: true })))!;
   assert.deepEqual([own.stop, own.target, own.words, own.origin.stop, own.origin.target, own.origin.zoomed], [7494, 7509, "under the low | second test", "placed", "derived", true]);
+  // Words that end in a bar do not hide the marker.
+  const bar = parseCallReason(callReason(stop.call, "saw a sweep |", how(stop.own)))!;
+  assert.deepEqual([bar.words, bar.origin.stop], ["saw a sweep |", "placed"]);
   // Put exactly where the default was: still his.
   const same = movePart(movePart(start, "stop", 7489), "stop", 7490);
   assert.deepEqual(same.call, start.call);

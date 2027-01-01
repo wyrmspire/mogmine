@@ -136,17 +136,18 @@ const REASON = /^take (long|short) entry ([\d.]+) stop ([\d.]+) target ([\d.]+)(
 export function parseCallReason(reason: string) {
   const found = REASON.exec(reason);
   if (!found) return null;
-  const parts = (found[5] ?? "").split(" | ");
-  const last = parts[parts.length - 1];
+  let words = found[5] ?? "";
+  const cut = words.lastIndexOf(" | "); // from the end: his own words may hold, or end in, a bar
+  const last = words.slice(cut < 0 ? 0 : cut + 3);
   let origin = UNKNOWN_ORIGIN;
   if (last.startsWith(MARK)) {
     const mark = MARKED.exec(last);
     if (!mark || (mark[1] === "placed" ? mark[2] === "default" : mark[2] === "derived")) return null;
-    parts.pop();
+    words = cut < 0 ? "" : words.slice(0, cut);
     origin = {
       stop: mark[1] as "default" | "placed", target: mark[2] as "default" | "derived" | "placed", entry: (mark[3] ?? "unknown") as PlacementOrigin["entry"],
       zoomed: mark[4] ? mark[4] === "yes" : null, seconds: mark[5] ? Number(mark[5]) : null,
     };
   }
-  return { side: found[1] as "long" | "short", entry: Number(found[2]), stop: Number(found[3]), target: Number(found[4]), words: parts.join(" | "), origin };
+  return { side: found[1] as "long" | "short", entry: Number(found[2]), stop: Number(found[3]), target: Number(found[4]), words, origin };
 }
