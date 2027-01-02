@@ -1,0 +1,372 @@
+{
+  "schema": "mog-adr-l01-canonical-1",
+  "canon": "MogLib L-01: upper/lower ADR bands = 17:00 CT open +/- half mean range of prior 7 (inner) and 14 (outer) full Globex sessions; 0.33 and 0.5 inner multipliers are excluded.",
+  "tick_size": 0.25,
+  "source_bars": "Databento MES_F_5m.parquet (Jan 26 - Nov 25, 2026)",
+  "tv_reference_2026_12_31": {
+    "session_date": "2026-12-31",
+    "note": "Observed on TradingView ADR Pivots (outside Databento Jan-Nov range): ADR 1 R/S = 7452.85/7322.15 (open 7387.50 +/- 65.35, ADR14=130.70); ADR 2 R/S = 7426.48/7348.52 (open 7387.50 +/- 38.98, ADR7=77.96).",
+    "adr_1_r": 7452.85,
+    "adr_1_s": 7322.15,
+    "adr_2_r": 7426.48,
+    "adr_2_s": 7348.52
+  },
+  "cases": [
+    {
+      "session_date": "2026-03-13",
+      "globex_open": 6685.25,
+      "prior_14_sessions": [
+        {
+          "session_date": "2026-02-23",
+          "high": 6930.5,
+          "low": 6833
+        },
+        {
+          "session_date": "2026-02-24",
+          "high": 6912.75,
+          "low": 6828.5
+        },
+        {
+          "session_date": "2026-02-25",
+          "high": 6988,
+          "low": 6892.5
+        },
+        {
+          "session_date": "2026-02-26",
+          "high": 6970.5,
+          "low": 6870.75
+        },
+        {
+          "session_date": "2026-02-27",
+          "high": 6915.75,
+          "low": 6841.5
+        },
+        {
+          "session_date": "2026-03-02",
+          "high": 6911,
+          "low": 6768.5
+        },
+        {
+          "session_date": "2026-03-03",
+          "high": 6886.25,
+          "low": 6718.75
+        },
+        {
+          "session_date": "2026-03-04",
+          "high": 6894.5,
+          "low": 6773.5
+        },
+        {
+          "session_date": "2026-03-05",
+          "high": 6900.75,
+          "low": 6777
+        },
+        {
+          "session_date": "2026-03-06",
+          "high": 6854,
+          "low": 6715.25
+        },
+        {
+          "session_date": "2026-03-09",
+          "high": 6818.25,
+          "low": 6584.5
+        },
+        {
+          "session_date": "2026-03-10",
+          "high": 6852,
+          "low": 6762.25
+        },
+        {
+          "session_date": "2026-03-11",
+          "high": 6822.75,
+          "low": 6749.75
+        },
+        {
+          "session_date": "2026-03-12",
+          "high": 6770.25,
+          "low": 6671.75
+        }
+      ],
+      "adr14": 117.125,
+      "adr7": 125.5,
+      "l01": {
+        "adr_high": 6743.75,
+        "adr_low": 6626.75,
+        "adr_in_high": 6748,
+        "adr_in_low": 6622.5
+      },
+      "legacy_033_forbidden": {
+        "adr_in_high": 6704.5,
+        "adr_in_low": 6666
+      },
+      "is_roll_day": false
+    },
+    {
+      "session_date": "2026-03-16",
+      "globex_open": 6661.25,
+      "prior_14_sessions": [
+        {
+          "session_date": "2026-02-24",
+          "high": 6912.75,
+          "low": 6828.5
+        },
+        {
+          "session_date": "2026-02-25",
+          "high": 6988,
+          "low": 6892.5
+        },
+        {
+          "session_date": "2026-02-26",
+          "high": 6970.5,
+          "low": 6870.75
+        },
+        {
+          "session_date": "2026-02-27",
+          "high": 6915.75,
+          "low": 6841.5
+        },
+        {
+          "session_date": "2026-03-02",
+          "high": 6911,
+          "low": 6768.5
+        },
+        {
+          "session_date": "2026-03-03",
+          "high": 6886.25,
+          "low": 6718.75
+        },
+        {
+          "session_date": "2026-03-04",
+          "high": 6894.5,
+          "low": 6773.5
+        },
+        {
+          "session_date": "2026-03-05",
+          "high": 6900.75,
+          "low": 6777
+        },
+        {
+          "session_date": "2026-03-06",
+          "high": 6854,
+          "low": 6715.25
+        },
+        {
+          "session_date": "2026-03-09",
+          "high": 6818.25,
+          "low": 6584.5
+        },
+        {
+          "session_date": "2026-03-10",
+          "high": 6852,
+          "low": 6762.25
+        },
+        {
+          "session_date": "2026-03-11",
+          "high": 6822.75,
+          "low": 6749.75
+        },
+        {
+          "session_date": "2026-03-12",
+          "high": 6770.25,
+          "low": 6671.75
+        },
+        {
+          "session_date": "2026-03-13",
+          "high": 6737.5,
+          "low": 6625
+        }
+      ],
+      "adr14": 118.196429,
+      "adr7": 124.285714,
+      "l01": {
+        "adr_high": 6720.25,
+        "adr_low": 6602.25,
+        "adr_in_high": 6723.5,
+        "adr_in_low": 6599
+      },
+      "legacy_033_forbidden": {
+        "adr_in_high": 6680.75,
+        "adr_in_low": 6641.75
+      },
+      "is_roll_day": true
+    },
+    {
+      "session_date": "2026-11-12",
+      "globex_open": 7616.5,
+      "prior_14_sessions": [
+        {
+          "session_date": "2026-10-23",
+          "high": 7714.5,
+          "low": 7648.5
+        },
+        {
+          "session_date": "2026-10-26",
+          "high": 7739.5,
+          "low": 7651.75
+        },
+        {
+          "session_date": "2026-10-27",
+          "high": 7772.5,
+          "low": 7699.75
+        },
+        {
+          "session_date": "2026-10-28",
+          "high": 7819.5,
+          "low": 7750.5
+        },
+        {
+          "session_date": "2026-10-29",
+          "high": 7774.5,
+          "low": 7709.5
+        },
+        {
+          "session_date": "2026-10-30",
+          "high": 7713,
+          "low": 7557.75
+        },
+        {
+          "session_date": "2026-11-02",
+          "high": 7694,
+          "low": 7570.75
+        },
+        {
+          "session_date": "2026-11-03",
+          "high": 7623.75,
+          "low": 7546
+        },
+        {
+          "session_date": "2026-11-04",
+          "high": 7746.5,
+          "low": 7489.75
+        },
+        {
+          "session_date": "2026-11-05",
+          "high": 7738.75,
+          "low": 7345
+        },
+        {
+          "session_date": "2026-11-06",
+          "high": 7469,
+          "low": 7322.25
+        },
+        {
+          "session_date": "2026-11-09",
+          "high": 7601.25,
+          "low": 7360.75
+        },
+        {
+          "session_date": "2026-11-10",
+          "high": 7598.75,
+          "low": 7493
+        },
+        {
+          "session_date": "2026-11-11",
+          "high": 7671.5,
+          "low": 7547.5
+        }
+      ],
+      "adr14": 141.732143,
+      "adr7": 192.178571,
+      "l01": {
+        "adr_high": 7687.25,
+        "adr_low": 7545.75,
+        "adr_in_high": 7712.5,
+        "adr_in_low": 7520.5
+      },
+      "legacy_033_forbidden": {
+        "adr_in_high": 7640,
+        "adr_in_low": 7593
+      },
+      "is_roll_day": false
+    },
+    {
+      "session_date": "2026-11-24",
+      "globex_open": 7271,
+      "prior_14_sessions": [
+        {
+          "session_date": "2026-11-04",
+          "high": 7746.5,
+          "low": 7489.75
+        },
+        {
+          "session_date": "2026-11-05",
+          "high": 7738.75,
+          "low": 7345
+        },
+        {
+          "session_date": "2026-11-06",
+          "high": 7469,
+          "low": 7322.25
+        },
+        {
+          "session_date": "2026-11-09",
+          "high": 7601.25,
+          "low": 7360.75
+        },
+        {
+          "session_date": "2026-11-10",
+          "high": 7598.75,
+          "low": 7493
+        },
+        {
+          "session_date": "2026-11-11",
+          "high": 7671.5,
+          "low": 7547.5
+        },
+        {
+          "session_date": "2026-11-12",
+          "high": 7674.5,
+          "low": 7572.5
+        },
+        {
+          "session_date": "2026-11-13",
+          "high": 7669.25,
+          "low": 7519.25
+        },
+        {
+          "session_date": "2026-11-16",
+          "high": 7614.25,
+          "low": 7420.25
+        },
+        {
+          "session_date": "2026-11-17",
+          "high": 7457,
+          "low": 7308
+        },
+        {
+          "session_date": "2026-11-18",
+          "high": 7434.5,
+          "low": 7305.25
+        },
+        {
+          "session_date": "2026-11-19",
+          "high": 7440.75,
+          "low": 7168.25
+        },
+        {
+          "session_date": "2026-11-20",
+          "high": 7216.5,
+          "low": 6898
+        },
+        {
+          "session_date": "2026-11-23",
+          "high": 7313.5,
+          "low": 6992
+        }
+      ],
+      "adr14": 207.446429,
+      "adr7": 219.25,
+      "l01": {
+        "adr_high": 7374.75,
+        "adr_low": 7167.25,
+        "adr_in_high": 7380.5,
+        "adr_in_low": 7161.5
+      },
+      "legacy_033_forbidden": {
+        "adr_in_high": 7305.25,
+        "adr_in_low": 7236.75
+      },
+      "is_roll_day": false
+    }
+  ]
+}

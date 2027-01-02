@@ -239,8 +239,8 @@ test("ADR (LV-04): the bands resolve from the 14 prior sessions and are not with
   const computed = Object.fromEntries(payload.computed.map((level) => [level.key, level]));
   assert.equal(computed.adr_high?.value, 7450);
   assert.equal(computed.adr_low?.value, 7350);
-  assert.equal(computed.adr_inner_high?.value, 7416.5);
-  assert.equal(computed.adr_inner_low?.value, 7383.5);
+  assert.equal(computed.adr_inner_high?.value, 7450);
+  assert.equal(computed.adr_inner_low?.value, 7350);
   assert.equal(computed.adr_high?.coverage.window, "prior 14 sessions");
   assert.equal(computed.adr_high?.coverage.complete, true);
   assert.ok(!payload.withheld.some((item) => item.key.startsWith("adr_")), "resolved bands are not also withheld");
