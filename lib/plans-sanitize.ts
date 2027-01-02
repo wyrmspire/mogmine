@@ -83,6 +83,7 @@ export function sanitizePlanRevision(raw: unknown): PlanRevision | null {
     watch_playbook_ids: watchPlaybookIds,
     levels,
     ...(intentions ? { intentions } : {}),
+    ...(typeof obj.archived === "boolean" ? { archived: obj.archived } : {}),
   };
 }
 

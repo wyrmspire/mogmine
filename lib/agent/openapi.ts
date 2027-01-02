@@ -338,7 +338,8 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             "window \"prior 14 sessions\" when that history is incomplete, and a withheld level has no value. PDC and the floor " +
             "pivots read the prior session\u2019s settlement through trader-stated, then CME DataMine, then Yahoo 1d close as a labeled proxy; when no source can be loaded they are withheld with reason no-settlement. provenance.settlement names the producing source and lists alternatives. session_so_far: today's RTH high and low up to as_of. planned: the " +
             "owner's plan levels for the date as they stood at as_of, with plan_id, plan_name, revision_id (null when the current levels " +
-            "were in force) and role (level, zone_low or zone_high). vwap.rth: Session VWAP from 09:30 ET, strict (approximate is always " +
+            "were in force) and role (level, zone_low or zone_high). A plan archived after as_of is still listed. planned_unknown: plans " +
+            "(plan_id, plan_name, reason) that were archived with no record of when, so their levels are left out of planned but may have been in force. vwap.rth: Session VWAP from 09:30 ET, strict (approximate is always " +
             "false). vwap.globex: VWAP from 18:00 ET, approximate true when small overnight gaps were tolerated (at most 3% of expected " +
             "bars, a single gap of at most 15 minutes, none after 09:30 ET). vwap.weekly: VWAP from Monday's 18:00 ET Globex open, " +
             "approximate true when any bar of the week so far is missing, with the week's coverage. A value is null with unavailable_reason not-yet or gaps. " +
@@ -350,7 +351,7 @@ export function buildOpenApiSpec(origin: string): Record<string, unknown> {
             { name: "session_date", in: "query", required: true, schema: { type: "string", format: "date", example: "2026-11-25" } },
             { name: "as_of", in: "query", schema: { type: "string", format: "date-time" } },
           ],
-          success: { status: 200, description: "computed, withheld, session_so_far, planned, vwap and provenance." },
+          success: { status: 200, description: "computed, withheld, session_so_far, planned, planned_unknown, vwap and provenance." },
           errors: [...ERROR_STATUSES_READ, 422],
         }),
       },

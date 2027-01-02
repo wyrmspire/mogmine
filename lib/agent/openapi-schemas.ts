@@ -191,6 +191,7 @@ export const PlanInputSchema: OpenApiSchema = {
         watch_playbook_ids: { type: "array", items: { type: "string" } },
         levels: untrusted({ type: "array", maxItems: 30, items: plannedLevelSchema }),
         intentions: intentionsSchema,
+        archived: { type: "boolean", description: "Whether the plan was archived before this edit. Absent on older revisions." },
       }, ["id", "saved_at"]),
     }),
     archived: { type: "boolean", default: false },

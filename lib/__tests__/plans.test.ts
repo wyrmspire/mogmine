@@ -173,6 +173,28 @@ describe("plans store & persistence (PS-1)", () => {
     assert.equal(plan.revisions[0].after_the_fact, true);
   });
 
+  it("records the archive state before each edit, through a reload, and current lists still hide archived plans", () => {
+    const plan = sanitizePlanningSession({
+      id: "plan-arch", session_date: "2026-11-25", symbol: "MES", name: "Open", created_at: "2026-11-24T20:00:00.000Z",
+    });
+    assert.ok(plan);
+    addPlan(plan);
+    updatePlan("plan-arch", { archived: true });
+    assert.deepEqual(getPlansForSession("2026-11-25"), []);
+    updatePlan("plan-arch", { archived: false });
+    updatePlan("plan-arch", { observations: "back" });
+    assert.equal(getPlansForSession("2026-11-25").length, 1);
+    const reloaded = sanitizePlans(JSON.parse(JSON.stringify(getPlansState().plans)));
+    assert.deepEqual(reloaded[0].revisions.map((revision) => revision.archived), [false, true, false]);
+  });
+
+  it("leaves the archive state off an older revision instead of guessing it", () => {
+    const revision = sanitizePlanRevision({ id: "r", saved_at: "2026-11-25T14:00:00.000Z" });
+    assert.ok(revision && !("archived" in revision));
+    const odd = sanitizePlanRevision({ id: "r", saved_at: "2026-11-25T14:00:00.000Z", archived: "yes" });
+    assert.ok(odd && !("archived" in odd));
+  });
+
   it("filters plans by session date", () => {
     const p1: PlanningSession = {
       id: "p1",
