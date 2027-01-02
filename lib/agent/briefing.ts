@@ -8,6 +8,7 @@ import type { JournalCommands } from "../commands/journal-commands.ts";
 import type { Goal } from "../goals.ts";
 import type { JournalEntry } from "../journal-entries.ts";
 import { effectiveStatus, type MemoryEntry, type MemoryScope } from "../memory.ts";
+import { isSwipePlan } from "../swipe/lab-tags.ts";
 import { accountEnvironment, type TradingAccount } from "../accounts.ts";
 import type { DailyReview } from "../daily-review.ts";
 import { currentMonthId, currentWeekId, goalProgress } from "../development-progress.ts";
@@ -114,7 +115,7 @@ export function buildBriefing(input: BriefingInput) {
   const down = new Set<BriefingSource>(input.unavailable ?? []);
   const periods = currentPeriods(nowMs);
   const accountById = new Map(input.accounts.map((account) => [account.id, account]));
-  const live = input.memories.filter((entry) => !entry.archived);
+  const live = input.memories.filter((entry) => !entry.archived && !isSwipePlan(entry));
   const scored = live.map((entry) => ({ entry, score: scopeRelevance(entry.scope, filters) })).filter((item) => item.score >= 0)
     .sort((a, b) => b.score - a.score || byRecent(a.entry, b.entry));
   const ranked = scored.filter((item) => effectiveStatus(item.entry) === "confirmed");

@@ -5,6 +5,7 @@ import {
   MEMORY_LIMITS, effectiveStatus, parseMemoryEntry, type MemoryEntry, type MemoryKind, type MemoryScope,
 } from "./memory.ts";
 import { accept, refuse, type Checked, type RecordRef } from "./record-ref.ts";
+import { isSwipePlan } from "./swipe/lab-tags.ts";
 
 export interface MemoryEdit {
   kind?: MemoryKind;
@@ -120,10 +121,10 @@ function matchesFilter(entry: MemoryEntry, filter: MemoryFilter): boolean {
   return entry.scope[key] != null;
 }
 
-/** Visible entries by group, newest first. Archived entries are left out. */
+/** Visible entries by group, newest first. Archived entries, and swipe campaigns and ideas (the Swipe Lab shows those), are left out. */
 export function groupMemories(entries: readonly MemoryEntry[], filter: MemoryFilter = {}): Record<MemoryGroup, MemoryEntry[]> {
   const groups: Record<MemoryGroup, MemoryEntry[]> = { review: [], confirmed: [], closed: [] };
-  for (const entry of entries) if (!entry.archived && matchesFilter(entry, filter)) groups[groupOf(entry)].push(entry);
+  for (const entry of entries) if (!entry.archived && !isSwipePlan(entry) && matchesFilter(entry, filter)) groups[groupOf(entry)].push(entry);
   for (const list of Object.values(groups)) list.sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
   return groups;
 }

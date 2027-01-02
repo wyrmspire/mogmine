@@ -1,0 +1,24 @@
+.swlab-section{display:grid;gap:12px;margin-top:20px}
+.swlab-section>h2{font-size:18px;margin:0}
+.swlab-card{display:grid;gap:10px;padding:16px 0;border-top:1px solid var(--studio-hairline)}
+.swlab-card h3{font-size:16px;margin:0;line-height:1.35}
+.swlab-card p{margin:0;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.swlab-meta{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--studio-muted)}
+.swlab-deck{display:grid;gap:6px}
+.swlab-deck progress{appearance:none;width:100%;height:6px;border:0;border-radius:3px;overflow:hidden;background:#303c4d}
+.swlab-deck progress::-webkit-progress-bar{background:#303c4d}
+.swlab-deck progress::-webkit-progress-value{background:var(--studio-amber)}
+.swlab-deck progress::-moz-progress-bar{background:var(--studio-amber)}
+.swlab-go{display:grid;place-items:center;text-decoration:none}
+.swlab-seen{display:grid;gap:10px;padding:12px 14px;border:1px solid var(--studio-hairline);border-radius:8px}
+.swlab-seen h4{font-size:15px;margin:0;line-height:1.4}
+.swlab-replies{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.swlab-replies.two{grid-template-columns:repeat(2,1fr)}
+.swlab-replies button{min-height:48px;padding:8px;border-radius:8px;border:1px solid #303c4d;background:var(--studio-panel);color:#eef2f8;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.swlab-replies button:disabled{opacity:.45;cursor:default}
+.swlab-said{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;font-weight:700}
+.swlab-types{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+.swlab-types li{padding:6px 12px;border:1px solid var(--studio-hairline);border-radius:999px;font-size:13px;color:var(--studio-muted)}
+.swlab-types li.used{color:#eef2f8;border-color:var(--studio-amber)}
+/* His last reply can be far down the page, so Undo stays in sight above the bottom bar. */
+.swlab-undo{position:sticky;bottom:calc(96px + env(safe-area-inset-bottom));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 16px;border:1px solid var(--studio-hairline);border-radius:12px;background:#101622;font-weight:700}
