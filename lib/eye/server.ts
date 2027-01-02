@@ -12,6 +12,8 @@ export interface EyeDbError { code?: string; message?: string }
 
 export interface EyeQuery extends PromiseLike<{ data: unknown; error: EyeDbError | null }> {
   eq(column: string, value: string): EyeQuery;
+  neq(column: string, value: string): EyeQuery;
+  select(columns?: string): EyeQuery;
   order(column: string, options?: { ascending?: boolean }): EyeQuery;
   limit(count: number): EyeQuery;
   maybeSingle(): PromiseLike<{ data: unknown; error: EyeDbError | null }>;
@@ -208,8 +210,11 @@ export async function listEyeChanges(db: EyeDb, limit: number): Promise<EyeGateR
  *  with a source link to what replaces it. Only the item row's status and
  *  retirement fields change — answers and revisions are append-only
  *  history and are never altered or deleted here. Retiring an already
- *  retired item is a 409, not a silent re-stamp. Until the retirement
- *  migration is applied the update fails closed as eye_unavailable. */
+ *  retired item is a 409, not a silent re-stamp. The status check and
+ *  the write are one guarded update, so competing retirements produce
+ *  exactly one receipt: the loser gets the 409 and the winner's audit
+ *  fields stay on the row. Until the retirement migration is applied
+ *  the update fails closed as eye_unavailable. */
 export async function retireEyeItem(
   db: EyeDb, itemId: string, input: EyeRetirementInput,
 ): Promise<EyeGateResult<{ id: string; supersededBy: string }>> {
@@ -222,9 +227,29 @@ export async function retireEyeItem(
   if (status === "retired") {
     return { ok: false, status: 409, code: "already_retired", message: `eye item ${itemId} is already retired` };
   }
+  // The write itself carries the not-retired guard, so two callers who
+  // both read the item as live cannot both succeed: the database applies
+  // the updates one at a time and only the first matches the guard. The
+  // updated row must come back before success is acknowledged - a guard
+  // that matched no row is a lost race (or a vanished item), never a
+  // receipt for a retirement that did not happen.
   const updated = await db.from("mogmine_eye_items")
     .update(eyeRetirementUpdate(input, new Date().toISOString()))
-    .eq("id", itemId);
+    .eq("id", itemId)
+    .neq("status", "retired")
+    .select("id")
+    .maybeSingle();
   if (updated.error) return mapEyeError(updated.error, "eye item retire");
+  if (updated.data === null || updated.data === undefined) {
+    const now = await db.from("mogmine_eye_items").select("status").eq("id", itemId).maybeSingle();
+    if (now.error) return mapEyeError(now.error, "eye item lookup");
+    if (now.data === null || now.data === undefined) {
+      return { ok: false, status: 404, code: "eye_item_not_found", message: `no eye item ${itemId}` };
+    }
+    if ((now.data as { status?: unknown }).status === "retired") {
+      return { ok: false, status: 409, code: "already_retired", message: `eye item ${itemId} is already retired` };
+    }
+    return { ok: false, status: 502, code: "eye_unavailable", message: `eye item ${itemId} retirement did not land` };
+  }
   return { ok: true, status: 200, value: { id: itemId, supersededBy: input.supersededBy } };
 }
