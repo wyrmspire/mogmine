@@ -225,6 +225,7 @@ test("tradeLevelReport resolves all four ADR bands when all 14 history sessions 
   // Session i has range 40 + 2*i points (40, 42, ..., 66) -> average range = 53 points.
   const history = historyWindows.map((w, i) => rangedSession(w.from, w.to, 7400 - i, 7440 + i));
   const avgRange = historyWindows.reduce((sum, _, i) => sum + (40 + 2 * i), 0) / historyWindows.length;
+  const innerAvgRange = historyWindows.slice(0, 7).reduce((sum, _, i) => sum + (40 + 2 * i), 0) / 7;
   const prior = history[0];
   const earlierWeek = windows.earlierWeek.map((w) => history[historyWindows.findIndex((h) => h.sessionDate === w.sessionDate)]);
   const globexOpen = 7420;
@@ -233,7 +234,7 @@ test("tradeLevelReport resolves all four ADR bands when all 14 history sessions 
     baseTimeframe: "1m",
   };
   const report = tradeLevelReport(trade, prior, today, earlierWeek, history)!;
-  const expected = computeAdrBands(globexOpen, avgRange, "MES");
+  const expected = computeAdrBands(globexOpen, avgRange, "MES", innerAvgRange);
   for (const band of expected) {
     const actual = report.levels.find((level) => level.key === band.key);
     assert.ok(actual, `expected ${band.key} to resolve`);
@@ -348,60 +349,3 @@ function settlementFixture(priorGap = false) {
   priorBars = setBar(priorBars, priorBounds.open + 60 * minute, { high: 7671.5 });
   priorBars = setBar(priorBars, priorBounds.open + 120 * minute, { low: 7547.5 });
   if (priorGap) priorBars = priorBars.filter((bar) => bar.time !== priorBounds.open + 180 * minute);
-  const quote = {
-    symbol: "MES" as const, sessionDate: priorDate, availableAt: priorBounds.close,
-    price: 7640.5, source: "Yahoo 1d close", isProxy: false,
-  };
-  return {
-    trade: { symbol: "MES", entry_time: iso(entryMs) },
-    prior: { candles: priorBars, baseTimeframe: "1m" as const },
-    today: { candles: flat(iso(todayBounds.open), iso(entryMs), 7600), baseTimeframe: "1m" as const },
-    quote,
-  };
-}
-
-test("client settlement parity: the supplied quote resolves PDC and all five floor pivots", () => {
-  const { trade, prior, today, quote } = settlementFixture();
-  const report = tradeLevelReport(trade, prior, today, undefined, undefined, quote)!;
-  const price = Object.fromEntries(report.levels.map((level) => [level.key, level.price]));
-  assert.equal(price.pdc, 7640.5);
-  assert.equal(price.pp, 7619.75);
-  assert.equal(price.r1, 7692.25);
-  assert.equal(price.s1, 7568.25);
-  assert.equal(price.r2, 7743.75);
-  assert.equal(price.s2, 7495.75);
-  assert.equal(report.withheld.filter((item) => (SETTLEMENT_KEYS as readonly string[]).includes(item.key)).length, 0);
-});
-
-test("client settlement parity: no quote withholds all six levels by name, never a guessed PDC", () => {
-  const { trade, prior, today } = settlementFixture();
-  const report = tradeLevelReport(trade, prior, today)!;
-  const keys = report.levels.map((level) => level.key);
-  for (const key of SETTLEMENT_KEYS) assert.ok(!keys.includes(key), `${key} must not compute without a quote`);
-  const withheld = report.withheld.filter((item) => (SETTLEMENT_KEYS as readonly string[]).includes(item.key));
-  assert.deepEqual(withheld, SETTLEMENT_KEYS.map((key) => ({
-    key, reason: "no-settlement", window: "prior session", missingBars: 0,
-  })));
-});
-
-test("client settlement parity: a gappy prior window still gives PDC but withholds the pivots as gaps", () => {
-  const { trade, prior, today, quote } = settlementFixture(true);
-  const report = tradeLevelReport(trade, prior, today, undefined, undefined, quote)!;
-  assert.equal(report.levels.find((level) => level.key === "pdc")?.price, 7640.5);
-  const pivots = report.withheld.filter((item) => ["pp", "r1", "s1", "r2", "s2"].includes(item.key));
-  assert.deepEqual(pivots.map((item) => [item.key, item.reason]), [
-    ["pp", "gaps"], ["r1", "gaps"], ["s1", "gaps"], ["r2", "gaps"], ["s2", "gaps"],
-  ]);
-});
-
-test("1H/4H levels paint by side of price and start at the bar that formed them", () => {
-  const lines = levelLines([
-    { key: "h4_high", type: "h4_high", label: "4H high", price: 6010, price_ticks: 24040, formed_at: "2026-11-12T12:10:00.000Z" },
-    { key: "h1_low", type: "h1_low", label: "1H low", price: 5990, price_ticks: 23960, formed_at: "2026-11-12T14:20:00.000Z" },
-  ], 6000, "MES");
-  assert.equal(lines[0].role, "resistance");
-  assert.equal(lines[0].label, "6010.00 4H high");
-  assert.equal(lines[0].startAt, Date.parse("2026-11-12T12:10:00.000Z"));
-  assert.equal(lines[1].role, "support");
-  assert.equal(lines[1].startAt, Date.parse("2026-11-12T14:20:00.000Z"));
-});

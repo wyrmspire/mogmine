@@ -4,6 +4,7 @@ import { adrHistoryDates, calculateAdrValue, canonicalLevelKey, computeLevelsFro
 import { equityIndexSessionBounds } from "../session.ts";
 import type { Candle } from "../trades.ts";
 import fixture from "../../fixtures/levelsets/MES-2026-11-12.json" with { type: "json" };
+import adrL01Fixture from "../../fixtures/adr_l01_canonical.json" with { type: "json" };
 
 const minute = 60_000;
 const mesSource = { provider: "yahoo_finance", providerSymbol: "MES=F" } as const;
@@ -25,7 +26,9 @@ test("LV-1 matches the November 12 markup, using raw PP in the derived pivot for
     pdh_globex: 7671.5, pdl_globex: 7547.5, pdc: 7640.5, rth_open: 7612, pdh_rth: 7671.5,
     pdl_rth: 7593, rth_close: 7642.75, globex_open: 7616.5, onh: 7628.75, onl: 7572.5,
     pp: 7619.75, r1: 7692.25, s1: 7568.25, r2: 7743.75, s2: 7495.75,
-    adr_high: 7687.25, adr_low: 7545.75, adr_inner_high: 7640, adr_inner_low: 7593,
+    // Legacy Nov 12 fixture only stores ADR14 value + retired 0.33 inner_multiplier (no history/ADR7);
+    // under Canon L-01, inner bands require ADR7 rather than fabricating 0.33 * ADR14/2.
+    adr_high: 7687.25, adr_low: 7545.75,
   };
   assert.deepEqual(Object.fromEntries(levels.map(({ key, price }) => [key, price])), expected);
   for (const row of fixture.levels) {
@@ -249,8 +252,8 @@ test("LV-04: extract derives the ADR history from the candles themselves when no
   // Every history session ranged 100, so ADR is 100 and the bands sit at the 6000 Globex open \u00b1 50 (inner \u00b116.5).
   assert.equal(levels.adr_high.price, 6050);
   assert.equal(levels.adr_low.price, 5950);
-  assert.equal(levels.adr_inner_high.price, 6016.5);
-  assert.equal(levels.adr_inner_low.price, 5983.5);
+  assert.equal(levels.adr_inner_high.price, 6050);
+  assert.equal(levels.adr_inner_low.price, 5950);
 
   // One missing bar in one history session leaves the whole average uncomputed (OD-35), never estimated.
   const gapAt = equityIndexSessionBounds(adrHistoryDates(sessionDate)[6]).open + 100 * minute;
@@ -384,4 +387,46 @@ test("Sunday evening levels step over the weekend to Friday's last bars", () => 
   assert.equal(levels.h4_high.known_at, "2026-11-13T22:00:00.000Z");
   assert.equal(levels.h1_high.price, 6000);
   assert.equal(levels.h1_high.known_at, "2026-11-13T22:00:00.000Z");
+});
+
+test("Canon L-01: shared cross-repo ADR fixture parity (ADR7/2 inner, ADR14/2 outer, no 0.33)", () => {
+  for (const c of adrL01Fixture.cases) {
+    const priorLast = c.prior_14_sessions[c.prior_14_sessions.length - 1];
+    const levels = byKey(computeLevelsFromInputs({
+      symbol: "MES",
+      sessionDate: c.session_date,
+      inputs: {
+        prior_session: { session_date: priorLast.session_date, high: priorLast.high, low: priorLast.low },
+        overnight: { globex_open: c.globex_open },
+        adr: { history: c.prior_14_sessions },
+      },
+    }));
+    // JS snapToTick uses Math.round (half-up) while Python round() uses half-to-even;
+    // on exact half-ticks (e.g. 2026-11-24 7380.625), JS = 7380.75 vs Python = 7380.50 (1 tick).
+    for (const [k, fk] of [
+      ["adr_high", "adr_high"],
+      ["adr_low", "adr_low"],
+      ["adr_inner_high", "adr_in_high"],
+      ["adr_inner_low", "adr_in_low"],
+    ] as const) {
+      const diff = Math.abs((levels[k]?.price ?? NaN) - c.l01[fk]);
+      assert.ok(diff <= 0.25, `${c.session_date} ${k}: got ${levels[k]?.price}, expected ${c.l01[fk]} (<=1 tick half-tie)`);
+    }
+    // Guard: never emit retired 0.33 * ADR14/2 as ADR inner
+    assert.notEqual(levels.adr_inner_high?.price, c.legacy_033_forbidden.adr_in_high);
+    assert.notEqual(levels.adr_inner_low?.price, c.legacy_033_forbidden.adr_in_low);
+  }
+  // Partial warmup (< 14 prior sessions) withholds ADR outer and inner
+  const partial = adrL01Fixture.cases[0];
+  const shortLevels = byKey(computeLevelsFromInputs({
+    symbol: "MES",
+    sessionDate: partial.session_date,
+    inputs: {
+      prior_session: { session_date: partial.prior_14_sessions[13].session_date, high: 6770.25, low: 6671.75 },
+      overnight: { globex_open: partial.globex_open },
+      adr: { history: partial.prior_14_sessions.slice(-10) },
+    },
+  }));
+  assert.equal(shortLevels.adr_high, undefined);
+  assert.equal(shortLevels.adr_inner_high, undefined);
 });

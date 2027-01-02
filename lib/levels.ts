@@ -113,7 +113,7 @@ interface LevelSetInputs {
     onl_at?: string;
     onl_known_at?: string;
   };
-  adr?: { value?: number; history?: readonly DailyRange[]; length?: number; inner_multiplier?: number };
+  adr?: { value?: number; inner_value?: number; history?: readonly DailyRange[]; length?: number; inner_length?: number; inner_multiplier?: number };
   week?: { week_high: number; week_high_at: string; week_high_known_at?: string; week_low: number; week_low_at: string; week_low_known_at?: string };
   /** Last completed 1H / 4H bar extremes on the 17:00 CT grid (Chris 2026-12-16: levels beside zones). */
   timeframe_bars?: {
@@ -151,18 +151,24 @@ export function computeFloorPivots(h: number, l: number, c: number, symbol: stri
   ];
 }
 
+/** Canon L-01 ADR bands: outer = open ± ADR14/2, inner = open ± ADR7/2 (no 0.33 multiplier). */
 export function computeAdrBands(
-  open: number, adr: number, symbol: string, multiplier = 0.33, formedAt?: string,
+  open: number, adrOuter: number, symbol: string, adrInner?: number, formedAt?: string,
 ): ComputedLevel[] {
-  if (!Number.isFinite(adr) || adr < 0 || !Number.isFinite(multiplier) || multiplier < 0) return [];
-  const outer = adr / 2;
-  const inner = multiplier * outer;
-  return [
-    ...level(symbol, "adr_high", open + outer, "Open + ADR/2", formedAt, LABELS.adr_high, formedAt),
-    ...level(symbol, "adr_low", open - outer, "Open − ADR/2", formedAt, LABELS.adr_low, formedAt),
-    ...level(symbol, "adr_inner_high", open + inner, `Open + ${multiplier}·ADR/2`, formedAt, LABELS.adr_inner_high, formedAt),
-    ...level(symbol, "adr_inner_low", open - inner, `Open − ${multiplier}·ADR/2`, formedAt, LABELS.adr_inner_low, formedAt),
+  if (!Number.isFinite(adrOuter) || adrOuter < 0) return [];
+  const outer = adrOuter / 2;
+  const out: ComputedLevel[] = [
+    ...level(symbol, "adr_high", open + outer, "Open + ADR14/2", formedAt, LABELS.adr_high, formedAt),
+    ...level(symbol, "adr_low", open - outer, "Open − ADR14/2", formedAt, LABELS.adr_low, formedAt),
   ];
+  if (adrInner !== undefined && Number.isFinite(adrInner) && adrInner >= 0) {
+    const inner = adrInner / 2;
+    out.push(
+      ...level(symbol, "adr_inner_high", open + inner, "Open + ADR7/2", formedAt, LABELS.adr_inner_high, formedAt),
+      ...level(symbol, "adr_inner_low", open - inner, "Open − ADR7/2", formedAt, LABELS.adr_inner_low, formedAt),
+    );
+  }
+  return out;
 }
 
 /** Average over the latest completed sessions. A gap or duplicate leaves the range unavailable (OD-35). */
@@ -185,6 +191,8 @@ export function calculateAdrValue(history: readonly DailyRange[], sessionDate: s
 
 /** Sessions of daily ranges the ADR average reads (docs/12 LV-04). */
 export const ADR_HISTORY_LENGTH = 14;
+/** Sessions of daily ranges the Canon L-01 inner ADR average reads. */
+export const ADR_INNER_HISTORY_LENGTH = 7;
 
 /** The `length` completed regular sessions before `sessionDate`, most recent first: the walk `calculateAdrValue` reads. */
 export function adrHistoryDates(sessionDate: string, length = ADR_HISTORY_LENGTH): string[] {
@@ -211,9 +219,10 @@ export function computeLevelsFromInputs({ symbol, sessionDate, inputs }: Compute
   const pivots = high !== undefined && low !== undefined && settle !== undefined
     ? computeFloorPivots(high, low, settle, symbol, pivotKnownAt)
     : [];
-  const average = adr?.value ?? (adr?.history ? calculateAdrValue(adr.history, sessionDate, adr.length) : null);
+  const average = adr?.value ?? (adr?.history ? calculateAdrValue(adr.history, sessionDate, adr.length ?? ADR_HISTORY_LENGTH) : null);
+  const innerAverage = adr?.inner_value ?? (adr?.history ? calculateAdrValue(adr.history, sessionDate, adr.inner_length ?? ADR_INNER_HISTORY_LENGTH) : null);
   const bands = on?.globex_open !== undefined && average !== null
-    ? computeAdrBands(on.globex_open, average, symbol, adr?.inner_multiplier, on.open_at ?? iso(todayBounds.open))
+    ? computeAdrBands(on.globex_open, average, symbol, innerAverage ?? undefined, on.open_at ?? iso(todayBounds.open))
     : [];
   return [
     ...level(symbol, "pdh_globex", high, `High of prior Globex session ${prior.session_date}`, prior.high_at, LABELS.pdh_globex, iso(priorBounds.close)),
