@@ -163,6 +163,62 @@ test("planned levels: a revision saved at 09:45 ET is absent at 09:35 ET and pre
   }]);
 });
 
+// The seven dated cases from the archive ruling (MogSort 2027-01-01-2146-tappy-board5m-result-mine-asof-plan-archive.md).
+const CUTOFF = "2026-11-25T15:00:00.000Z";
+const CREATED = "2026-11-24T20:00:00.000Z";
+const EARLY = "2026-11-25T14:45:00.000Z"; // before the cutoff
+const LATE = "2026-11-25T15:15:00.000Z"; // after the cutoff
+
+/** An MES plan whose edits are written the way updatePlan writes them: each revision holds the archive state before its edit. */
+function archivePlan(edits: ReadonlyArray<{ at: string; archived: boolean }>, over: Partial<PlanningSession> = {}): PlanningSession {
+  const levels = [{ id: "l1", price: 7412, price_ticks: 29648, label: "Break above", kind: "level" as const }];
+  return {
+    id: "plan-a", user_id: "owner", session_date: SESSION, symbol: "MES", name: "Open plan", preset: null,
+    anchor_time_utc: null, created_at: CREATED, updated_at: edits.at(-1)?.at ?? CREATED, observations: "", bias: null,
+    watch_playbook_ids: [], levels, archived: edits.at(-1)?.archived ?? false,
+    revisions: edits.map((edit, i) => ({
+      id: `rev-${i}`, saved_at: edit.at, after_the_fact: false, observations: "", bias: null, watch_playbook_ids: [], levels,
+      archived: edits[i - 1]?.archived ?? false,
+    })),
+    ...over,
+  };
+}
+
+const UNKNOWN = [{ plan_id: "plan-a", plan_name: "Open plan", reason: "archive-time-not-recorded" }];
+const ARCHIVE_CASES: ReadonlyArray<{ name: string; plan: PlanningSession; levels: number; unknown?: boolean }> = [
+  { name: "never archived", plan: archivePlan([]), levels: 1 },
+  { name: "archived after the cutoff", plan: archivePlan([{ at: LATE, archived: true }]), levels: 1 },
+  { name: "archived before the cutoff", plan: archivePlan([{ at: EARLY, archived: true }]), levels: 0 },
+  { name: "archived at exactly the cutoff", plan: archivePlan([{ at: CUTOFF, archived: true }]), levels: 1 },
+  { name: "archived before and restored after", plan: archivePlan([{ at: EARLY, archived: true }, { at: LATE, archived: false }]), levels: 0 },
+  { name: "created after the cutoff", plan: archivePlan([], { created_at: LATE, archived: true }), levels: 0 },
+  { name: "archived with no history", plan: archivePlan([], { archived: true, updated_at: EARLY }), levels: 0, unknown: true },
+  // Older and mixed records.
+  { name: "restored later, but the archive itself was never recorded", plan: archivePlan([{ at: LATE, archived: false }], {
+    revisions: [{ ...archivePlan([{ at: LATE, archived: false }]).revisions[0], archived: true }],
+  }), levels: 0, unknown: true },
+  { name: "edited before archive state was recorded, never archived", plan: archivePlan([{ at: LATE, archived: false }], {
+    revisions: archivePlan([{ at: LATE, archived: false }]).revisions.map(({ archived: _dropped, ...rest }) => (void _dropped, rest)),
+  }), levels: 1 },
+  { name: "archived now, and the edit after the cutoff did not record the state", plan: archivePlan([{ at: LATE, archived: true }], {
+    revisions: archivePlan([{ at: LATE, archived: true }]).revisions.map(({ archived: _dropped, ...rest }) => (void _dropped, rest)),
+  }), levels: 0, unknown: true },
+];
+
+for (const item of ARCHIVE_CASES) {
+  test(`planned levels at as_of, plan ${item.name}`, async () => {
+    const payload = await levelsAt(CUTOFF, sessionBars(), [item.plan]);
+    assert.equal(payload.planned.length, item.levels);
+    assert.deepEqual(payload.planned_unknown, item.unknown ? UNKNOWN : []);
+  });
+}
+
+test("planned levels: a plan whose archive time is unknown is named only for its own instrument and date", async () => {
+  const plan = archivePlan([], { archived: true });
+  const payload = await levelsAt(CUTOFF, sessionBars(), [{ ...plan, symbol: "MNQ" }, { ...plan, session_date: PRIOR }]);
+  assert.deepEqual(payload.planned_unknown, []);
+});
+
 test("planned levels: another instrument's plan, or a plan on another date, is never listed", async () => {
   const plan = {
     id: "plan-2", session_date: SESSION, symbol: "MNQ", name: "Nasdaq", created_at: "2026-11-24T20:00:00.000Z",

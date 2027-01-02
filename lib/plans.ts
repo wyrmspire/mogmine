@@ -106,6 +106,8 @@ export interface PlanRevision {
   watch_playbook_ids: readonly string[];
   levels: readonly PlannedLevel[];
   intentions?: PlanIntentions;
+  /** Whether the plan was archived before this edit. Absent on revisions saved before this was recorded. */
+  archived?: boolean;
 }
 
 export interface SessionScope {
@@ -235,6 +237,37 @@ export function newPlanningSession(input: Pick<PlanningSession,
   };
 }
 
+/** Revisions in the order they were saved, split at `asOf`. An edit saved at exactly `asOf` had not yet taken effect then. */
+function splitRevisions(plan: PlanningSession, asOf: number) {
+  const ordered = [...plan.revisions].sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at));
+  return {
+    before: ordered.filter((revision) => Date.parse(revision.saved_at) < asOf),
+    after: ordered.filter((revision) => Date.parse(revision.saved_at) >= asOf),
+  };
+}
+
+/** The revision whose snapshot holds the plan as it stood at `asOf`. Null when the current plan was already in force. */
+export function revisionAsOf(plan: PlanningSession, asOf: number): PlanRevision | null {
+  return splitRevisions(plan, asOf).after[0] ?? null;
+}
+
+export type PlanVisibility = "active" | "archived" | "unknown";
+
+/**
+ * Whether the plan was archived at `asOf`, at the same cutoff as `planStateAsOf`. Null when it was created after `asOf`.
+ * `unknown` means the record shows the plan was archived but not when, so it may or may not have been in force at `asOf`.
+ * `updated_at` is never read as an archive time. A plan with no sign of ever being archived is `active`.
+ */
+export function planVisibilityAsOf(plan: PlanningSession, asOf: number): PlanVisibility | null {
+  if (!(Date.parse(plan.created_at) <= asOf)) return null;
+  const { before, after } = splitRevisions(plan, asOf);
+  const recorded = [...after.map((revision) => revision.archived), plan.archived === true];
+  const first = recorded.findIndex((archived) => archived !== undefined);
+  if (!recorded[first]) return "active";
+  // Archived at `asOf` only when the state at `asOf` was itself recorded and an earlier edit had set it.
+  return first === 0 && before.length > 0 ? "archived" : "unknown";
+}
+
 /**
  * The plan's levels, watch list, bias and observations as they stood at `asOf` (PS-3, PS-4, B-14). Each
  * revision holds what its edit replaced, so the first revision saved at or after `asOf` is the state at
@@ -243,9 +276,6 @@ export function newPlanningSession(input: Pick<PlanningSession,
  */
 export function planStateAsOf(plan: PlanningSession, asOf: number): Pick<PlanRevision, "levels" | "watch_playbook_ids" | "bias" | "observations" | "intentions"> | null {
   if (!(Date.parse(plan.created_at) <= asOf)) return null;
-  const later = [...plan.revisions]
-    .filter((revision) => Date.parse(revision.saved_at) >= asOf)
-    .sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at))[0];
-  const state = later ?? plan;
+  const state = revisionAsOf(plan, asOf) ?? plan;
   return { levels: state.levels, watch_playbook_ids: state.watch_playbook_ids, bias: state.bias ?? null, observations: state.observations, ...(state.intentions ? { intentions: state.intentions } : {}) };
 }

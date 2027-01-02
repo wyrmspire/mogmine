@@ -16,7 +16,7 @@ import type { LevelCoverage, WithheldLevel } from "../level-withheld.ts";
 import { computeSessionIndicators, SESSION_INDICATORS_CALC_VERSION } from "../session-indicators.ts";
 import { EMA_CALC_VERSION, computeEma200 } from "../ema.ts";
 import type { GapPolicy } from "../session-indicators.ts";
-import { planStateAsOf } from "../plans.ts";
+import { planStateAsOf, planVisibilityAsOf, revisionAsOf } from "../plans.ts";
 import type { PlanningSession } from "../plans.ts";
 import { equityIndexSessionBounds, previousRegularSessionDate } from "../session.ts";
 import type { JournalCommands } from "../commands/journal-commands.ts";
@@ -85,6 +85,12 @@ export interface PlannedLevelOut {
   role: "level" | "zone_low" | "zone_high";
 }
 
+export interface PlannedUnknownOut {
+  plan_id: string;
+  plan_name: string;
+  reason: "archive-time-not-recorded";
+}
+
 export interface VwapOut {
   value: number | null;
   approximate: boolean;
@@ -101,6 +107,8 @@ export interface AgentLevelsPayload {
   /** Today's RTH extremes up to `as_of`. Not an LV-1 level (LV-1 reads the prior RTH); it shows the cutoff at work. */
   session_so_far: { rth_high: { price: number; formed_at: string } | null; rth_low: { price: number; formed_at: string } | null };
   planned: PlannedLevelOut[];
+  /** Plans archived with no record of when: they may have been in force at `as_of`, so they are named, not listed or dropped. */
+  planned_unknown: PlannedUnknownOut[];
   vwap: { rth: VwapOut; globex: VwapOut; weekly: VwapOut };
   /** IN-3: the 200 EMA on 1m closes at `as_of` (the last bar that had closed by then). Null value when warm-up is short. */
   ema200: Ema200Out;
@@ -153,29 +161,25 @@ function windowCoverage(key: ComputedLevelType, coverage: LevelCoverage): Window
   };
 }
 
-/** The first revision saved at or after `asOf`: the one whose snapshot holds the levels in force at `asOf` (see planStateAsOf). */
-function revisionHolding(plan: PlanningSession, asOf: number) {
-  return [...plan.revisions]
-    .filter((revision) => Date.parse(revision.saved_at) >= asOf)
-    .sort((a, b) => Date.parse(a.saved_at) - Date.parse(b.saved_at))[0] ?? null;
-}
-
-function plannedAsOf(plans: readonly PlanningSession[], symbol: LevelSymbol, sessionDate: string, asOf: number): PlannedLevelOut[] {
-  return plans
-    .filter((plan) => !plan.archived && plan.symbol === symbol && plan.session_date === sessionDate)
-    .flatMap((plan) => {
-      const state = planStateAsOf(plan, asOf);
-      if (!state) return [];
-      const revision = revisionHolding(plan, asOf);
-      return state.levels.map((level) => ({
-        plan_id: plan.id,
-        plan_name: plan.name,
-        revision_id: revision?.id ?? null,
-        label: level.label,
-        price: level.price,
-        role: level.kind,
-      }));
-    });
+/** The owner's plans for this instrument and date as they stood at `asOf`: levels in force, and plans whose visibility is unknown. */
+function plannedAsOf(
+  plans: readonly PlanningSession[], symbol: LevelSymbol, sessionDate: string, asOf: number,
+): { planned: PlannedLevelOut[]; planned_unknown: PlannedUnknownOut[] } {
+  const scoped = plans.filter((plan) => plan.symbol === symbol && plan.session_date === sessionDate);
+  const planned = scoped.filter((plan) => planVisibilityAsOf(plan, asOf) === "active").flatMap((plan) => {
+    const revisionId = revisionAsOf(plan, asOf)?.id ?? null;
+    return (planStateAsOf(plan, asOf)?.levels ?? []).map((level) => ({
+      plan_id: plan.id,
+      plan_name: plan.name,
+      revision_id: revisionId,
+      label: level.label,
+      price: level.price,
+      role: level.kind,
+    }));
+  });
+  const planned_unknown = scoped.filter((plan) => planVisibilityAsOf(plan, asOf) === "unknown")
+    .map((plan) => ({ plan_id: plan.id, plan_name: plan.name, reason: "archive-time-not-recorded" as const }));
+  return { planned, planned_unknown };
 }
 
 /** Extremes of the bars in a window, first occurrence on a tie. Null for no bars. */
@@ -332,7 +336,7 @@ export async function buildAgentLevels(
         rth_high: rthExtremes.high,
         rth_low: rthExtremes.low,
       },
-      planned: plannedAsOf(plans.value, symbol, sessionDate, asOfMs),
+      ...plannedAsOf(plans.value, symbol, sessionDate, asOfMs),
       vwap: {
         rth: vwap("rth", "complete"),
         globex: vwap("globex", "globex-tolerant"),

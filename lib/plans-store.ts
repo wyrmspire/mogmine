@@ -163,6 +163,7 @@ export function updatePlan(id: string, patch: PlanUpdatePayload) {
     watch_playbook_ids: current.watch_playbook_ids,
     levels: current.levels,
     ...(current.intentions ? { intentions: current.intentions } : {}),
+    archived: current.archived === true,
   };
 
   const nextIntentions = patch.intentions !== undefined ? sanitizeIntentions(patch.intentions) : current.intentions;
