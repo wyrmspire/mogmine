@@ -35,6 +35,16 @@ test("an observation is held back while any deck it touches is unfinished", () =
   assert.equal(buildSwipeLab([campaign, other], [deck("d1", 10), deck("d9", 1)]).campaigns[0].held, 1);
 });
 
+test("a named deck that is not in the list holds the observation back", () => {
+  const held = (tags: string[], decks: SwipeLabDeck[]) => {
+    const lab = buildSwipeLab([campaign, memory("o", ["swipe-observation", "campaign:stops", ...tags])], decks).campaigns[0];
+    return [lab.observations.length, lab.held];
+  };
+  assert.deepEqual(held(["deck:gone"], [deck("d1", 10)]), [0, 1]);
+  assert.deepEqual(held([], []), [0, 1]); // the campaign's own deck is the missing one
+  assert.deepEqual(held(["deck:d1"], [deck("d1", 10)]), [1, 0]);
+});
+
 test("his three replies are kept, and depends stays open with his words", () => {
   const seen = memory("o", ["swipe-observation", "campaign:stops"]);
   const replied = (reply: "me" | "depends" | "wrong", words?: string) => {

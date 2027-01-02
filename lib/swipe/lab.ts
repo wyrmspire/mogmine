@@ -35,7 +35,7 @@ export interface LabCampaign {
   slug: string; title: string; why: string; types: string[]; decks: SwipeLabDeck[];
   state: "planned" | "waiting" | "started" | "finished";
   observations: LabObservation[];
-  /** Observations kept back because a deck they touch is not finished: reading one could change his answers. */
+  /** Observations kept back because a deck they touch is not finished, or not in the list: reading one could change his answers. */
   held: number;
 }
 export interface LabIdea { entry: MemoryEntry; types: string[]; by: string | null; campaign: string | null }
@@ -71,7 +71,7 @@ export function buildSwipeLab(memories: readonly MemoryEntry[], decks: readonly 
   const live = memories.filter((entry) => !entry.archived && entry.status !== "superseded");
   const byTag = (tag: string) => live.filter((entry) => entry.tags.includes(tag)).sort(newest);
   const deckById = new Map(decks.map((deck) => [deck.deck_id, deck]));
-  const openDecks = new Set(decks.filter((deck) => !done(deck)).map((deck) => deck.deck_id));
+  const finished = new Set(decks.filter(done).map((deck) => deck.deck_id));
   const observations = byTag(OBSERVATION_TAG);
 
   const claimed = new Set<string>();
@@ -89,8 +89,8 @@ export function buildSwipeLab(memories: readonly MemoryEntry[], decks: readonly 
     if (mine.length > 0) types.forEach((type) => used.add(type));
     tagged(entry, "idea:").forEach((id) => built.add(id));
     const about = observations.filter((item) => one(item, "campaign:") === slug);
-    const blind = mine.some((deck) => openDecks.has(deck.deck_id));
-    const shown = about.filter((item) => !blind && !tagged(item, "deck:").some((id) => openDecks.has(id)));
+    // A named deck missing from the list (set aside, half loaded, too old) counts as unfinished: we cannot tell, so hold.
+    const shown = about.filter((item) => [...tagged(entry, "deck:"), ...tagged(item, "deck:")].every((id) => finished.has(id)));
     campaigns.push({
       slug, title: entry.title, why: entry.body, types: types.map(typeLabel), decks: mine, state: stateOf(mine), held: about.length - shown.length,
       observations: shown.map((item) => {
