@@ -9,7 +9,7 @@ import { NamedScreenState } from "./NamedScreenState";
 import { TradeChart } from "./TradeChart";
 import type { StoredCandles } from "@/lib/candles";
 import { DRILL_HIDDEN, DRILL_SCORE_MIN_ANSWERS, cutAtEntry, drillRevealRuleNote, drillSkipReason, isMiss, missesDeck, playbookDeck, takeVsPass, warmupDeck } from "@/lib/drills";
-import type { Deck, DrillAnswer, DrillRecord, DrillSkip } from "@/lib/drills";
+import type { Deck, DrillAnswer, DrillSkip } from "@/lib/drills";
 import { addDrillAnswer, useDrills } from "@/lib/drills-store";
 import { formatR, formatRateWithCount } from "@/lib/format";
 import { idbGet } from "@/lib/idb";
@@ -24,7 +24,7 @@ import { TIMEFRAME_MINUTES, candleCacheKey, processRead } from "@/lib/trades";
 import { resolveRSize, resultR, riskR } from "@/lib/r-size";
 import { useAccounts } from "@/lib/accounts-store";
 import { openAddTrade, useOnline } from "@/lib/ui";
-import type { RSizeOptions, TradeRecord } from "@/lib/trades";
+import type { TradeRecord } from "@/lib/trades";
 
 const SKIP_TEXT: Record<DrillSkip, string> = {
   open: "still open", sample: "demo", too_recent: "newer than 7 days", no_bars: "no saved bars",
@@ -77,7 +77,6 @@ export function DrillScreen() {
   const playbooks = useMemo(() => [...new Set(journal.trades.flatMap((trade) => (trade.playbook_id ? [trade.playbook_id] : [])))], [journal.trades]);
   const misses = useMemo(() => (bars ? missesDeck(journal.trades, records, now, hasBars, rSize) : null), [bars, journal.trades, records, now, hasBars, rSize]);
   const score = useMemo(() => takeVsPass(records, journal.trades, rSize), [records, journal.trades, rSize]);
-  const accuracy = useMemo(() => drillAccuracy(records, journal.trades, rSize), [records, journal.trades, rSize]);
 
   if (barLoadError) {
     return (
@@ -147,7 +146,7 @@ export function DrillScreen() {
             style={{ marginTop: 14 }}
           />
         )}
-        <ScoreCard score={score} accuracy={accuracy} />
+        <ScoreCard score={score} />
       </div>
     );
   }
@@ -170,7 +169,7 @@ export function DrillScreen() {
         >
           <SkipLine skipped={deck.skipped} />
         </NamedScreenState>
-        <ScoreCard score={score} accuracy={accuracy} />
+        <ScoreCard score={score} />
       </div>
     );
   }
@@ -348,36 +347,40 @@ function SkipLine({ skipped }: { skipped: Deck["skipped"] }) {
   return parts.length ? <p className="drill-skips num">{parts.join(" · ")}</p> : null;
 }
 
-function drillAccuracy(records: readonly DrillRecord[], trades: readonly TradeRecord[], opts?: RSizeOptions) {
-  const byId = new Map(trades.map((trade) => [trade.id, trade]));
-  const latest = new Map<string, DrillRecord>();
-  for (const record of records) {
-    if (record.kind !== "take_it" || !byId.has(record.trade_id)) continue;
-    const seen = latest.get(record.trade_id);
-    if (!seen || Date.parse(record.answered_at) > Date.parse(seen.answered_at)) latest.set(record.trade_id, record);
-  }
-  let accurate = 0;
-  let graded = 0;
-  for (const record of latest.values()) {
-    const miss = isMiss(record.answer, byId.get(record.trade_id)!, opts);
-    if (miss === null) continue;
-    graded += 1;
-    if (!miss) accurate += 1;
-  }
-  return { accurate, graded };
-}
+type Score = ReturnType<typeof takeVsPass>;
 
-function ScoreCard({ score, accuracy }: { score: ReturnType<typeof takeVsPass>; accuracy: { accurate: number; graded: number } }) {
-  const answered = score.take.n + score.smaller.n + score.pass.n + score.noR;
+function ScoreCard({ score }: { score: Score }) {
+  const bands = score.byEnvironment;
   return (
     <div className="specular-card card-pad drill-score num" role="region" aria-label="Drill score summary" data-guide="drill-score">
       <span className="eyebrow">Your read</span>
+      {bands ? (
+        <>
+          <ScoreLines score={bands.trading} label="Trading" />
+          <ScoreLines score={bands.practice} label="Practice" />
+        </>
+      ) : <ScoreLines score={score} />}
+    </div>
+  );
+}
+
+/** One band's lines. Every number on them comes from that band's own answers. */
+function ScoreLines({ score, label }: { score: Omit<Score, "byEnvironment">; label?: string }) {
+  const answered = score.take.n + score.smaller.n + score.pass.n + score.noR;
+  const { accurate, graded, noProcess } = score.accuracy;
+  const leftOut = [
+    score.noR > 0 && `${score.noR} with no R`,
+    noProcess > 0 && `${noProcess} with no rules to judge by`,
+  ].filter(Boolean).join(", ");
+  return (
+    <div role={label ? "group" : undefined} aria-label={label}>
+      {label && <strong>{label}</strong>}
       {score.ready ? (
-        <p>Take it: {formatR(score.take.avgR)} avg (n {score.take.n}) · Pass: {formatR(score.pass.avgR)} avg (n {score.pass.n})</p>
+        <p>Take it: {formatR(score.take.avgR)} avg (n {score.take.n}) · Pass: {formatR(score.pass.avgR)} avg (n {score.pass.n}){score.noR > 0 && ` · ${score.noR} with no R left out`}</p>
       ) : (
         <p>{answered}/{DRILL_SCORE_MIN_ANSWERS} trades answered. The take-versus-pass comparison appears at {DRILL_SCORE_MIN_ANSWERS}.</p>
       )}
-      {accuracy.graded > 0 && <p>Drill accuracy: {formatRateWithCount(accuracy.accurate, accuracy.graded)}</p>}
+      {(graded > 0 || leftOut) && <p>Drill accuracy: {formatRateWithCount(accurate, graded)}{leftOut && ` · not counted: ${leftOut}`}</p>}
     </div>
   );
 }

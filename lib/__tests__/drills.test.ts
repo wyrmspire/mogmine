@@ -4,6 +4,7 @@ import {
   cutAtEntry, drillSkipReason, isMiss, missDueAt, missesDeck, playbookDeck, takeVsPass, warmupDeck,
 } from "../drills.ts";
 import type { DrillRecord } from "../drills.ts";
+import { sanitizeDrills } from "../drills-sanitize.ts";
 import type { Candle, TradeRecord } from "../trades.ts";
 
 const DAY = 86_400_000;
@@ -96,4 +97,55 @@ test("CD-2a: take vs pass averages R over each trade's latest answer and waits f
   assert.equal(score.ready, false);
   const many = Array.from({ length: 30 }, (_, i) => trade(`m${i}`));
   assert.equal(takeVsPass(many.map((t) => answer(t.id, "take", 8)), many).ready, true);
+});
+
+const accounts = [
+  { id: "real", mode: "live", environment: "trading" }, { id: "sim", mode: "sim", environment: "practice" },
+] as unknown as NonNullable<Parameters<typeof takeVsPass>[2]>["accounts"];
+const mixed = [
+  trade("good", { account_id: "real", points: 8 }),                     // clean winner
+  trade("bad", { account_id: "real", points: -4, ...broken }),          // rule-breaking loser
+  trade("norules", { account_id: "real", checklist_state: [] }),        // has an R, nothing to judge by
+  trade("nor", { account_id: "sim", exit_price: null }),                // no R
+  trade("simgood", { account_id: "sim", points: 8 }),
+];
+const mixedAnswers = mixed.map((t) => answer(t.id, "take", 8));
+
+test("the accuracy covers the same trades as the take-versus-pass averages, in every account view", () => {
+  const real = takeVsPass(mixedAnswers, mixed, { accounts, view: "real" });
+  assert.equal(real.byEnvironment, undefined);
+  assert.equal(real.take.n, 3);
+  assert.deepEqual(real.accuracy, { accurate: 1, graded: 2, noProcess: 1 });
+  assert.equal(real.noR, 0);
+
+  const practice = takeVsPass(mixedAnswers, mixed, { accounts, view: "practice" });
+  assert.equal(practice.byEnvironment, undefined);
+  assert.deepEqual([practice.take.n, practice.noR], [1, 1]);
+  assert.deepEqual(practice.accuracy, { accurate: 1, graded: 1, noProcess: 0 });
+
+  // Both kinds of account: each band keeps its own counts, and the top level stays empty rather than blended.
+  const split = takeVsPass(mixedAnswers, mixed, { accounts, view: "all" });
+  assert.deepEqual(split.byEnvironment, { trading: real, practice });
+  assert.deepEqual([split.take.n, split.accuracy.graded], [0, 0]);
+});
+
+test("every answered trade is graded or counted as left out", () => {
+  for (const view of ["real", "practice"] as const) {
+    const { take, smaller, pass, noR, accuracy } = takeVsPass(mixedAnswers, mixed, { accounts, view });
+    assert.equal(accuracy.graded + accuracy.noProcess, take.n + smaller.n + pass.n);
+    assert.equal(mixed.filter((t) => t.account_id === (view === "real" ? "real" : "sim")).length, take.n + smaller.n + pass.n + noR);
+  }
+});
+
+test("a repeated answer counts once in the accuracy, and the latest one is the one judged", () => {
+  const one = [trade("w", { points: 8 })];
+  assert.deepEqual(takeVsPass([answer("w", "pass", 9), answer("w", "take", 8)], one).accuracy, { accurate: 1, graded: 1, noProcess: 0 });
+  assert.deepEqual(takeVsPass([answer("w", "pass", 8), answer("w", "take", 9)], one).accuracy, { accurate: 0, graded: 1, noProcess: 0 });
+});
+
+test("answers saved before context was recorded reload unchanged and score the same", () => {
+  const reloaded = sanitizeDrills(JSON.parse(JSON.stringify(mixedAnswers)));
+  const pick = (list: readonly DrillRecord[]) => list.map(({ id, answer: a, answered_at }) => [id, a, answered_at]).sort();
+  assert.deepEqual(pick(reloaded), pick(mixedAnswers));
+  assert.deepEqual(takeVsPass(reloaded, mixed, { accounts, view: "all" }), takeVsPass(mixedAnswers, mixed, { accounts, view: "all" }));
 });

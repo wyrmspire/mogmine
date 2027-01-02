@@ -153,14 +153,16 @@ export interface TakeVsPass {
   take: { n: number; avgR: number | null };
   smaller: { n: number; avgR: number | null };
   pass: { n: number; avgR: number | null };
-  /** Answered trades with no resolvable account R, left out of every average. */
+  /** Answered trades with no resolvable account R, left out of every average and of the accuracy. */
   noR: number;
+  /** Share of the same answers that agreed with the result (`isMiss`). `noProcess` counts answers left out because the trade has an R but no rules to judge by. */
+  accuracy: { accurate: number; graded: number; noProcess: number };
   /** True once there are enough answers to show the comparison (§4.5). */
   ready: boolean;
   byEnvironment?: EnvironmentBands<TakeVsPass>;
 }
 
-/** Average R of trades answered *Take it* against those answered *Pass* (§4.5). */
+/** Average R of trades answered *Take it* against those answered *Pass* (§4.5), and how often the same answers were accurate. */
 export function takeVsPass(records: readonly DrillRecord[], trades: readonly TradeRecord[], opts?: AccountScopeOptions): TakeVsPass {
   return summarizeAccountView(trades, opts, (band) => scoreAnswers(records, band, opts));
 }
@@ -174,16 +176,23 @@ function scoreAnswers(records: readonly DrillRecord[], trades: readonly TradeRec
     if (!seen || Date.parse(record.answered_at) > Date.parse(seen.answered_at)) latest.set(record.trade_id, record);
   }
   const groups: Record<DrillAnswer, number[]> = { take: [], smaller: [], pass: [] };
+  const accuracy = { accurate: 0, graded: 0, noProcess: 0 };
   let noR = 0;
   for (const record of latest.values()) {
     const trade = byId.get(record.trade_id)!;
     const r = resultR(trade, resolveRSize(trade, opts?.accounts, opts?.prefs));
-    if (r == null) noR += 1;
-    else groups[record.answer].push(r);
+    if (r == null) { noR += 1; continue; }
+    groups[record.answer].push(r);
+    const miss = isMiss(record.answer, trade, opts);
+    if (miss == null) accuracy.noProcess += 1;
+    else {
+      accuracy.graded += 1;
+      if (!miss) accuracy.accurate += 1;
+    }
   }
   const summary = (values: number[]) => ({ n: values.length, avgR: values.length ? values.reduce((sum, r) => sum + r, 0) / values.length : null });
   return {
-    take: summary(groups.take), smaller: summary(groups.smaller), pass: summary(groups.pass), noR,
+    take: summary(groups.take), smaller: summary(groups.smaller), pass: summary(groups.pass), noR, accuracy,
     ready: latest.size >= DRILL_SCORE_MIN_ANSWERS,
   };
 }
