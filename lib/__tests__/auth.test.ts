@@ -248,9 +248,25 @@ test("guard: exactly one createClient( call in browser code; every other one is 
   assert.deepEqual(elsewhere, ["lib/agent/attachment-route-kit.ts", "lib/agent/server-auth.ts"]);
 });
 
+// The swipe deck loader and answer reader name their tables directly. They use ctx.db, the client authenticateAgent builds from
+// the anon key and the key owner's own token, so the owner-only RLS policies on mogmine_swipe_* decide every row. The
+// exception covers these files and tables only, and ends if either file touches the service role or makes its own client.
+const OWNER_CLIENT_TABLES: Readonly<Record<string, readonly string[]>> = {
+  "lib/agent/swipe-decks.ts": ["mogmine_swipe_cards", "mogmine_swipe_decks"],
+  "lib/agent/swipe-answers.ts": ["mogmine_swipe_cards", "mogmine_swipe_decks", "mogmine_swipe_judgments"],
+};
+
 test("guard (#185a): nothing under app/api/v1 or lib/agent writes a journal table with the service role", () => {
   const server = [...sourceFiles("app/api/v1"), ...sourceFiles("lib/agent")];
+  for (const [file, tables] of Object.entries(OWNER_CLIENT_TABLES)) {
+    const source = read(file);
+    const named = [...new Set([...source.matchAll(/["'`](mogmine_\w*)/g)].map((match) => match[1]))].sort();
+    assert.deepEqual(named, tables, `${file} names a table outside its exception`);
+    assert.doesNotMatch(source, /\badmin\b|service_?(role|key)|createClient/i, `${file} must not reach the service role`);
+    assert.match(source, /\(ctx\.db as unknown as /, `${file} must use the owner's client`);
+  }
   for (const file of server) {
+    if (Object.hasOwn(OWNER_CLIENT_TABLES, file)) continue;
     const source = read(file);
     assert.doesNotMatch(source, /\.from\(\s*["'`]mogmine_(?!agent_)/, `${file} queries a journal table directly`);
   }
